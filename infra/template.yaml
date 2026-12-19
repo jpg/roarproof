@@ -39,9 +39,13 @@ Parameters:
   MonthlyBudgetUsd:
     Type: Number
     Default: 100
-  LatestAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Default: ami-05266976ec8b353b8
+    Description: >
+      Pinned so a deploy never replaces the box (al2023-ami-2023.12.20261219.0,
+      ap-southeast-1). Changing it replaces the instance and its disk. Latest:
+      aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
 
 Resources:
   DevBoxRole:
@@ -81,7 +85,7 @@ Resources:
   DevBox:
     Type: AWS::EC2::Instance
     Properties:
-      ImageId: !Ref LatestAmiId
+      ImageId: !Ref AmiId
       InstanceType: !Ref InstanceType
       IamInstanceProfile: !Ref DevBoxProfile
       SecurityGroupIds: [!GetAtt DevBoxSecurityGroup.GroupId]
