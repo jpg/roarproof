@@ -52,7 +52,8 @@ current branch as you go. Finish by writing and committing the report the task a
 
 allowed='Bash(bazel *),Bash(./bazel-bin/*),Bash(bazel-bin/*),Bash(rattle *),Bash(rattle-run *),'
 allowed+='Bash(rattle-bazel-setup *),Bash(git add *),Bash(git commit *),Bash(git mv *),'
-allowed+='Bash(git rm *),Bash(git clone *),Bash(curl *),Bash(tar *),Bash(time *),Bash(timeout *)'
+allowed+='Bash(git rm *),Bash(git clone *),Bash(curl *),Bash(tar *),Bash(time *),Bash(timeout *),'
+allowed+='Bash(/usr/bin/time *),Bash(taskset *)'
 
 set +e
 timeout "${max_hours}h" claude -p "$prompt" \

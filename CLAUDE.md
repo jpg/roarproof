@@ -21,8 +21,10 @@ Search long documents by heading; don't read them whole.
 - **Never get a pass by weakening a contract,** strengthening a `requires`, or
   adding `proved = False`, `unproved`, `axioms` or `--unproved`. If something
   can't be proved, leave the goal open and say why in your report.
-- **Never edit `../rattle`.** If upstream has a bug or a missing lemma, state the
-  lemma in this repo and prove it here, or record the blocker in your report.
+- **Never edit `../rattle`.** The one exception is running `rattle-bazel-setup`,
+  which puts the prebuilt compiler and library proofs there. If upstream has a
+  bug or a missing lemma, state the lemma in this repo and prove it here, or
+  record the blocker in your report.
 - **`bazel build` exiting 0 is the only verdict.** `.dev` targets are for
   iterating and give no verdict.
 - **Commit small and often** on the current branch, with messages that say what
