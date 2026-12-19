@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: Apache-2.0
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  roarproof dev box. One x86-64 EC2 instance with AVX2 where agents build and
+  prove Rattle code. No inbound ports: reach it through SSM. It stops itself
+  when no agent is running.
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Description: The roarproof repo as owner/name, for example CeruleanJobs/roarproof.
+  InstanceType:
+    Type: String
+    Default: m7i.2xlarge
+    AllowedValues: [m7i.2xlarge, m7i.4xlarge, c7i.4xlarge, c7i.8xlarge, m7i.8xlarge]
+    Description: Needs x86-64 with AVX2 and at least 16 GiB. Use c7i.8xlarge or larger for the bootstrap.
+  VolumeSizeGiB:
+    Type: Number
+    Default: 100
+    MinValue: 40
+  RattleCommit:
+    Type: String
+    Default: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+    Description: Upstream anthropics/rattle commit to check out next to the repo.
+  InstallRattleup:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >
+      Install the unofficial prebuilt compiler from mikamika06/rattleup. It is
+      third-party and unverified; set false to bootstrap from source instead.
+  RattleupVersion:
+    Type: String
+    Default: rattle-3237c1496
+  BudgetEmail:
+    Type: String
+    Description: Where budget alerts go.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 100
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  DevBoxRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: read-roarproof-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/roarproof/*
+      Tags:
+        - { Key: Project, Value: roarproof }
+
+  DevBoxProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref DevBoxRole]
+
+  DevBoxSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: roarproof dev box, no inbound access (outbound is open by default)
+      Tags:
+        - { Key: Project, Value: roarproof }
+
+  DevBox:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref DevBoxProfile
+      SecurityGroupIds: [!GetAtt DevBoxSecurityGroup.GroupId]
+      InstanceInitiatedShutdownBehavior: stop
+      MetadataOptions:
+        HttpTokens: required
+      PropagateTagsToVolumeOnCreation: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: !Ref VolumeSizeGiB
+            Encrypted: true
+      Tags:
+        - { Key: Name, Value: roarproof-dev }
+        - { Key: Project, Value: roarproof }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          exec > >(tee -a /var/log/roarproof-setup.log) 2>&1
+
+          if ! grep -q avx2 /proc/cpuinfo; then
+            echo "FATAL: this CPU has no AVX2, which Rattle requires"
+            exit 1
+          fi
+
+          dnf install -y git gcc gcc-c++ make tar gzip zstd tmux jq python3 time
+
+          curl -fsSL -o /usr/local/bin/bazel \
+            https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+          chmod +x /usr/local/bin/bazel
+
+          # Stop the instance when no agent run and no SSM session is active for
+          # two checks in a row. The runner holds /tmp/roarproof-agent.running.
+          cat > /usr/local/bin/roarproof-idle-check <<'EOF'
+          #!/bin/bash
+          state=/run/roarproof-idle
+          uptime_s=$(cut -d. -f1 /proc/uptime)
+          if [ "$uptime_s" -lt 1200 ] || [ -e /tmp/roarproof-agent.running ] \
+              || pgrep -f ssm-session-worker >/dev/null; then
+            rm -f "$state"; exit 0
+          fi
+          if [ -f "$state" ]; then
+            shutdown -h now "roarproof: idle"
+          else
+            touch "$state"
+          fi
+          EOF
+          chmod +x /usr/local/bin/roarproof-idle-check
+          cat > /etc/systemd/system/roarproof-idle.service <<'EOF'
+          [Unit]
+          Description=Stop the roarproof dev box when idle
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/roarproof-idle-check
+          EOF
+          cat > /etc/systemd/system/roarproof-idle.timer <<'EOF'
+          [Unit]
+          Description=Check every 10 minutes whether the roarproof dev box is idle
+          [Timer]
+          OnBootSec=10min
+          OnUnitActiveSec=10min
+          [Install]
+          WantedBy=timers.target
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now roarproof-idle.timer
+
+          # Let the runner stop the instance without a password.
+          echo 'ec2-user ALL=(root) NOPASSWD: /usr/sbin/shutdown' > /etc/sudoers.d/roarproof-shutdown
+          chmod 440 /etc/sudoers.d/roarproof-shutdown
+
+          export INSTALL_RATTLEUP=${InstallRattleup}
+          runuser -l ec2-user -c "INSTALL_RATTLEUP=$INSTALL_RATTLEUP bash -s" <<'EOF'
+          set -euxo pipefail
+          mkdir -p ~/.aws ~/agent-logs
+          printf '[default]\nregion = ${AWS::Region}\n' > ~/.aws/config
+
+          curl -fsSL https://claude.ai/install.sh | bash
+
+          if [ "$INSTALL_RATTLEUP" = true ]; then
+            # Third-party installer, pinned to a reviewed commit rather than main.
+            curl -fsSL https://raw.githubusercontent.com/mikamika06/rattleup/a0fed26cbba3ddf2eb64873b8f1ecde0f0b1d1e9/install.sh \
+              | RATTLEUP_VERSION=${RattleupVersion} sh
+            # bin/rattle SHA-256 from the rattle-3237c1496 release notes. Update it
+            # together with RattleupVersion.
+            want=f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+            got=$(sha256sum ~/.rattle/bin/rattle | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "FATAL: rattle binary SHA-256 is $got, expected $want"
+              exit 1
+            fi
+          fi
+          echo 'export PATH="$HOME/.rattle/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc
+
+          # A deploy key for this repo only. first-time-setup.sh registers the
+          # public half on GitHub; the private half never leaves this box.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N "" -C roarproof-dev -f ~/.ssh/roarproof_deploy
+          curl -fsSL https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
+          printf 'Host github.com\n  IdentityFile ~/.ssh/roarproof_deploy\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          chmod 600 ~/.ssh/config ~/.ssh/known_hosts
+          echo "${GitHubRepo}" > ~/.roarproof-repo
+
+          git config --global user.name "roarproof agent"
+          git config --global user.email "agent@roarproof.invalid"
+
+          git init -q ~/rattle
+          cd ~/rattle
+          git remote add origin https://github.com/anthropics/rattle.git
+          git fetch --depth 1 origin ${RattleCommit}
+          git checkout -q FETCH_HEAD
+          EOF
+
+          echo "roarproof setup finished"
+
+  # Backstop if the on-box check fails: stop after 3 hours of near-zero CPU.
+  IdleStopAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Stop the roarproof dev box after 3 hours of near-zero CPU
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref DevBox }
+      Statistic: Maximum
+      Period: 1800
+      EvaluationPeriods: 6
+      Threshold: 2
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Sub arn:aws:automate:${AWS::Region}:ec2:stop
+
+  # Counts only resources tagged Project=roarproof. Activate "Project" as a
+  # cost allocation tag in the Billing console, or this budget sees nothing.
+  DevBoxBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: roarproof-dev
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+        CostFilters:
+          TagKeyValue:
+            - user:Project$roarproof
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+
+Outputs:
+  InstanceId:
+    Value: !Ref DevBox
+  SetupLog:
+    Value: /var/log/roarproof-setup.log

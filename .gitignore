@@ -1,0 +1,4 @@
+bazel-*
+user.bazelrc
+/experiments/**/target/
+setup.log
