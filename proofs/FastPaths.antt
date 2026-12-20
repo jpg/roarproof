@@ -12,7 +12,11 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.crate.needs use
     container-impl-Container-keep_in-loop-i-preserved-goal, container-impl-Container-keep_in-from_sorted-requires-goal,
     container-impl-Container-keep_in-returns-clause-values-goal,
-    container-impl-Container-and-returns-then-not-self_array-clause-values-goal
+    container-impl-Container-and-returns-then-not-self_array-clause-values-goal,
+    container-impl-Container-keep_out-loop-i-preserved-goal, container-impl-Container-keep_out-from_sorted-requires-goal,
+    container-impl-Container-keep_out-returns-clause-values-goal
+from RattleGenerated.Prelude use not
+from Rattle.roarproof.specs.Model use andnot
 from Rattle.roarproof.specs.Containers use values
 from Rattle.roarproof.specs.Lemmas.Containers use container_wf
 from Rattle.roarproof.specs.Lemmas.FastPaths use and_comm, filter_keep, filter_skip
@@ -68,6 +72,62 @@ container-impl-Container-keep_in-returns-clause-values known =
     let vb = values known.args.b.now in
     known.from_sorted.ensures.values
     ∙ keep_done known.to_vec-vals.result known.loop-i.out vb va known.loop-i.i
+        (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
+        known.to_vec-vals.ensures.value
+
+-- `andnot` with an array on the left keeps the array's values that the other
+-- side lacks.
+
+pub container-impl-Container-keep_out-loop-i-preserved {𝓁} : container-impl-Container-keep_out-loop-i-preserved-goal {𝓁}
+container-impl-Container-keep_out-loop-i-preserved known =
+    let vals = known.to_vec-vals.result in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    elim known.if-not-contains.branch [
+      inl way ↦
+        let x2 = way.element-value-2.value in
+        let fl2 : get_elem? vals i ≡ Some x2 =
+            grind only (way.element-value-2.is, way.deref-then-not-contains.ensures.value) in
+        let same : x2 ≡ x = grind only (fl, fl2) in
+        let hc : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-not-contains.is in
+        let hp : not (contains vb x) ≡ true = ap not hc in
+        rw known.i.is
+          (bound,
+           way.out-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ x2 ]) inv.1
+           ∙ ap (λ v. filter (λ y. not (contains vb y)) (take i vals) ++ [ v ]) same
+           ∙ sym (filter_keep (λ y. not (contains vb y)) vals i x fl hp))
+    | inr way ↦
+        let hc : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-not-contains.is in
+        let hp : not (contains vb x) ≡ false = ap not hc in
+        rw known.i.is (bound, way.out-is ∙ inv.1 ∙ sym (filter_skip (λ y. not (contains vb y)) vals i x fl hp))
+    ]
+
+out_done : (vals out vb va : List ℕ) (i : ℕ) → length vals ≤ i → out ≡ andnot (take i vals) vb → vals ≡ va
+    → out ≡ andnot va vb
+out_done vals out vb va i ge h e = h ∙ ap (λ l. andnot l vb) (take_of_length-le vals ge ∙ e)
+
+pub container-impl-Container-keep_out-from_sorted-requires {𝓁}
+    : container-impl-Container-keep_out-from_sorted-requires-goal {𝓁}
+container-impl-Container-keep_out-from_sorted-requires known =
+    let va = values known.args.a.now in
+    let vb = values known.args.b.now in
+    let done = out_done known.to_vec-vals.result known.loop-i.out vb va known.loop-i.i
+        (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
+        known.to_vec-vals.ensures.value in
+    subst Ascending (sym done)
+      (ascending_filter (λ y. not (contains vb y)) va (container_wf known.args.a.now known.check.ensures.ok).0)
+
+pub container-impl-Container-keep_out-returns-clause-values {𝓁}
+    : container-impl-Container-keep_out-returns-clause-values-goal {𝓁}
+container-impl-Container-keep_out-returns-clause-values known =
+    let va = values known.args.a.now in
+    let vb = values known.args.b.now in
+    known.from_sorted.ensures.values
+    ∙ out_done known.to_vec-vals.result known.loop-i.out vb va known.loop-i.i
         (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
         known.to_vec-vals.ensures.value
 

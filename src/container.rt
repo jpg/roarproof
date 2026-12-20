@@ -316,6 +316,37 @@ impl Container {
         Container::from_sorted(out)
     }
 
+    /// The values of `a` that `b` lacks, by asking `b` about each value of
+    /// `a`. When `a` is an array this is quick.
+    fn keep_out(a: &Container, b: &Container) -> Container
+        ensures values { specs.values result ≡ specs.andnot (specs.values a.now) (specs.values b.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        a.check();
+        let vals = a.to_vec();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < vals.len() {
+            if !b.contains(vals[i]) {
+                out.push(vals[i]);
+            }
+            i += 1;
+        }
+        Container::from_sorted(out)
+    }
+
+    /// The values as a bitset store.
+    fn to_bitset_store(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        match &self.store {
+            Store::Array(a) => a.to_bitset(),
+            Store::Bitset(b) => b.copy(),
+            Store::Run(r) => r.to_bitset(),
+        }
+    }
+
     /// A container of a bitset store's values: an array if there are at most
     /// 4,096 of them, else the bitset.
     fn from_bitset(b: BitsetStore) -> Container
@@ -355,8 +386,18 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.and(y)),
-                _ => {}
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.and(&y));
+                }
             },
+            _ => {}
+        }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.and(y));
+            }
             _ => {}
         }
         self.check();
@@ -399,8 +440,19 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.andnot(y)),
-                _ => {}
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.andnot(&y));
+                }
             },
+            Store::Array(_) => return Container::keep_out(self, other),
+            _ => {}
+        }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.andnot(y));
+            }
             _ => {}
         }
         self.check();
@@ -420,8 +472,18 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.or(y)),
-                _ => {}
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.or(&y));
+                }
             },
+            _ => {}
+        }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.or(y));
+            }
             _ => {}
         }
         self.check();
@@ -441,8 +503,18 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.xor(y)),
-                _ => {}
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.xor(&y));
+                }
             },
+            _ => {}
+        }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.xor(y));
+            }
             _ => {}
         }
         self.check();
