@@ -187,6 +187,14 @@ impl ArrayStore {
         ensures values { result ≡ specs.and (specs.values self.now) (specs.values other.now) }
         ensures sorted { specs.Ascending result }
     {
+        let n = self.vals.len();
+        let m = other.vals.len();
+        if n < m / 64 {
+            return self.and_search(other);
+        }
+        if m < n / 64 {
+            return other.and_search(self);
+        }
         crate::merge::and(&self.vals, &other.vals)
     }
 
@@ -223,8 +231,30 @@ impl ArrayStore {
         crate::merge::and_len(&self.vals, &other.vals)
     }
 
-    /// How many of the values a run store holds: one walk over the values
-    /// and the runs, allocating nothing.
+    /// The values a much larger array also holds, by a binary search in it
+    /// for each value of this one; the output is reserved once, to this
+    /// array's length.
+    pub(crate) fn and_search(&self, b: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.and (specs.values self.now) (specs.values b.now) }
+        ensures flipped { result ≡ specs.and (specs.values b.now) (specs.values self.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        let n = self.vals.len();
+        let mut out: Vec<u16> = Vec::new();
+        out.reserve_exact(n);
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if b.contains(x) {
+                out.push(x);
+            }
+            i += 1;
+        }
+        // Reading a field lets the proof see the other array's invariant.
+        let _ = b.vals.len();
+        out
+    }
+
     /// The values the bitset also holds, by one test of a bit per value;
     /// the output is reserved once, to the array's length.
     pub(crate) fn and_bits(&self, b: &BitsetStore) -> Vec<u16>
@@ -298,6 +328,8 @@ impl ArrayStore {
         out
     }
 
+    /// How many of the values a run store holds: one walk over the values
+    /// and the runs, allocating nothing.
     pub(crate) fn count_in_runs(&self, other: &RunStore) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
     {

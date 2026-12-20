@@ -29,7 +29,7 @@ from Rattle.roarproof.crate.given use
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
     inplace-flag_in-given, inplace-walk_in-given,
     view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given,
-    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
+    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-and_search-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
     bitmap-impl-RoaringBitmap-and_len-given, array-impl-ArrayStore-run_count-given, bitset-impl-BitsetStore-run_count-given
 from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
 from native.List use get_elem?
@@ -75,6 +75,12 @@ bitset-impl-BitsetStore-and_len = record {
 
 abbrev pub array-impl-ArrayStore-and_bits {𝓁} : array-impl-ArrayStore-and_bits-given {𝓁, _}
 array-impl-ArrayStore-and_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × (now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-and_search {𝓁} : array-impl-ArrayStore-and_search-given {𝓁, _}
+array-impl-ArrayStore-and_search = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
       × (now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
 }
