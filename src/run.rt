@@ -6,6 +6,9 @@
 use core::marker::Model;
 use std::vec::Vec;
 
+use crate::array::ArrayStore;
+use crate::bitset::BitsetStore;
+
 ghost { from native.List use get_elem? };
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.roarproof.specs.Lemmas.Runs use Hit, Miss, runs_of };
@@ -198,5 +201,39 @@ impl RunStore {
             }
             Err(_) => false,
         }
+    }
+
+    /// The same values as an array store, by trying each 16-bit value.
+    pub fn to_array(&self) -> ArrayStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = ArrayStore::new();
+        // Reading a field lets the proof see the store's invariant.
+        let _ = self.runs.len();
+        let mut j: u32 = 0;
+        while j < 65536 {
+            if self.contains(j as u16) {
+                out.insert(j as u16);
+            }
+            j += 1;
+        }
+        out
+    }
+
+    /// The same values as a bitset store, by trying each 16-bit value.
+    pub fn to_bitset(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = BitsetStore::new();
+        // Reading a field lets the proof see the store's invariant.
+        let _ = self.runs.len();
+        let mut j: u32 = 0;
+        while j < 65536 {
+            if self.contains(j as u16) {
+                out.insert(j as u16);
+            }
+            j += 1;
+        }
+        out
     }
 }

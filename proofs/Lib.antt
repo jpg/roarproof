@@ -42,6 +42,15 @@ pub from Rattle.roarproof.crate.proofs.Bitset use
     bitset-impl-BitsetStore-insert-invariant_of-self, bitset-impl-BitsetStore-insert-overflow_add-count,
     bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values
 
+pub mod Convert
+pub from Rattle.roarproof.crate.proofs.Convert use
+    array-impl-ArrayStore-to_bitset-loop-i-preserved, array-impl-ArrayStore-to_bitset-returns,
+    array-impl-ArrayStore-to_runs-loop-i-preserved, array-impl-ArrayStore-to_runs-returns,
+    bitset-impl-BitsetStore-to_array-loop-j-preserved, bitset-impl-BitsetStore-to_array-returns,
+    bitset-impl-BitsetStore-to_runs-loop-j-preserved, bitset-impl-BitsetStore-to_runs-returns,
+    run-impl-RunStore-to_array-loop-j-preserved, run-impl-RunStore-to_array-returns,
+    run-impl-RunStore-to_bitset-loop-j-preserved, run-impl-RunStore-to_bitset-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
