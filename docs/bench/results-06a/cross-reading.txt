@@ -1,0 +1,27 @@
+Cross-reading, task 06a (each line: sha256 of the values file, writer.by-reader)
+
+Run 1: bazel-bin/experiments/bench/data/scripts.bin
+  made by: gen scripts 20261220 10000
+  sha256 bdf5ee350a154ba9bca7d1cd6cbd213ca61a61724d16759bb45fb3813d81a9de
+  10,000 scripts, 40,000 results, 0 refused, 10,126 empty, 216,695,598 values
+  every writer x reader cell (CRoaring, roaring-rs, Go, roarproof), with the
+  roarproof binary before Part 4, after round 1 and after round 2 (final):
+  84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5
+  final roarproof blobs vs CRoaring blobs: 25,004 of 40,000 byte for byte the
+  same; 250,477,782 vs 151,197,244 bytes; roarproof smaller 28 times, CRoaring
+  smaller 14,967 times
+
+Run 2: gen scripts 1 20000 (file sha256 835a48accb9ae99d50ba9427abf306bbde6e7c3fdbe00b07ba06131dbcb28f89)
+  20,000 scripts, 80,000 results, 0 refused, 20,328 empty, 435,799,384 values
+  all 16 cells, final roarproof binary:
+  599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951
+  roarproof blobs vs CRoaring blobs: 50,026 of 80,000 byte for byte the same;
+  505,071,081 vs 306,792,382 bytes; roarproof smaller 49 times, CRoaring
+  smaller 29,921 times
+
+Official test files (experiments/format-testdata), read and written back byte
+for byte: CRoaring, roaring-rs, Go (roundtrip mode) and roarproof
+(bazel run //experiments/interop:interop < FILE prints OK), for both
+bitmapwithruns.bin and bitmapwithoutruns.bin.
+
+Mismatches: none.
