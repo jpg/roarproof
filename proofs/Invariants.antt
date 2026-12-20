@@ -3,8 +3,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.roarproof.crate.given use array-impl-ArrayStore-search-given
+from Rattle.roarproof.crate.given use
+    array-impl-ArrayStore-search-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given
+from Rattle.roarproof.specs.Containers use runs_values
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
+from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
@@ -14,4 +17,17 @@ abbrev pub array-impl-ArrayStore-search {𝓁} : array-impl-ArrayStore-search-gi
 array-impl-ArrayStore-search = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × Below now.x now.i now.fields_of-self.vals;
   loop-i-measure = λ now. length now.fields_of-self.vals - now.i;
+}
+
+abbrev pub run-impl-RunStore-search {𝓁} : run-impl-RunStore-search-given {𝓁, _}
+run-impl-RunStore-search = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × EndsBelow now.x (take now.i now.fields_of-self.runs);
+  loop-i-measure = λ now. length now.fields_of-self.runs - now.i;
+}
+
+abbrev pub run-impl-RunStore-len {𝓁} : run-impl-RunStore-len-given {𝓁, _}
+run-impl-RunStore-len = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.total ≡ length (runs_values (take now.i now.fields_of-self.runs)));
+  loop-i-measure = λ now. length now.fields_of-self.runs - now.i;
 }

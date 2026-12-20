@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The run store: runs `(start, length minus one)`, sorted, apart and not
+//! touching (`specs.RunsOk`).
+
+use core::marker::Model;
+use std::vec::Vec;
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.roarproof.specs.Lemmas.Runs use Hit, Miss, runs_of };
+
+#[derive(Drop)]
+pub struct RunStore {
+    runs: Vec<(u16, u16)>,
+    ghost ok: { specs.RunsOk runs },
+}
+
+impl Model for RunStore {
+    ghost Value = { specs.Container };
+    ghost RunStore = { λ runs. specs.run runs };
+}
+
+impl RunStore {
+    #[total]
+    pub fn new() -> RunStore
+        ensures { specs.values result ≡ [] }
+    {
+        RunStore { runs: Vec::new() }
+    }
+
+    /// The number of runs.
+    #[total]
+    pub fn runs_len(&self) -> usize
+        ensures { result ≡ length (runs_of self.now) }
+    {
+        self.runs.len()
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.values self.now) }
+    {
+        let mut total: usize = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (_, l) = self.runs[i];
+            total += l as usize + 1;
+            i += 1;
+        }
+        total
+    }
+
+    /// The run that holds `x` (`Ok`), or where a run for `x` would go (`Err`).
+    #[total]
+    fn search(&self, x: u16) -> Result<usize, usize>
+        ensures found { (i : ℕ) → result ≡ Ok i → Hit x i self.now }
+        ensures missing { (i : ℕ) → result ≡ Err i → Miss x i self.now }
+        ensures member {
+            elim result [
+              Ok _ ↦ specs.contains (specs.values self.now) x ≡ true
+            | Err _ ↦ specs.contains (specs.values self.now) x ≡ false
+            ]
+        }
+    {
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            if x < s {
+                return Err(i);
+            }
+            if x - s <= l {
+                return Ok(i);
+            }
+            i += 1;
+        }
+        Err(i)
+    }
+
+    #[total]
+    pub fn contains(&self, x: u16) -> bool
+        ensures { result ≡ specs.contains (specs.values self.now) x }
+    {
+        match self.search(x) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+}

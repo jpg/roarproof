@@ -10,12 +10,18 @@ from Rattle.roarproof.specs.Lemmas.Arrays use
 from Rattle.roarproof.specs.Lemmas.Bits use
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
     one_shift, remove_bit, words_wf, words_zero
+from Rattle.roarproof.specs.Lemmas.Runs use count_bound, count_next, ends_next, hit_contains, miss_absent
 from Rattle.roarproof.specs.Lemmas.Model use all_mono, by_cond, wf_add, wf_remove
 
 pub mod Array
 pub from Rattle.roarproof.crate.proofs.Array use
     array-impl-ArrayStore-insert-returns-clause-values, array-impl-ArrayStore-remove-invariant_of-self,
     array-impl-ArrayStore-search-loop-i-preserved
+pub mod Run
+pub from Rattle.roarproof.crate.proofs.Run use
+    run-impl-RunStore-len-returns, run-impl-RunStore-search-loop-i-preserved,
+    run-impl-RunStore-search-returns-clause-member, run-impl-RunStore-search-returns-clause-missing,
+    run-impl-RunStore-search-returns-then-x-l-clause-member
 pub mod Bitset
 pub from Rattle.roarproof.crate.proofs.Bitset use
     bitset-impl-BitsetStore-insert-invariant_of-self, bitset-impl-BitsetStore-insert-overflow_add-count,
@@ -24,4 +30,5 @@ pub from Rattle.roarproof.crate.proofs.Bitset use
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
-    one_shift, remove_bit, words_wf, words_zero)
+    one_shift, remove_bit, words_wf, words_zero,
+    ends_next, hit_contains, miss_absent, count_next, count_bound)
