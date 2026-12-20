@@ -8,6 +8,7 @@ pub mod Plan
 pub mod PlanExamples
 pub mod PlanLemmas
 pub mod PlanSizes
+pub mod PlanTheorems
 pub from Containers use *
 pub from Format use *
 pub from Model use *

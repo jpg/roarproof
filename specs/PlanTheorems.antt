@@ -1,0 +1,389 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The plan's theorems: `planned ids` is a well-formed bitmap in `WriterForm`
+-- that holds exactly `ids`, and no well-formed bitmap that holds `ids`
+-- encodes to fewer bytes than `write (planned ids)`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, not, refl, true, ℕ,
+    ⊤, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, array, bitmap_values, bitset, keys, run, shift,
+    values
+from Rattle.roarproof.specs.Format use
+    ContainerWriterForm, WriterForm, any, encode, is_run, normalize, run_flags, to_bitset, write
+from Rattle.roarproof.specs.Lemmas.Model use and_true, by_cond, not_true, or_true
+from Rattle.roarproof.specs.Lemmas.Normalize use
+    normalize_ok, normalize_values, normalize_writer, pack_words_all, pack_words_length, to_bitset_values
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
+from Rattle.roarproof.specs.Plan use
+    allowed, any_pick, best_size, best_sum, better, block_entry, block_kind, blocks, candidate, cheapest,
+    entries_from, forced, gap_of, gap_part, header_size, index_part, maximal_runs, picks, plain_container,
+    plain_size, plain_sum, plain_total, plan_of, planned, run_extra, runs_size, runs_total, sizes,
+    smaller_with, stored_size, use_runs
+from Rattle.roarproof.specs.PlanLemmas use
+    BlocksOk, block_keys, block_values, blocks_of_bitmap, blocks_ok, blocks_values, kv, mr_length, mr_ok,
+    mr_values
+from Rattle.roarproof.specs.PlanSizes use
+    better_cases, best_is_plain, candidate_some, cheapest_ge, entry_is_run, entry_size, kv_length,
+    none_some, or_false, picks_not, sizes_forced, sizes_ge_best, sizes_plain, write_length
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One entry
+
+pub entry_facts : (r s : Bool) (j i : ℕ) (b : ℕ × List ℕ) (t : Bool) → block_kind r s j i b.1 ≡ t
+    → (stored_size (block_entry r s j i b).1 ≡ cond t (runs_size (run_count b.1)) (plain_size (length b.1)))
+      × (is_run (block_entry r s j i b).1 ≡ t)
+entry_facts r s j i b t k =
+    ( ap (λ u. stored_size (cond u (run (maximal_runs b.1)) (plain_container b.1))) k ∙ entry_size t b.1
+    , ap (λ u. is_run (cond u (run (maximal_runs b.1)) (plain_container b.1))) k ∙ entry_is_run t b.1 )
+
+pick_or : (t : Bool) → (t || false) ≡ t
+pick_or true = refl
+pick_or false = refl
+
+pub kind_picks : (j i : ℕ) (vs : List ℕ) → block_kind true false j i vs ≡ picks vs
+kind_picks j i vs = pick_or (picks vs)
+
+pub kind_forced : (j i : ℕ) (vs : List ℕ) → picks vs ≡ false → block_kind true true j i vs ≡ eqb i j
+kind_forced j i vs np = ap (λ t. t || (true && eqb i j)) np
+
+pub entries_length : (r s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ)) → length (entries_from r s j i bs) ≡ length bs
+entries_length r s j i [] = refl
+entries_length r s j i (b ∷ bs) = ap suc (entries_length r s j (suc i) bs)
+
+-- The three ways the plan goes
+
+pub entries_plain : (s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ))
+    → (sizes (entries_from false s j i bs) ≡ plain_sum bs) × (any (run_flags (entries_from false s j i bs)) ≡ false)
+entries_plain s j i [] = (refl, refl)
+entries_plain s j i (b ∷ bs) =
+    let ih = entries_plain s j (suc i) bs in
+    let f = entry_facts false s j i b false refl in
+    (let a = f.0 in let c = ih.0 in omega, ap (λ t. t || any (run_flags (entries_from false s j (suc i) bs))) f.1 ∙ ih.1)
+
+pub entries_picks : (j i : ℕ) (bs : List (ℕ × List ℕ))
+    → (sizes (entries_from true false j i bs) ≡ best_sum bs)
+      × (any (run_flags (entries_from true false j i bs)) ≡ any_pick bs)
+entries_picks j i [] = (refl, refl)
+entries_picks j i (b ∷ bs) =
+    let ih = entries_picks j (suc i) bs in
+    let f = entry_facts true false j i b (picks b.1) (kind_picks j i b.1) in
+    let best : best_size b.1 ≡ cond (picks b.1) (runs_size (run_count b.1)) (plain_size (length b.1)) = refl in
+    ( let a = f.0 in let c = ih.0 in omega
+    , ap (λ t. t || any (run_flags (entries_from true false j (suc i) bs))) f.1
+      ∙ ap (λ t. picks b.1 || t) ih.1 )
+
+pub entries_after : (j i : ℕ) (bs : List (ℕ × List ℕ)) → j < i → any_pick bs ≡ false
+    → (sizes (entries_from true true j i bs) ≡ best_sum bs) × (any (run_flags (entries_from true true j i bs)) ≡ false)
+entries_after j i [] lt np = (refl, refl)
+entries_after j i (b ∷ bs) lt np =
+    let nps = or_false (picks b.1) (any_pick bs) np in
+    let ih = entries_after j (suc i) bs (omega) nps.1 in
+    let k = kind_forced j i b.1 nps.0 ∙ (eqb-eq-false_iff i j).1 (λ p. absurd (omega)) in
+    let f = entry_facts true true j i b false k in
+    let bp = best_is_plain b.1 nps.0 in
+    (let a = f.0 in let c = ih.0 in omega, ap (λ t. t || any (run_flags (entries_from true true j (suc i) bs))) f.1 ∙ ih.1)
+
+pub entries_forced : (j g i : ℕ) (bs : List (ℕ × List ℕ)) → any_pick bs ≡ false → cheapest i bs ≡ Some (j, g)
+    → (sizes (entries_from true true j i bs) ≡ best_sum bs + g) × (any (run_flags (entries_from true true j i bs)) ≡ true)
+entries_forced j g i [] np h = absurd (none_some (j, g) h)
+entries_forced j g i (b ∷ bs) np h =
+    let nps = or_false (picks b.1) (any_pick bs) np in
+    let bp = best_is_plain b.1 nps.0 in
+    elim (better_cases (candidate i b.1) (cheapest (suc i) bs) (j, g) h) [
+      inl c ↦
+        let cs = candidate_some i b.1 (j, g) c in
+        let ej : j ≡ i = ap (λ p. p.0) cs.1 in
+        let eg : g ≡ gap_of b.1 = ap (λ p. p.1) cs.1 in
+        let pn = picks_not b.1 cs.0 nps.0 in
+        let rest = entries_after j (suc i) bs (omega) nps.1 in
+        let k = kind_forced j i b.1 nps.0 ∙ (eqb-eq-true_iff i j).1 (sym ej) in
+        let f = entry_facts true true j i b true k in
+        ( let a = f.0 in let r0 = rest.0 in omega
+        , ap (λ t. t || any (run_flags (entries_from true true j (suc i) bs))) f.1 )
+    | inr r ↦
+        let ge = cheapest_ge (suc i) j g bs r in
+        let ih = entries_forced j g (suc i) bs nps.1 r in
+        let k = kind_forced j i b.1 nps.0 ∙ (eqb-eq-false_iff i j).1 (λ p. absurd (omega)) in
+        let f = entry_facts true true j i b false k in
+        ( let a = f.0 in let c = ih.0 in omega
+        , ap (λ t. t || any (run_flags (entries_from true true j (suc i) bs))) f.1 ∙ ih.1 )
+    ]
+
+-- In `WriterForm`
+
+plain_form : (vs : List ℕ) → ContainerWriterForm (plain_container vs)
+plain_form vs = by_cond ContainerWriterForm (leb (length vs) 4096) (array vs) (bitset (to_bitset vs)) (λ _. tt) (λ _. tt)
+
+runs_form : (vs : List ℕ) → allowed vs ≡ true → ContainerWriterForm (run (maximal_runs vs))
+runs_form vs al =
+    let l = mr_length vs in
+    let le = (leb-eq-true_iff (run_count vs) 2047).0 al in
+    omega
+
+-- Block `j`, if it comes at or after `i`, may be runs.
+abbrev pub ForcedOk : Bool → Bool → ℕ → ℕ → List (ℕ × List ℕ) → Type 0
+ForcedOk r s j i bs = s ≡ true → r ≡ true → (j < i) ⊎ ((g : ℕ) × (cheapest i bs ≡ Some (j, g)))
+
+forced_next : (r s : Bool) (j i : ℕ) (b : ℕ × List ℕ) (bs : List (ℕ × List ℕ)) → ForcedOk r s j i (b ∷ bs)
+    → ForcedOk r s j (suc i) bs
+forced_next r s j i b bs h hs hr =
+    elim (h hs hr) [
+      inl lt ↦ inl (omega)
+    | inr p ↦
+        elim (better_cases (candidate i b.1) (cheapest (suc i) bs) (j, p.0) p.1) [
+          inl c ↦ let ej : j ≡ i = ap (λ q. q.0) (candidate_some i b.1 (j, p.0) c).1 in inl (omega)
+        | inr q ↦ inr (p.0, q)
+        ]
+    ]
+
+entry_form : (r s : Bool) (j i : ℕ) (b : ℕ × List ℕ) (bs : List (ℕ × List ℕ)) → ForcedOk r s j i (b ∷ bs)
+    → ContainerWriterForm (block_entry r s j i b).1
+entry_form r s j i b bs h = go (block_kind r s j i b.1) refl
+  where
+    go : (t : Bool) → block_kind r s j i b.1 ≡ t → ContainerWriterForm (block_entry r s j i b).1
+    go false k = subst (λ u. ContainerWriterForm (cond u (run (maximal_runs b.1)) (plain_container b.1))) (sym k)
+        (plain_form b.1)
+    go true k =
+        let rk = and_true r (picks b.1 || (s && eqb i j)) k in
+        let al : allowed b.1 ≡ true =
+            elim (or_true (picks b.1) (s && eqb i j) rk.1) [
+              inl p ↦ (and_true (allowed b.1) (ltb (runs_size (run_count b.1)) (plain_size (length b.1))) p).0
+            | inr q ↦
+                let sq = and_true s (eqb i j) q in
+                let ij : i ≡ j = (eqb-eq-true_iff i j).0 sq.1 in
+                elim (h sq.0 rk.0) [
+                  inl lt ↦ absurd (omega)
+                | inr p ↦
+                    elim (better_cases (candidate i b.1) (cheapest (suc i) bs) (j, p.0) p.1) [
+                      inl c ↦ (candidate_some i b.1 (j, p.0) c).0
+                    | inr c2 ↦ let ge = cheapest_ge (suc i) j p.0 bs c2 in absurd (omega)
+                    ]
+                ]
+            ] in
+        subst (λ u. ContainerWriterForm (cond u (run (maximal_runs b.1)) (plain_container b.1))) (sym k)
+          (runs_form b.1 al)
+
+pub form_entries : (r s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ)) → ForcedOk r s j i bs
+    → WriterForm (entries_from r s j i bs)
+form_entries r s j i [] h = tt
+form_entries r s j i (b ∷ bs) h =
+    (entry_form r s j i b bs h, form_entries r s j (suc i) bs (forced_next r s j i b bs h))
+
+-- Keys, values, and well-formed containers
+
+pub entries_keys : (r s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ)) → keys (entries_from r s j i bs) ≡ block_keys bs
+entries_keys r s j i [] = refl
+entries_keys r s j i (b ∷ bs) = ap (λ l. b.0 ∷ l) (entries_keys r s j (suc i) bs)
+
+pub entry_values : (t : Bool) (vs : List ℕ) → WellFormed 65536 vs
+    → values (cond t (run (maximal_runs vs)) (plain_container vs)) ≡ vs
+entry_values true vs wf = mr_values vs
+entry_values false vs wf =
+    by_cond (λ c. values c ≡ vs) (leb (length vs) 4096) (array vs) (bitset (to_bitset vs))
+      (λ _. refl) (λ _. to_bitset_values vs wf)
+
+pub entries_values : (r s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ)) → BlocksOk bs
+    → bitmap_values (entries_from r s j i bs) ≡ block_values bs
+entries_values r s j i [] ok = refl
+entries_values r s j i (b ∷ bs) ok =
+    ap (λ v. shift b.0 v ++ bitmap_values (entries_from r s j (suc i) bs)) (entry_values (block_kind r s j i b.1) b.1 ok.0)
+    ∙ ap (λ l. shift b.0 b.1 ++ l) (entries_values r s j (suc i) bs ok.2)
+
+pub entry_ok : (t : Bool) (vs : List ℕ) → WellFormed 65536 vs → 0 < length vs
+    → ContainerOk (cond t (run (maximal_runs vs)) (plain_container vs))
+      × (0 < length (values (cond t (run (maximal_runs vs)) (plain_container vs))))
+entry_ok true vs wf ne = (mr_ok vs wf, subst (λ l. 0 < length l) (sym (mr_values vs)) ne)
+entry_ok false vs wf ne =
+    by_cond (λ c. ContainerOk c × (0 < length (values c))) (leb (length vs) 4096) (array vs) (bitset (to_bitset vs))
+      (λ e. ((wf, (leb-eq-true_iff (length vs) 4096).0 e), ne))
+      (λ e.
+        let tv = to_bitset_values vs wf in
+        ( ( pack_words_length 0 1024 vs, pack_words_all 0 1024 vs
+          , subst (λ l. 4096 < length l) (sym tv) ((leb-eq-false_iff (length vs) 4096).0 e) )
+        , subst (λ l. 0 < length l) (sym tv) ne ))
+
+pub entries_ok : (r s : Bool) (j i : ℕ) (bs : List (ℕ × List ℕ)) → BlocksOk bs → ContainersOk (entries_from r s j i bs)
+entries_ok r s j i [] ok = tt
+entries_ok r s j i (b ∷ bs) ok =
+    let h = entry_ok (block_kind r s j i b.1) b.1 ok.0 ok.1 in
+    (h.0, h.1, entries_ok r s j (suc i) bs ok.2)
+
+-- The planned bitmap
+
+pub planned_ok : (ids : List ℕ) → Ascending ids → All (λ y. y < 2 ^ 32) ids → BitmapOk (planned ids)
+planned_ok ids asc lt =
+    let bs = blocks ids in
+    let h = blocks_ok ids asc lt in
+    let ks = entries_keys (use_runs bs) (not (any_pick bs)) (forced bs) 0 bs in
+    ( subst Ascending (sym ks) h.0
+    , subst (All (λ k. k < 65536)) (sym ks) h.1
+    , entries_ok (use_runs bs) (not (any_pick bs)) (forced bs) 0 bs h.2 )
+
+pub planned_values : (ids : List ℕ) → Ascending ids → All (λ y. y < 2 ^ 32) ids → bitmap_values (planned ids) ≡ ids
+planned_values ids asc lt =
+    let bs = blocks ids in
+    entries_values (use_runs bs) (not (any_pick bs)) (forced bs) 0 bs (blocks_ok ids asc lt).2 ∙ blocks_values ids
+
+no_pick_extra : (bs : List (ℕ × List ℕ)) → any_pick bs ≡ false → run_extra bs ≡ gap_part (cheapest 0 bs)
+no_pick_extra bs a = ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a
+
+pub plan_writer : (bs : List (ℕ × List ℕ)) → WriterForm (plan_of bs)
+plan_writer bs =
+    form_entries (use_runs bs) (not (any_pick bs)) (forced bs) 0 bs (λ hs hr. go (cheapest 0 bs) refl hs hr)
+  where
+    go : (o : Option (ℕ × ℕ)) → cheapest 0 bs ≡ o → not (any_pick bs) ≡ true → use_runs bs ≡ true
+        → (forced bs < 0) ⊎ ((g : ℕ) × (cheapest 0 bs ≡ Some (forced bs, g)))
+    go None e hs hr =
+        let re = no_pick_extra bs (not_true (any_pick bs) hs) ∙ ap gap_part e in
+        absurd (false≢true (sym (ap (smaller_with bs) re) ∙ hr))
+    go (Some p) e hs hr =
+        let fe : forced bs ≡ p.0 = ap index_part e in
+        inr (p.1, e ∙ ap (λ k. Some (k, p.1)) (sym fe))
+
+pub planned_writer : (ids : List ℕ) → WriterForm (planned ids)
+planned_writer ids = plan_writer (blocks ids)
+
+-- Its size
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero None = 0
+or_zero (Some x) = x
+
+pub plan_length : (bs : List (ℕ × List ℕ))
+    → ((use_runs bs ≡ false) × (length (write (plan_of bs)) ≡ plain_total bs))
+      ⊎ ((x : ℕ) × (run_extra bs ≡ Some x) × (use_runs bs ≡ true) × (length (write (plan_of bs)) ≡ runs_total bs x))
+plan_length bs = go (use_runs bs) refl
+  where
+    go : (u : Bool) → use_runs bs ≡ u
+        → ((use_runs bs ≡ false) × (length (write (plan_of bs)) ≡ plain_total bs))
+          ⊎ ((x : ℕ) × (run_extra bs ≡ Some x) × (use_runs bs ≡ true) × (length (write (plan_of bs)) ≡ runs_total bs x))
+    go false u =
+        let P = entries_from false (not (any_pick bs)) (forced bs) 0 bs in
+        let pe : plan_of bs ≡ P = ap (λ r. entries_from r (not (any_pick bs)) (forced bs) 0 bs) u in
+        let E = entries_plain (not (any_pick bs)) (forced bs) 0 bs in
+        let wl = write_length P in
+        let n = entries_length false (not (any_pick bs)) (forced bs) 0 bs in
+        let hd : header_size (any (run_flags P)) (length P) ≡ header_size false (length bs) =
+            ap (λ t. header_size t (length P)) E.1 ∙ ap (header_size false) n in
+        let s0 = E.0 in
+        inl (u, ap (λ l. length (write l)) pe ∙ (let q : length (write P) ≡ plain_total bs = omega in q))
+    go true u = go2 (any_pick bs) refl
+      where
+        go2 : (a : Bool) → any_pick bs ≡ a
+            → ((use_runs bs ≡ false) × (length (write (plan_of bs)) ≡ plain_total bs))
+              ⊎ ((x : ℕ) × (run_extra bs ≡ Some x) × (use_runs bs ≡ true) × (length (write (plan_of bs)) ≡ runs_total bs x))
+        go2 true a =
+            let P = entries_from true false (forced bs) 0 bs in
+            let pe : plan_of bs ≡ P =
+                ap (λ r. entries_from r (not (any_pick bs)) (forced bs) 0 bs) u
+                ∙ ap (λ t. entries_from true (not t) (forced bs) 0 bs) a in
+            let E = entries_picks (forced bs) 0 bs in
+            let wl = write_length P in
+            let n = entries_length true false (forced bs) 0 bs in
+            let hd : header_size (any (run_flags P)) (length P) ≡ header_size true (length bs) =
+                ap (λ t. header_size t (length P)) (E.1 ∙ a) ∙ ap (header_size true) n in
+            let s0 = E.0 in
+            let re : run_extra bs ≡ Some 0 = ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a in
+            inr (0, re, u, ap (λ l. length (write l)) pe ∙ (let q : length (write P) ≡ runs_total bs 0 = omega in q))
+        go2 false a = go3 (cheapest 0 bs) refl
+          where
+            go3 : (o : Option (ℕ × ℕ)) → cheapest 0 bs ≡ o
+                → ((use_runs bs ≡ false) × (length (write (plan_of bs)) ≡ plain_total bs))
+                  ⊎ ((x : ℕ) × (run_extra bs ≡ Some x) × (use_runs bs ≡ true) × (length (write (plan_of bs)) ≡ runs_total bs x))
+            go3 None c =
+                let re = no_pick_extra bs a ∙ ap gap_part c in
+                absurd (false≢true (sym (ap (smaller_with bs) re) ∙ u))
+            go3 (Some p) c =
+                let fe : forced bs ≡ p.0 = ap index_part c in
+                let P = entries_from true true p.0 0 bs in
+                let pe : plan_of bs ≡ P =
+                    ap (λ r. entries_from r (not (any_pick bs)) (forced bs) 0 bs) u
+                    ∙ ap (λ t. entries_from true (not t) (forced bs) 0 bs) a
+                    ∙ ap (λ k. entries_from true true k 0 bs) fe in
+                let E = entries_forced p.0 p.1 0 bs a c in
+                let wl = write_length P in
+                let n = entries_length true true p.0 0 bs in
+                let hd : header_size (any (run_flags P)) (length P) ≡ header_size true (length bs) =
+                    ap (λ t. header_size t (length P)) E.1 ∙ ap (header_size true) n in
+                let s0 = E.0 in
+                let re : run_extra bs ≡ Some p.1 = no_pick_extra bs a ∙ ap gap_part c in
+                inr (p.1, re, u, ap (λ l. length (write l)) pe ∙ (let q : length (write P) ≡ runs_total bs p.1 = omega in q))
+
+pub plan_le_plain : (bs : List (ℕ × List ℕ)) → length (write (plan_of bs)) ≤ plain_total bs
+plan_le_plain bs =
+    elim (plan_length bs) [
+      inl a ↦ let e = a.1 in omega
+    | inr b ↦
+        let sw : ltb (runs_total bs b.0) (plain_total bs) ≡ true = ap (smaller_with bs) (sym b.1) ∙ b.2 in
+        let lt = (ltb-eq-true_iff (runs_total bs b.0) (plain_total bs)).0 sw in
+        let e = b.3 in
+        omega
+    ]
+
+pub plan_le_runs : (bs : List (ℕ × List ℕ)) (x : ℕ) → run_extra bs ≡ Some x → length (write (plan_of bs)) ≤ runs_total bs x
+plan_le_runs bs x h =
+    elim (plan_length bs) [
+      inl a ↦
+        let sw : ltb (runs_total bs x) (plain_total bs) ≡ false = ap (smaller_with bs) (sym h) ∙ a.0 in
+        let le = (ltb-eq-false_iff (runs_total bs x) (plain_total bs)).0 sw in
+        let e = a.1 in
+        omega
+    | inr b ↦
+        let same : b.0 ≡ x = ap or_zero (sym b.1 ∙ h) in
+        let e = b.3 in
+        subst (λ y. length (write (plan_of bs)) ≤ runs_total bs y) same (omega)
+    ]
+
+-- No smaller file
+
+core : (bm : Bitmap) → ContainersOk bm → WriterForm bm → length (write (plan_of (kv bm))) ≤ length (write bm)
+core bm ok wf = go (any (run_flags bm)) refl
+  where
+    go : (t : Bool) → any (run_flags bm) ≡ t → length (write (plan_of (kv bm))) ≤ length (write bm)
+    go false e =
+        let wl = write_length bm in
+        let sp = sizes_plain bm ok e in
+        let pl = plan_le_plain (kv bm) in
+        let hd : header_size (any (run_flags bm)) (length bm) ≡ header_size false (length (kv bm)) =
+            ap (λ t. header_size t (length bm)) e ∙ ap (header_size false) (sym (kv_length bm)) in
+        let pt : plain_total (kv bm) ≡ header_size false (length (kv bm)) + plain_sum (kv bm) = refl in
+        omega
+    go true e = go2 (any_pick (kv bm)) refl
+      where
+        go2 : (a : Bool) → any_pick (kv bm) ≡ a → length (write (plan_of (kv bm))) ≤ length (write bm)
+        go2 true a =
+            let wl = write_length bm in
+            let re : run_extra (kv bm) ≡ Some 0 = ap (λ t. cond t (Some 0) (gap_part (cheapest 0 (kv bm)))) a in
+            let pr = plan_le_runs (kv bm) 0 re in
+            let ge = sizes_ge_best bm ok wf in
+            let hd : header_size (any (run_flags bm)) (length bm) ≡ header_size true (length (kv bm)) =
+                ap (λ t. header_size t (length bm)) e ∙ ap (header_size true) (sym (kv_length bm)) in
+            let rt : runs_total (kv bm) 0 ≡ header_size true (length (kv bm)) + best_sum (kv bm) + 0 = refl in
+            omega
+        go2 false a =
+            let wl = write_length bm in
+            let f = sizes_forced 0 bm ok wf e a in
+            let re : run_extra (kv bm) ≡ Some f.1 = no_pick_extra (kv bm) a ∙ ap gap_part f.2 in
+            let pr = plan_le_runs (kv bm) f.1 re in
+            let ge = f.3 in
+            let hd : header_size (any (run_flags bm)) (length bm) ≡ header_size true (length (kv bm)) =
+                ap (λ t. header_size t (length bm)) e ∙ ap (header_size true) (sym (kv_length bm)) in
+            let rt : runs_total (kv bm) f.1 ≡ header_size true (length (kv bm)) + best_sum (kv bm) + f.1 = refl in
+            omega
+
+-- The plan writes the smallest file of any well-formed bitmap that holds the
+-- same values, as `encode` writes it.
+pub planned_smallest : (ids : List ℕ) (bm : Bitmap) → BitmapOk bm → bitmap_values bm ≡ ids
+    → length (write (planned ids)) ≤ length (encode bm)
+planned_smallest ids bm ok vals =
+    let bm2 = normalize bm in
+    let ok2 = normalize_ok bm ok in
+    let v2 : bitmap_values bm2 ≡ ids = normalize_values bm ok ∙ vals in
+    let shape : blocks ids ≡ kv bm2 = ap blocks (sym v2) ∙ blocks_of_bitmap bm2 ok2 in
+    subst (λ B. length (write (plan_of B)) ≤ length (write bm2)) (sym shape) (core bm2 ok2.2 (normalize_writer bm))
