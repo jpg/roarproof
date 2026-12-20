@@ -3,12 +3,16 @@
 Formally verified Roaring bitmaps in [Rattle](https://github.com/anthropics/rattle).
 
 > **Status:** early and private. We have machine-checked proofs for all three
-> [containers][containers] and the conversions between them, and for the
+> [containers][containers] and the conversions between them, for the
 > [whole bitmap][bitmap]: `insert`, `remove`, `contains`, `len`, iteration, and
-> `and`, `or`, `andnot` and `xor` across all nine pairings of container types.
-> The [portable format](specs/Format.antt) is specified and its round-trip
-> theorems are stated; proving them is under way. Rattle is an unmaintained
-> research preview for x86-64 Linux. Do not use this library in production.
+> `and`, `or`, `andnot` and `xor` across all nine pairings of container types,
+> and for the [portable format][serial]. `serialize`, `deserialize` and
+> `validate` do exactly what the [format's specification](specs/Format.antt)
+> says, so what we write reads back as the same bitmap, and a validated buffer
+> answers `contains` in place, without a copy. We read both of the format's
+> official test files and write them back byte for byte. Rattle is an
+> unmaintained research preview for x86-64 Linux. Do not use this library in
+> production.
 
 ## What is a Roaring bitmap?
 
@@ -319,6 +323,7 @@ costs here. _To come._
 
 [containers]: docs/reports/03-containers.md
 [bitmap]: docs/reports/04-bitmap-ops.md
+[serial]: docs/reports/05-portable-format.md
 [test]: docs/reports/03-containers.md#how-to-check-it
 [format]: https://github.com/RoaringBitmap/RoaringFormatSpec#general-layout
 [antt]: https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt
@@ -340,10 +345,10 @@ costs here. _To come._
 4. **Bitmap operations** across every pair of container types. *Done*
    ([report][bitmap]).
 5. **Portable format:** validation and round-trip proofs. Go public here.
-   *In progress* ([brief](docs/tasks/05-portable-format.md)).
+   *Done* ([report][serial]).
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
-   benchmarks. *Planned* as three tasks:
-   [benchmarks](docs/tasks/06a-benchmarks.md),
+   benchmarks. *In progress* as three tasks:
+   [benchmarks](docs/tasks/06a-benchmarks.md) first, then
    [the direct encoder](docs/tasks/06b-direct-encoder.md) and
    [dense kernels](docs/tasks/06c-dense-kernels.md).
 
@@ -356,6 +361,7 @@ costs here. _To come._
 | `specs/` | The specification, in AnTT |
 | `docs/tasks/` | Briefs for agent runs, one per file |
 | `docs/reports/` | What each run did, what is still open, and how long it took |
+| `experiments/` | Spikes, interop checks, the format's test files, and outside code under its own licence |
 | `infra/` | The AWS dev box (a SAM/CloudFormation stack) and the agent runner |
 | `AGENTS.md` | Rules for agents working in this repo |
 
