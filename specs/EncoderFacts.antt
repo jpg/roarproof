@@ -69,6 +69,38 @@ rc_le (x ∷ rest) =
     by_cond (λ n. n ≤ suc (length rest)) (starts_with (suc x) rest) (run_count rest) (suc (run_count rest))
       (λ _. omega) (λ _. omega)
 
+pub low_take : (m : ℕ) (l : List ℕ) → low_parts (take m l) ≡ take m (low_parts l)
+low_take zero l = refl
+low_take (suc m) [] = refl
+low_take (suc m) (x ∷ l) = ap (λ r. low_of x ∷ r) (low_take m l)
+
+pub all_at : (P : ℕ → Type 0) (l : List ℕ) (i x : ℕ) → All P l → get_elem? l i ≡ Some x → P x
+all_at P [] i x h e = absurd (none_some_n x e)
+all_at P (y ∷ l) zero x h e = subst P (some_inj_n y x e) h.0
+all_at P (y ∷ l) (suc i) x h e = all_at P l i x h.1 e
+
+sw_app : (a : ℕ) (xs : List ℕ) (x y : ℕ) → starts_with a ((xs ++ [ x ]) ++ [ y ]) ≡ starts_with a (xs ++ [ x ])
+sw_app a [] x y = refl
+sw_app a (w ∷ xs) x y = refl
+
+cond_split : (b : Bool) → cond b 1 2 ≡ 1 + cond b 0 1
+cond_split true = omega
+cond_split false = omega
+
+-- One more value at the end adds a run unless it goes on from the last.
+pub rc_snoc : (xs : List ℕ) (x y : ℕ)
+    → run_count ((xs ++ [ x ]) ++ [ y ]) ≡ run_count (xs ++ [ x ]) + cond (eqb y (suc x)) 0 1
+rc_snoc [] x y = cond_split (eqb y (suc x))
+rc_snoc (z ∷ xs) x y =
+    ap (λ b. cond b (run_count ((xs ++ [ x ]) ++ [ y ])) (suc (run_count ((xs ++ [ x ]) ++ [ y ])))) (sw_app (suc z) xs x y)
+    ∙ go (rc_snoc xs x y) (starts_with (suc z) (xs ++ [ x ]))
+  where
+    go : run_count ((xs ++ [ x ]) ++ [ y ]) ≡ run_count (xs ++ [ x ]) + cond (eqb y (suc x)) 0 1 → (b : Bool)
+        → cond b (run_count ((xs ++ [ x ]) ++ [ y ])) (suc (run_count ((xs ++ [ x ]) ++ [ y ])))
+          ≡ cond b (run_count (xs ++ [ x ])) (suc (run_count (xs ++ [ x ]))) + cond (eqb y (suc x)) 0 1
+    go ih true = ih
+    go ih false = let q = ih in omega
+
 -- How the IDs split into blocks
 
 -- The first block of `ys` is its first `length b.1` IDs.
