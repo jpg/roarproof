@@ -317,8 +317,9 @@ the fastest library on the others.
   input.
 - **Why we are slow:** our `serialize` pushes one byte at a time onto a
   `Vec` that it sizes once up front. The others copy each container's
-  payload in bulk. Rattle's library has no bulk copy with a contract we can
-  prove against yet, so this is the largest gap that task 06a left.
+  payload in bulk. Rattle's `Vec` has bulk appends with plain contracts
+  (`extend_from_bytes`, `extend_from_copies`), which `serialize` doesn't use
+  yet. This is the largest gap that task 06a left.
 
 #### 3. Building an index
 

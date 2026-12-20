@@ -718,3 +718,31 @@ All harness code is new, under `experiments/bench/`, and carries
    - a `sched_setaffinity` in Rattle's std, so that `bench_roarproof` can pin
      itself like the others;
    - an allocation-count hook in Rattle's allocator.
+
+## Review notes (added at review, 2026-12-21)
+
+- **Verdict, independently:** a fresh clone of `7810487` on the dev box,
+  with no disk cache, `bazel build --define checked=off //...`: exit 0 in
+  4 min 57 s. Three bugs planted in new code (an off-by-one in
+  `merge::and_len`, `RunStore::or_runs` dropping each run's last value, and
+  `or_runs` leaving adjacent runs unmerged) were each refused.
+- **Contracts:** all 128 public functions on `main` keep their signatures
+  and contracts; `and_len` is the one new public function, with the
+  contract the task gives.
+- **The numbers reproduce:** the five harnesses, rebuilt from that clone
+  and run one at a time under `taskset -c 2` (ours pinned too), give a
+  geometric mean over all 100 comparisons of 1.69 times the fastest
+  library's time, against 1.72 from this run's files, with 30 wins against
+  29.
+- **A correction:** Rattle's `Vec` does have bulk appends with plain
+  contracts, `Vec<u8>::extend_from_bytes` and `Vec<T: Copy>::extend_from_copies`
+  (`ensures { self.new ≡ self.old ++ values.now }`, in
+  `../rattle/rattle/library/alloc/src/vec/copying.rt`). "Where we are
+  slower" and "What tasks 06b and 06c should know" say otherwise.
+- **A difference in builds:** Rattle compiles all of roarproof for
+  x86-64-v3 (the binary uses BMI2 and AVX2 throughout), while CRoaring and
+  roaring-rs compile their general code for baseline x86-64 and choose only
+  their SIMD kernels at run time. A claim to be the fastest needs each
+  library built for x86-64-v3 too.
+- **The agent's exit status 1** came from Claude Code failing to save its
+  transcript after the disk filled; the session itself ended normally.
