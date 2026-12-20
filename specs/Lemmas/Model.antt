@@ -7,7 +7,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, inl, inr, length, ltb, not, refl, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌<◌,
-    ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.specs.Model use
     All, Ascending, Set32, WellFormed, add, and, andnot, cardinality, contains, filter, iterate, or,
     remove, xor, xorb
@@ -308,3 +308,48 @@ pub ascending_append : (s t : List ℕ) → Ascending s → Ascending t
 ascending_append [] t _ ht _ = ht
 ascending_append (x ∷ rest) t hs ht below =
     (all_append (λ y. x < y) rest t hs.0 below.0, ascending_append rest t hs.1 ht below.1)
+
+pub contains_append : (s t : List ℕ) (y : ℕ) → contains (s ++ t) y ≡ (contains s y || contains t y)
+contains_append [] t y = refl
+contains_append (x ∷ rest) t y = grind (contains_append rest t y)
+
+-- A set below `bound` has at most `bound` members.
+pub length_between : (lo bound : ℕ) (s : List ℕ) → Ascending s → All (λ y. lo ≤ y) s
+    → All (λ y. y < bound) s → length s ≤ bound - lo
+length_between lo bound [] _ _ _ = omega
+length_between lo bound (x ∷ rest) asc above below =
+    let ih = length_between (suc x) bound rest asc.1
+          (all_mono (λ y. x < y) (λ y. suc x ≤ y) (λ y p. p) rest asc.0) below.1 in
+    let a = above.0 in
+    let b = below.0 in
+    omega
+
+pub cardinality_below : (bound : ℕ) (s : List ℕ) → WellFormed bound s → cardinality s ≤ bound
+cardinality_below bound s h =
+    let le = length_between 0 bound s h.0 (all_always (λ y. 0 ≤ y) (λ y. omega) s) h.1 in omega
+
+pub filter_all : (keep : ℕ → Bool) (s : List ℕ) → All (λ y. keep y ≡ true) s → filter keep s ≡ s
+filter_all keep [] _ = refl
+filter_all keep (x ∷ rest) h =
+    ap (λ c. cond c (x ∷ filter keep rest) (filter keep rest)) h.0 ∙ ap (λ l. x ∷ l) (filter_all keep rest h.1)
+
+pub cardinality_remove : (x : ℕ) (s : List ℕ) → Ascending s
+    → cardinality s ≡ cond (contains s x) (suc (cardinality (remove x s))) (cardinality (remove x s))
+cardinality_remove x [] _ = refl
+cardinality_remove x (z ∷ rest) h =
+    let ih = cardinality_remove x rest h.1 in
+    by_cond (λ l. length (z ∷ rest) ≡ cond (eqb x z || contains rest x) (suc (length l)) (length l))
+      (not (eqb z x)) (z ∷ remove x rest) (remove x rest)
+      (λ e. let zx = (eqb-eq-false_iff z x).0 (not_true (eqb z x) e) in
+          let ne : eqb x z ≡ false = (eqb-eq-false_iff x z).1 (λ p. zx (sym p)) in
+          grind (ih, ne))
+      (λ e. let same : z ≡ x = (eqb-eq-true_iff z x).0 (sym (false_not_inv (eqb z x) e)) in
+          let kept = filter_all (λ y. not (eqb y x)) rest
+                (all_mono (λ y. z < y) (λ y. not (eqb y x) ≡ true)
+                  (λ y lt. false_not (eqb y x) ((eqb-eq-false_iff y x).1 (λ q. omega))) rest h.0) in
+          let hit : eqb x z ≡ true = (eqb-eq-true_iff x z).1 (sym same) in
+          grind (kept, hit))
+  where
+    false_not_inv : (b : Bool) → not b ≡ false → true ≡ b
+    false_not_inv true _ = refl
+    false_not_inv false h = absurd (false≢true (sym h))

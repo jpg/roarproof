@@ -6,9 +6,9 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌,
-    ◌≡◌, ◌≤◌
-from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
+    Bool, List, [], cond, eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌,
+    ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, contains
 
 -- Splitting a 32-bit value into its 16-bit key (the high half) and its 16-bit
 -- low part, and putting them back together.
@@ -116,3 +116,14 @@ shift key (low ∷ rest) = combine key low ∷ shift key rest
 abbrev pub bitmap_values : Bitmap → List ℕ
 bitmap_values [] = []
 bitmap_values (e ∷ rest) = shift e.0 (values e.1) ++ bitmap_values rest
+
+-- Whether `x` is in a bitmap, by way of its key and its low part.
+abbrev pub bitmap_contains : Bitmap → ℕ → Bool
+bitmap_contains [] x = false
+bitmap_contains (e ∷ rest) x =
+    (eqb (key_of x) e.0 && contains (values e.1) (low_of x)) || bitmap_contains rest x
+
+-- The number of values in a bitmap, container by container.
+abbrev pub bitmap_cardinality : Bitmap → ℕ
+bitmap_cardinality [] = 0
+bitmap_cardinality (e ∷ rest) = length (values e.1) + bitmap_cardinality rest
