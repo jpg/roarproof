@@ -9,8 +9,9 @@ Formally verified Roaring bitmaps in [Rattle](https://github.com/anthropics/ratt
 
 ## What is a Roaring bitmap?
 
-Imagine a job board where each listing has a number. To find open design jobs
-in Paris, a search index can keep a set of listing IDs for each filter.
+Imagine a job board where each listing has a number. To find open
+[design jobs in Paris](https://ceruleanjobs.com/search/?department=creative-design&location=paris),
+a search index can keep a set of listing IDs for each filter.
 
 ```text
 design    { 7, 42, 65543 }
