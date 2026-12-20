@@ -247,6 +247,59 @@ None.
   proof runs.
 - All three rounds together: about 100 minutes and about 96 proof runs.
 
+## Round 4
+
+Run × run container operations, plus the bitset `reserve_exact`. Same rules:
+no contract on an existing pub item changed, everything proved, and
+`bazel build //...` exits 0 before every commit.
+
+### What was replaced, by commit
+
+| Commit | What it was | What it is now |
+|---|---|---|
+| `b1610c8` | `BitsetStore::and/or/xor/andnot/copy` grew their 1,024-word `Vec` from empty | one `reserve_exact(1024)` up front |
+| `536154c` | `and_len` on run × run: through `runs_cheap`/`and_len_runs` (a search in the other side per run, or the bitset path) | one two-pointer walk over both run lists, summing `hi - lo + 1` for each overlap, with no allocation (`RunStore::and_len_merge`); used for every run × run pair |
+| `94cc0fa` | `and` on run × run: through the generic path (bitsets or value lists) | one two-pointer walk pushing each overlap as a run (`RunStore::and_runs`, using the new `push_run`), then `Container::from_runs`, which picks the smallest kind |
+| `bf9864f` | `and_len` on array × run and run × array: a binary search over the runs for each array value | one walk over the sorted values and the runs, one pointer each (`RunStore::count_sorted`, wrapped by `ArrayStore::count_in_runs`) |
+
+### Proof cost
+
+- Proof runs: about 22 (`.dev` runs plus five `bazel build //...` runs).
+- Typical times: a `.dev` run takes 5–10 s and `bazel build //...` about 10 s.
+- New proof:
+  - `proofs/RunMerge.antt` (new, about 800 lines): about 40 lemmas on run
+    lists, intervals and filters, plus the answers for `and_len_merge`,
+    `push_run`, `and_runs` and `count_sorted`;
+  - about 30 lines of loop invariants in `proofs/Invariants.antt`;
+  - about 90 changed lines in `proofs/AndLen.antt`. Each new arm in
+    `Container::and_len` renamed facts (`in-Run-store` became `-2`/`-3`,
+    `in-Bitset-store-2` became `-3`), so the answers were renamed to match.
+- `Container::and` needed no new answer. `from_runs` has no `ContainerOk`
+  ensures, so the new branch calls `c.check()` before it returns.
+- `runs_cheap`, `and_len_runs` and `rank` are no longer called. They are still
+  in the code and still proved.
+
+### Not done, and why
+
+- Run × run `or`, `andnot` and `xor` straight to runs: not started. Each needs
+  an extra loop invariant that `and` does not:
+  - `or` has to merge runs that touch or overlap into the last output run, so
+    its invariant must cover a pending run that can still grow;
+  - `andnot` keeps a cursor partway through a run of the first side;
+  - `xor` needs both.
+  At the cost of `and_runs` (about 400 lines of lemmas), these did not fit in
+  this round. They still go through the generic path.
+
+### Open goals
+
+None.
+
+### Time
+
+- Round 4 ran from about 14:57 to 15:17 UTC (about 20 minutes), with about 22
+  proof runs.
+- All four rounds together: about 120 minutes and about 118 proof runs.
+
 ## What the next run should do first
 
 - Measure again. The coordinator's "before" numbers:
