@@ -4,8 +4,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.roarproof.crate.given use
-    array-impl-ArrayStore-search-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given
-from Rattle.roarproof.specs.Containers use runs_values
+    array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
+    array-impl-ArrayStore-to_runs-given, bitset-impl-BitsetStore-to_array-given,
+    bitset-impl-BitsetStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
+    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given
+from Rattle.roarproof.specs.Containers use interval, runs_values, values
+from Rattle.roarproof.specs.Model use contains, filter
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
@@ -23,6 +27,40 @@ abbrev pub run-impl-RunStore-search {𝓁} : run-impl-RunStore-search-given {�
 run-impl-RunStore-search = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × EndsBelow now.x (take now.i now.fields_of-self.runs);
   loop-i-measure = λ now. length now.fields_of-self.runs - now.i;
+}
+
+abbrev pub array-impl-ArrayStore-to_bitset {𝓁} : array-impl-ArrayStore-to_bitset-given {𝓁, _}
+array-impl-ArrayStore-to_bitset = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (values now.out ≡ take now.i now.fields_of-self.vals);
+}
+
+abbrev pub array-impl-ArrayStore-to_runs {𝓁} : array-impl-ArrayStore-to_runs-given {𝓁, _}
+array-impl-ArrayStore-to_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (values now.out ≡ take now.i now.fields_of-self.vals);
+}
+
+abbrev pub bitset-impl-BitsetStore-to_array {𝓁} : bitset-impl-BitsetStore-to_array-given {𝓁, _}
+bitset-impl-BitsetStore-to_array = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
+
+abbrev pub bitset-impl-BitsetStore-to_runs {𝓁} : bitset-impl-BitsetStore-to_runs-given {𝓁, _}
+bitset-impl-BitsetStore-to_runs = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
+
+abbrev pub run-impl-RunStore-to_array {𝓁} : run-impl-RunStore-to_array-given {𝓁, _}
+run-impl-RunStore-to_array = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
+
+abbrev pub run-impl-RunStore-to_bitset {𝓁} : run-impl-RunStore-to_bitset-given {𝓁, _}
+run-impl-RunStore-to_bitset = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
 }
 
 abbrev pub run-impl-RunStore-len {𝓁} : run-impl-RunStore-len-given {𝓁, _}

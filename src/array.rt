@@ -5,6 +5,9 @@
 use core::marker::Model;
 use std::vec::Vec;
 
+use crate::bitset::BitsetStore;
+use crate::run::RunStore;
+
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
 
@@ -101,5 +104,31 @@ impl ArrayStore {
             }
             Err(_) => false,
         }
+    }
+
+    /// The same values as a bitset store, added one at a time.
+    pub fn to_bitset(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = BitsetStore::new();
+        let mut i = 0;
+        while i < self.vals.len() {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// The same values as a run store, added one at a time.
+    pub fn to_runs(&self) -> RunStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = RunStore::new();
+        let mut i = 0;
+        while i < self.vals.len() {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
     }
 }

@@ -10,3 +10,4 @@ pub mod Bits
 pub mod Runs
 pub mod RunEdits
 pub mod RunRemove
+pub mod Convert

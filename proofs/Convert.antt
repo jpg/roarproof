@@ -1,0 +1,180 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the conversions between stores.
+from RattleGenerated.Prelude use ThisTarget
+mod Convert ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.crate.needs use
+    array-impl-ArrayStore-to_bitset-loop-i-preserved-goal, array-impl-ArrayStore-to_bitset-returns-goal,
+    array-impl-ArrayStore-to_runs-loop-i-preserved-goal, array-impl-ArrayStore-to_runs-returns-goal,
+    bitset-impl-BitsetStore-to_array-loop-j-preserved-goal, bitset-impl-BitsetStore-to_array-returns-goal,
+    bitset-impl-BitsetStore-to_runs-loop-j-preserved-goal, bitset-impl-BitsetStore-to_runs-returns-goal,
+    run-impl-RunStore-to_array-loop-j-preserved-goal, run-impl-RunStore-to_array-returns-goal,
+    run-impl-RunStore-to_bitset-loop-j-preserved-goal, run-impl-RunStore-to_bitset-returns-goal
+from Rattle.roarproof.specs.Containers use interval, runs_values, values, words_values
+from Rattle.roarproof.specs.Lemmas.Bits use words_wf
+from Rattle.roarproof.specs.Lemmas.Containers use runs_wf
+from Rattle.roarproof.specs.Lemmas.Convert use filter_next_in, filter_next_out, take_add
+from Rattle.roarproof.specs.Lemmas.Normalize use filter_interval_wf
+from Rattle.roarproof.specs.Model use WellFormed, add, contains, filter
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One step of a scan over the 16-bit values: `j` goes in when the source has it.
+step_in : (vs old new : List ℕ) (j next : ℕ) → old ≡ filter (contains vs) (interval 0 j) → new ≡ add j old
+    → contains vs j ≡ true → next ≡ j + 1 → new ≡ filter (contains vs) (interval 0 next)
+step_in vs old new j next inv ins hy nx =
+    let at : suc j ≡ next = omega only (nx) in
+    ins ∙ ap (add j) inv ∙ sym (filter_next_in (contains vs) j hy)
+    ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
+
+step_out : (vs old new : List ℕ) (j next : ℕ) → old ≡ filter (contains vs) (interval 0 j) → new ≡ old
+    → contains vs j ≡ false → next ≡ j + 1 → new ≡ filter (contains vs) (interval 0 next)
+step_out vs old new j next inv same hn nx =
+    let at : suc j ≡ next = omega only (nx) in
+    same ∙ inv ∙ sym (filter_next_out (contains vs) j hn)
+    ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
+
+-- The end of a scan: every 16-bit value has been tried.
+scan_end : (vs out : List ℕ) (j : ℕ) → WellFormed 65536 vs → out ≡ filter (contains vs) (interval 0 j)
+    → j ≤ 65536 → 65536 ≤ j → out ≡ vs
+scan_end vs out j wf inv le ge =
+    let at : j ≡ 65536 = omega only (le, ge) in
+    inv ∙ ap (λ k. filter (contains vs) (interval 0 k)) at ∙ filter_interval_wf 65536 vs wf
+
+pub bitset-impl-BitsetStore-to_array-loop-j-preserved {𝓁} : bitset-impl-BitsetStore-to_array-loop-j-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_array-loop-j-preserved known =
+    let vs = values known.args.self.now in
+    let j = known.loop-j.j in
+    (omega only (known.loop-j-test.is, known.j.is),
+     elim known.if-contains.branch [
+       inl way ↦
+         step_in vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is ∙ way.insert.ensures.values)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     | inr way ↦
+         step_out vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     ])
+
+pub bitset-impl-BitsetStore-to_array-returns {𝓁} : bitset-impl-BitsetStore-to_array-returns-goal {𝓁}
+bitset-impl-BitsetStore-to_array-returns known =
+    let vs = values known.args.self.now in
+    let same : vs ≡ words_values 0 known.fields_of-self.words = ap values known.fields_of-self.is in
+    let wf = subst (WellFormed 65536) (sym same) (words_wf known.fields_of-self.words known.invariant_of-self.shape) in
+    scan_end vs (values known.loop-j.out) known.loop-j.j wf known.loop-j.invariant.1 known.loop-j.invariant.0
+      known.loop-j-test.is
+
+pub bitset-impl-BitsetStore-to_runs-loop-j-preserved {𝓁} : bitset-impl-BitsetStore-to_runs-loop-j-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_runs-loop-j-preserved known =
+    let vs = values known.args.self.now in
+    let j = known.loop-j.j in
+    (omega only (known.loop-j-test.is, known.j.is),
+     elim known.if-contains.branch [
+       inl way ↦
+         step_in vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is ∙ way.insert.ensures.values)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     | inr way ↦
+         step_out vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     ])
+
+pub bitset-impl-BitsetStore-to_runs-returns {𝓁} : bitset-impl-BitsetStore-to_runs-returns-goal {𝓁}
+bitset-impl-BitsetStore-to_runs-returns known =
+    let vs = values known.args.self.now in
+    let same : vs ≡ words_values 0 known.fields_of-self.words = ap values known.fields_of-self.is in
+    let wf = subst (WellFormed 65536) (sym same) (words_wf known.fields_of-self.words known.invariant_of-self.shape) in
+    scan_end vs (values known.loop-j.out) known.loop-j.j wf known.loop-j.invariant.1 known.loop-j.invariant.0
+      known.loop-j-test.is
+
+pub run-impl-RunStore-to_array-loop-j-preserved {𝓁} : run-impl-RunStore-to_array-loop-j-preserved-goal {𝓁}
+run-impl-RunStore-to_array-loop-j-preserved known =
+    let vs = values known.args.self.now in
+    let j = known.loop-j.j in
+    (omega only (known.loop-j-test.is, known.j.is),
+     elim known.if-contains.branch [
+       inl way ↦
+         step_in vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is ∙ way.insert.ensures.values)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     | inr way ↦
+         step_out vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     ])
+
+pub run-impl-RunStore-to_array-returns {𝓁} : run-impl-RunStore-to_array-returns-goal {𝓁}
+run-impl-RunStore-to_array-returns known =
+    let vs = values known.args.self.now in
+    let same : vs ≡ runs_values known.fields_of-self.runs = ap values known.fields_of-self.is in
+    let wf = subst (WellFormed 65536) (sym same) (runs_wf known.fields_of-self.runs known.invariant_of-self.ok) in
+    scan_end vs (values known.loop-j.out) known.loop-j.j wf known.loop-j.invariant.1 known.loop-j.invariant.0
+      known.loop-j-test.is
+
+pub run-impl-RunStore-to_bitset-loop-j-preserved {𝓁} : run-impl-RunStore-to_bitset-loop-j-preserved-goal {𝓁}
+run-impl-RunStore-to_bitset-loop-j-preserved known =
+    let vs = values known.args.self.now in
+    let j = known.loop-j.j in
+    (omega only (known.loop-j-test.is, known.j.is),
+     elim known.if-contains.branch [
+       inl way ↦
+         step_in vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is ∙ way.insert.ensures.values)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     | inr way ↦
+         step_out vs (values known.loop-j.out) (values known.if-contains.out) j known.j.result
+           known.loop-j.invariant.1 (ap values way.out-is)
+           (sym known.contains.ensures.value ∙ way.if-contains.is) known.j.is
+     ])
+
+pub run-impl-RunStore-to_bitset-returns {𝓁} : run-impl-RunStore-to_bitset-returns-goal {𝓁}
+run-impl-RunStore-to_bitset-returns known =
+    let vs = values known.args.self.now in
+    let same : vs ≡ runs_values known.fields_of-self.runs = ap values known.fields_of-self.is in
+    let wf = subst (WellFormed 65536) (sym same) (runs_wf known.fields_of-self.runs known.invariant_of-self.ok) in
+    scan_end vs (values known.loop-j.out) known.loop-j.j wf known.loop-j.invariant.1 known.loop-j.invariant.0
+      known.loop-j-test.is
+
+pub array-impl-ArrayStore-to_bitset-loop-i-preserved {𝓁} : array-impl-ArrayStore-to_bitset-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-to_bitset-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    let step : values known.borrow-insert.new ≡ take (suc i) vals =
+        known.insert.ensures.values ∙ ap (add v) known.loop-i.invariant.1
+        ∙ take_add vals i v known.invariant_of-self.sorted.0 found in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     step ∙ ap (λ k. take k vals) next)
+
+pub array-impl-ArrayStore-to_bitset-returns {𝓁} : array-impl-ArrayStore-to_bitset-returns-goal {𝓁}
+array-impl-ArrayStore-to_bitset-returns known =
+    let vals = known.fields_of-self.vals in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is)
+
+pub array-impl-ArrayStore-to_runs-loop-i-preserved {𝓁} : array-impl-ArrayStore-to_runs-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-to_runs-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    let step : values known.borrow-insert.new ≡ take (suc i) vals =
+        known.insert.ensures.values ∙ ap (add v) known.loop-i.invariant.1
+        ∙ take_add vals i v known.invariant_of-self.sorted.0 found in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     step ∙ ap (λ k. take k vals) next)
+
+pub array-impl-ArrayStore-to_runs-returns {𝓁} : array-impl-ArrayStore-to_runs-returns-goal {𝓁}
+array-impl-ArrayStore-to_runs-returns known =
+    let vals = known.fields_of-self.vals in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is)
