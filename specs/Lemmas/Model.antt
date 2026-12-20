@@ -294,3 +294,17 @@ cardinality_add x (z ∷ rest) h =
 
 pub iterate_ascending : (s : List ℕ) → Ascending s → Ascending (iterate s)
 iterate_ascending s h = h
+
+-- Joining sets
+
+pub all_always : (P : ℕ → Type 0) → ((y : ℕ) → P y) → (s : List ℕ) → All P s
+all_always P f [] = tt
+all_always P f (x ∷ rest) = (f x, all_always P f rest)
+
+-- Two ascending lists, each member of the first below each of the second,
+-- join into an ascending list.
+pub ascending_append : (s t : List ℕ) → Ascending s → Ascending t
+    → All (λ x. All (λ y. x < y) t) s → Ascending (s ++ t)
+ascending_append [] t _ ht _ = ht
+ascending_append (x ∷ rest) t hs ht below =
+    (all_append (λ y. x < y) rest t hs.0 below.0, ascending_append rest t hs.1 ht below.1)
