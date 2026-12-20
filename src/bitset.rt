@@ -9,6 +9,8 @@ use std::vec::Vec;
 use crate::array::ArrayStore;
 use crate::run::RunStore;
 
+ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsBitset };
+
 #[derive(Drop)]
 pub struct BitsetStore {
     words: Vec<u64>,
@@ -36,6 +38,14 @@ impl BitsetStore {
         ensures { specs.values result ≡ [] }
     {
         BitsetStore { words: vec![0u64; 1024], count: 0 }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures { IsBitset self.now }
+    {
+        let _ = self.words.len();
     }
 
     #[total]

@@ -12,6 +12,7 @@ use crate::bitset::BitsetStore;
 ghost { from native.List use get_elem? };
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.roarproof.specs.Lemmas.Runs use Hit, Miss, runs_of };
+ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsRun };
 
 #[derive(Drop)]
 pub struct RunStore {
@@ -30,6 +31,14 @@ impl RunStore {
         ensures { specs.values result ≡ [] }
     {
         RunStore { runs: Vec::new() }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures { IsRun self.now }
+    {
+        let _ = self.runs.len();
     }
 
     /// The number of runs.
