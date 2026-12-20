@@ -8,8 +8,13 @@
 #   infra/scripts/measure.sh warm6 TARGET   # warm, 6 CPUs and 6 jobs (Lambda-like)
 #   infra/scripts/measure.sh cold6 TARGET   # cold, 6 CPUs and 6 jobs
 #
-# Prints /usr/bin/time -v's figures (peak memory, wall clock) and Bazel's own
-# elapsed line. TARGET is a Bazel pattern such as //experiments/hello/...
+# Prints /usr/bin/time -v's figures and Bazel's own elapsed line. TARGET is a
+# Bazel pattern such as //experiments/hello/...
+#
+# Bazel runs with --batch: no server, so every action is a child of the timed
+# process. "Maximum resident set size" is then the largest single process (the
+# JVM or one step, such as a theorem), and taskset pins the actions too. Each
+# run starts Bazel afresh, as a short-lived machine such as a Lambda would.
 set -euo pipefail
 
 mode="${1:?usage: measure.sh warm|cold|warm6|cold6 TARGET}"
@@ -24,11 +29,13 @@ case "$mode" in
   warm6 | cold6) cpus=(taskset -c 0-5); jobs=(--jobs=6) ;;
   *) echo "unknown mode $mode"; exit 2 ;;
 esac
-case "$mode" in cold*) bazel clean --expunge ;; esac
+# A server left running for this workspace would hold the output base.
+bazel shutdown >/dev/null 2>&1 || true
+case "$mode" in cold*) bazel --batch clean --expunge ;; esac
 
 out="$(mktemp)"
 set +e
-/usr/bin/time -v -o "$out" "${cpus[@]}" bazel build "${jobs[@]}" "$target" 2>&1 \
+/usr/bin/time -v -o "$out" "${cpus[@]}" bazel --batch build "${jobs[@]}" "$target" 2>&1 \
   | grep -E '^(INFO: Elapsed|ERROR)' 
 status=${PIPESTATUS[0]}
 set -e

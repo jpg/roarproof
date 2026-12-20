@@ -49,14 +49,46 @@ sudo tail -f /var/log/roarproof-setup.log
 infra/scripts/launch-task.sh docs/tasks/01-dialect-spike.md 6
 ```
 
-The second argument caps the run in hours (default 6). When the agent finishes
-or hits the cap, the runner pushes `agent/<task>-<time>` to GitHub and stops the
-instance. On the box, `~/agent-logs/` keeps each run's full transcript
-(`.jsonl`), errors (`.err`) and runner notes (`.runner`).
+The second argument caps the run in hours (default 6). The task file has to be
+on `origin/main`. When the agent finishes or hits the cap, the runner pushes
+`agent/<task>-<time>` to GitHub. On the box, `~/agent-logs/` keeps each run's
+full transcript (`.jsonl`), errors (`.err`) and runner notes (`.runner`).
+
+### Several runs at once
+
+Launch again to run another task beside the first. Each run gets its own
+checkout of `main` in `~/runs/`, with `~/rattle` linked beside it as
+`../rattle`, and its own Bazel output base. All runs share one Bazel disk cache.
+
+- **How many:** up to `MAX_RUNS` (default: one per 4 vCPUs, so 2 on
+  `m7i.2xlarge` and 8 on `m7i.8xlarge`). A run past the limit is refused, and
+  the refusal is in `~/agent-logs/launch.log`.
+- **Their share:** each run's Bazel gets an equal share of the CPUs and of 80%
+  of the memory, through the checkout's `user.bazelrc`: about 12.6 GB on either
+  size with the default `MAX_RUNS`. That holds a full proof of Rattle's
+  libraries (`--define checked=off`), which needs about 9 GB.
+- **Timings:** `EXCLUSIVE=1 infra/scripts/launch-task.sh …` refuses to start
+  beside other runs, and others refuse to start beside it.
+- **Which tasks:** runs side by side must not edit the same files, since each
+  pushes its own branch and someone merges them afterwards.
+- **What's running:** `infra/scripts/runs.sh` lists the active runs, how long
+  each has run and how long its transcript is. It doesn't start the box.
+- **After a run:** once its branch is pushed, the runner frees its output base
+  and deletes its checkout. If the push fails, the checkout stays in `~/runs/`.
+
+To give the box more room, resize it: it stops and starts, and its disk stays.
+
+```sh
+INSTANCE_TYPE=m7i.8xlarge MONTHLY_BUDGET_USD=300 SKIP_LAUNCH=1 infra/scripts/first-time-setup.sh
+```
+
+`m7i.8xlarge` (32 vCPUs, 128 GiB) is about US$2 an hour on demand in Singapore,
+four times the default.
 
 ## What stops the box
 
-- The runner, one minute after each run ends.
+- The runner, one minute after the last active run ends. A run that starts in
+  that minute cancels the shutdown.
 - An on-box check every 10 minutes. It stops the box when no run and no SSM
   session has been active for two checks in a row (after a 20-minute grace
   period at boot).
