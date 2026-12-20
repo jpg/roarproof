@@ -1,0 +1,311 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the merges of src/merge.rt. Each step is one lemma of
+-- specs/Lemmas/MergeAt.antt, put in place of the invariant's equation.
+from RattleGenerated.Prelude use ThisTarget
+mod Merge ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take,
+    true, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    merge-and-loop-i-preserved-goal, merge-and-returns-clause-values-goal, merge-and-returns-clause-sorted-goal,
+    merge-andnot-loop-i-preserved-goal, merge-andnot-left-preserved-goal, merge-andnot-returns-clause-values-goal,
+    merge-andnot-returns-clause-sorted-goal,
+    merge-or-loop-i-preserved-goal, merge-or-left-preserved-goal, merge-or-right-preserved-goal,
+    merge-or-returns-clause-values-goal, merge-or-returns-clause-sorted-goal,
+    merge-xor-loop-i-preserved-goal, merge-xor-left-preserved-goal, merge-xor-right-preserved-goal,
+    merge-xor-returns-clause-values-goal, merge-xor-returns-clause-sorted-goal
+from Rattle.roarproof.specs.Model use Ascending, and, andnot, or, xor
+from Rattle.roarproof.specs.Lemmas.Merge use asc_and, asc_andnot, asc_or, asc_xor
+from Rattle.roarproof.specs.Lemmas.MergeAt use
+    and_done_at, and_eq_at, and_gt_at, and_lt_at,
+    andnot_done_at, andnot_eq_at, andnot_gt_at, andnot_lt_at, andnot_tail_at,
+    or_done_at, or_eq_at, or_gt_at, or_lt_at, or_rest_at, or_tail_at,
+    xor_done_at, xor_eq_at, xor_gt_at, xor_lt_at, xor_rest_at, xor_tail_at
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Pushing `x` and replacing the rest by what follows it.
+pushed : (out x : List ℕ) (v : ℕ) (r r' : List ℕ) (whole : List ℕ)
+    → out ++ r ≡ whole → r ≡ v ∷ r' → (out ++ [ v ]) ++ r' ≡ whole
+pushed out x v r r' whole inv step = append_assoc out [ v ] r' ∙ ap (λ l. out ++ l) (sym step) ∙ inv
+
+-- Skipping: the rest is replaced by an equal one.
+skipped : (out r r' whole : List ℕ) → out ++ r ≡ whole → r ≡ r' → out ++ r' ≡ whole
+skipped out r r' whole inv step = ap (λ l. out ++ l) (sym step) ∙ inv
+
+-- At the end, the rest is empty.
+ended : (out r whole : List ℕ) → out ++ r ≡ whole → r ≡ [] → out ≡ whole
+ended out r whole inv done = sym (append-nil out) ∙ ap (λ l. out ++ l) (sym done) ∙ inv
+
+pub merge-and-loop-i-preserved {𝓁} : merge-and-loop-i-preserved-goal {𝓁}
+merge-and-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = skipped out _ _ (and a b) inv.2 (and_lt_at a b i j x y ha hb fx fy way.if-x-y.is) in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is) (omega, omega, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = skipped out _ _ (and a b) inv.2 (and_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.j.is) (omega, omega, e)
+        | inr w2 ↦
+            let e = pushed out [] x _ _ (and a b) inv.2
+                  (and_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is,
+                w2.push.ensures.value) (omega, omega, e)
+        ]
+    ]
+
+pub merge-and-returns-clause-values {𝓁} : merge-and-returns-clause-values-goal {𝓁}
+merge-and-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
+          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+        ] in
+    ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over)
+
+pub merge-and-returns-clause-sorted {𝓁} : merge-and-returns-clause-sorted-goal {𝓁}
+merge-and-returns-clause-sorted known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
+          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+        ] in
+    let e = ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over) in
+    subst Ascending (sym e) (asc_and a b known.requires.0 known.requires.1)
+
+pub merge-andnot-loop-i-preserved {𝓁} : merge-andnot-loop-i-preserved-goal {𝓁}
+merge-andnot-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = pushed out [] x _ _ (andnot a b) inv.2 (andnot_lt_at a b i j x y ha hb fx fy way.if-x-y.is) in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is, way.push.ensures.value) (omega, omega, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = skipped out _ _ (andnot a b) inv.2 (andnot_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.i-is, w2.j-is, w2.j.is) (omega, omega, e)
+        | inr w2 ↦
+            let e = skipped out _ _ (andnot a b) inv.2
+                  (andnot_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is) (omega, omega, e)
+        ]
+    ]
+
+pub merge-andnot-left-preserved {𝓁} : merge-andnot-left-preserved-goal {𝓁}
+merge-andnot-left-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.left.i in
+    let j = known.loop-i.j in
+    let x = known.element-a.value in
+    let inv = known.left.invariant in
+    let la : i < length a = grind only (known.left-test.is, known.len-2.ensures.value) in
+    let lb : length b ≤ j = elim inv.2 [ inl h ↦ absurd (omega) | inr h ↦ h ] in
+    let e = pushed known.left.out [] x _ _ (andnot a b) inv.3
+          (andnot_tail_at a b i j x known.requires.0 lb known.element-a.is) in
+    rw (known.push-2.ensures.value, known.i.is) (omega, inv.1, inr lb, e)
+
+pub merge-andnot-returns-clause-values {𝓁} : merge-andnot-returns-clause-values-goal {𝓁}
+merge-andnot-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.left.invariant in
+    let le : length a ≤ known.left.i = grind only (known.left-test.is, known.len-2.ensures.value) in
+    ended known.left.out _ (andnot a b) inv.3 (andnot_done_at a b known.left.i known.loop-i.j le)
+
+pub merge-andnot-returns-clause-sorted {𝓁} : merge-andnot-returns-clause-sorted-goal {𝓁}
+merge-andnot-returns-clause-sorted known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.left.invariant in
+    let le : length a ≤ known.left.i = grind only (known.left-test.is, known.len-2.ensures.value) in
+    let e = ended known.left.out _ (andnot a b) inv.3 (andnot_done_at a b known.left.i known.loop-i.j le) in
+    subst Ascending (sym e) (asc_andnot a b known.requires.0 known.requires.1)
+
+pub merge-or-loop-i-preserved {𝓁} : merge-or-loop-i-preserved-goal {𝓁}
+merge-or-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = pushed out [] x _ _ (or a b) inv.2 (or_lt_at a b i j x y ha hb fx fy way.if-x-y.is) in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is, way.push.ensures.value) (omega, omega, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = pushed out [] y _ _ (or a b) inv.2 (or_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.j.is,
+                w2.push-then-y-x.ensures.value) (omega, omega, e)
+        | inr w2 ↦
+            let e = pushed out [] x _ _ (or a b) inv.2
+                  (or_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is,
+                w2.push-else-y-x.ensures.value) (omega, omega, e)
+        ]
+    ]
+
+pub merge-or-left-preserved {𝓁} : merge-or-left-preserved-goal {𝓁}
+merge-or-left-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.left.i in
+    let j = known.loop-i.j in
+    let x = known.element-a.value in
+    let inv = known.left.invariant in
+    let la : i < length a = grind only (known.left-test.is, known.len-2.ensures.value) in
+    let lb : length b ≤ j = elim inv.2 [ inl h ↦ absurd (omega) | inr h ↦ h ] in
+    let e = pushed known.left.out [] x _ _ (or a b) inv.3
+          (or_tail_at a b i j x known.requires.0 lb known.element-a.is) in
+    rw (known.push-2.ensures.value, known.i.is) (omega, inv.1, inr lb, e)
+
+pub merge-or-right-preserved {𝓁} : merge-or-right-preserved-goal {𝓁}
+merge-or-right-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.left.i in
+    let j = known.right.j in
+    let y = known.element-b.value in
+    let inv = known.right.invariant in
+    let lb : j < length b = grind only (known.right-test.is, known.len-3.ensures.value) in
+    let e = pushed known.right.out [] y _ _ (or a b) inv.2
+          (or_rest_at a b i j y inv.0 known.element-b.is) in
+    rw (known.push-3.ensures.value, known.j.is) (inv.0, omega, e)
+
+pub merge-or-returns-clause-values {𝓁} : merge-or-returns-clause-values-goal {𝓁}
+merge-or-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.right.invariant in
+    let le : length b ≤ known.right.j = grind only (known.right-test.is, known.len-3.ensures.value) in
+    ended known.right.out _ (or a b) inv.2 (or_done_at a b known.left.i known.right.j inv.0 le)
+
+pub merge-or-returns-clause-sorted {𝓁} : merge-or-returns-clause-sorted-goal {𝓁}
+merge-or-returns-clause-sorted known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.right.invariant in
+    let le : length b ≤ known.right.j = grind only (known.right-test.is, known.len-3.ensures.value) in
+    let e = ended known.right.out _ (or a b) inv.2 (or_done_at a b known.left.i known.right.j inv.0 le) in
+    subst Ascending (sym e) (asc_or a b known.requires.0 known.requires.1)
+
+pub merge-xor-loop-i-preserved {𝓁} : merge-xor-loop-i-preserved-goal {𝓁}
+merge-xor-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = pushed out [] x _ _ (xor a b) inv.2 (xor_lt_at a b i j x y ha hb fx fy way.if-x-y.is) in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is, way.push.ensures.value) (omega, omega, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = pushed out [] y _ _ (xor a b) inv.2 (xor_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.j.is,
+                w2.push-then-y-x.ensures.value) (omega, omega, e)
+        | inr w2 ↦
+            let e = skipped out _ _ (xor a b) inv.2
+                  (xor_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is) (omega, omega, e)
+        ]
+    ]
+
+pub merge-xor-left-preserved {𝓁} : merge-xor-left-preserved-goal {𝓁}
+merge-xor-left-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.left.i in
+    let j = known.loop-i.j in
+    let x = known.element-a.value in
+    let inv = known.left.invariant in
+    let la : i < length a = grind only (known.left-test.is, known.len-2.ensures.value) in
+    let lb : length b ≤ j = elim inv.2 [ inl h ↦ absurd (omega) | inr h ↦ h ] in
+    let e = pushed known.left.out [] x _ _ (xor a b) inv.3
+          (xor_tail_at a b i j x known.requires.0 lb known.element-a.is) in
+    rw (known.push-2.ensures.value, known.i.is) (omega, inv.1, inr lb, e)
+
+pub merge-xor-right-preserved {𝓁} : merge-xor-right-preserved-goal {𝓁}
+merge-xor-right-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.left.i in
+    let j = known.right.j in
+    let y = known.element-b.value in
+    let inv = known.right.invariant in
+    let lb : j < length b = grind only (known.right-test.is, known.len-3.ensures.value) in
+    let e = pushed known.right.out [] y _ _ (xor a b) inv.2
+          (xor_rest_at a b i j y known.requires.1 inv.0 known.element-b.is) in
+    rw (known.push-3.ensures.value, known.j.is) (inv.0, omega, e)
+
+pub merge-xor-returns-clause-values {𝓁} : merge-xor-returns-clause-values-goal {𝓁}
+merge-xor-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.right.invariant in
+    let le : length b ≤ known.right.j = grind only (known.right-test.is, known.len-3.ensures.value) in
+    ended known.right.out _ (xor a b) inv.2 (xor_done_at a b known.left.i known.right.j inv.0 le)
+
+pub merge-xor-returns-clause-sorted {𝓁} : merge-xor-returns-clause-sorted-goal {𝓁}
+merge-xor-returns-clause-sorted known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.right.invariant in
+    let le : length b ≤ known.right.j = grind only (known.right-test.is, known.len-3.ensures.value) in
+    let e = ended known.right.out _ (xor a b) inv.2 (xor_done_at a b known.left.i known.right.j inv.0 le) in
+    subst Ascending (sym e) (asc_xor a b known.requires.0 known.requires.1)

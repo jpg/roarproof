@@ -1,0 +1,135 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the values of a container as a list (`to_vec`), a container
+-- from such a list (`from_sorted`), and the operations that go through both.
+from RattleGenerated.Prelude use ThisTarget
+mod Values ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.crate.needs use
+    container-impl-Container-copy-from_sorted-requires-goal,
+    array-impl-ArrayStore-from_sorted-invariant_of-result-goal,
+    array-impl-ArrayStore-to_vec-loop-i-preserved-goal, array-impl-ArrayStore-to_vec-returns-goal,
+    bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal, bitset-impl-BitsetStore-from_sorted-returns-goal,
+    container-impl-Container-scan-loop-j-preserved-goal, container-impl-Container-scan-returns-goal,
+    container-impl-Container-and-and-2-requires-goal, container-impl-Container-andnot-andnot-2-requires-goal,
+    container-impl-Container-or-or-2-requires-goal, container-impl-Container-xor-xor-2-requires-goal
+from Rattle.roarproof.specs.Containers use Container, ContainerOk, interval, values
+from Rattle.roarproof.specs.Lemmas.Containers use container_wf
+from Rattle.roarproof.specs.Lemmas.Convert use filter_next_out, take_add
+from Rattle.roarproof.specs.Lemmas.Normalize use filter_interval_wf
+from Rattle.roarproof.specs.Lemmas.Stores use all_of_at
+from Rattle.roarproof.specs.Lemmas.Values use filter_push
+from Rattle.roarproof.specs.Model use Ascending, WellFormed, add, contains, filter
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub array-impl-ArrayStore-from_sorted-invariant_of-result {𝓁} : array-impl-ArrayStore-from_sorted-invariant_of-result-goal {𝓁}
+array-impl-ArrayStore-from_sorted-invariant_of-result known =
+    let vals = known.args.vals in
+    let facts = known.ranges.vals-facts in
+    record {
+      sorted = (known.requires, all_of_at (λ y. y < 65536) vals (λ i x e. let lt = facts.1 i x e in omega));
+    }
+
+pub array-impl-ArrayStore-to_vec-loop-i-preserved {𝓁} : array-impl-ArrayStore-to_vec-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-to_vec-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next vals i found)
+     ∙ ap (λ k. take k vals) (sym known.i.is))
+
+pub array-impl-ArrayStore-to_vec-returns {𝓁} : array-impl-ArrayStore-to_vec-returns-goal {𝓁}
+array-impl-ArrayStore-to_vec-returns known =
+    let vals = known.fields_of-self.vals in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is)
+
+pub bitset-impl-BitsetStore-from_sorted-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-from_sorted-loop-i-preserved known =
+    let vals = known.args.vals.now in
+    let i = known.loop-i.i in
+    let v = known.element-vals.value in
+    let step : values known.borrow-insert.new ≡ take (suc i) vals =
+        known.insert.ensures.values ∙ ap (add v) known.loop-i.invariant.1
+        ∙ take_add vals i v known.requires known.element-vals.is in
+    let next : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     step ∙ ap (λ k. take k vals) next)
+
+pub bitset-impl-BitsetStore-from_sorted-returns {𝓁} : bitset-impl-BitsetStore-from_sorted-returns-goal {𝓁}
+bitset-impl-BitsetStore-from_sorted-returns known =
+    let vals = known.args.vals.now in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ take_of_length-le vals ge
+
+pub container-impl-Container-scan-loop-j-preserved {𝓁} : container-impl-Container-scan-loop-j-preserved-goal {𝓁}
+container-impl-Container-scan-loop-j-preserved known =
+    let vs = values known.args.self.now in
+    let j = known.loop-j.j in
+    let at : suc j ≡ known.j.result = omega only (known.j.is) in
+    let inv = known.loop-j.invariant in
+    (omega only (known.loop-j-test.is, known.j.is),
+     elim known.if-contains.branch [
+       inl way ↦
+         way.out-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ j ]) inv.1
+         ∙ sym (filter_push (contains vs) j (sym known.contains.ensures.value ∙ way.if-contains.is))
+         ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
+     | inr way ↦
+         way.out-is ∙ inv.1
+         ∙ sym (filter_next_out (contains vs) j (sym known.contains.ensures.value ∙ way.if-contains.is))
+         ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
+     ])
+
+pub container-impl-Container-scan-returns {𝓁} : container-impl-Container-scan-returns-goal {𝓁}
+container-impl-Container-scan-returns known =
+    let vs = values known.args.self.now in
+    let inv = known.loop-j.invariant in
+    let at : known.loop-j.j ≡ 65536 = omega only (inv.0, known.loop-j-test.is) in
+    inv.1 ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
+    ∙ filter_interval_wf 65536 vs (container_wf known.args.self.now known.check.ensures.ok)
+
+-- The two lists that an operation merges are ascending.
+both_ascending : (a b : List ℕ) (c d : Container) → ContainerOk c → ContainerOk d
+    → a ≡ values c → b ≡ values d → Ascending a × Ascending b
+both_ascending a b c d hc hd ea eb =
+    (subst Ascending (sym ea) (container_wf c hc).0, subst Ascending (sym eb) (container_wf d hd).0)
+
+pub container-impl-Container-and-and-2-requires {𝓁} : container-impl-Container-and-and-2-requires-goal {𝓁}
+container-impl-Container-and-and-2-requires known =
+    both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
+      known.check-2.ensures.ok known.check-3.ensures.ok
+      (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
+      (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
+
+pub container-impl-Container-andnot-andnot-2-requires {𝓁} : container-impl-Container-andnot-andnot-2-requires-goal {𝓁}
+container-impl-Container-andnot-andnot-2-requires known =
+    both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
+      known.check.ensures.ok known.check-2.ensures.ok
+      (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
+      (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
+
+pub container-impl-Container-or-or-2-requires {𝓁} : container-impl-Container-or-or-2-requires-goal {𝓁}
+container-impl-Container-or-or-2-requires known =
+    both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
+      known.check.ensures.ok known.check-2.ensures.ok
+      (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
+      (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
+
+pub container-impl-Container-xor-xor-2-requires {𝓁} : container-impl-Container-xor-xor-2-requires-goal {𝓁}
+container-impl-Container-xor-xor-2-requires known =
+    both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
+      known.check.ensures.ok known.check-2.ensures.ok
+      (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
+      (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
+
+pub container-impl-Container-copy-from_sorted-requires {𝓁} : container-impl-Container-copy-from_sorted-requires-goal {𝓁}
+container-impl-Container-copy-from_sorted-requires known =
+    subst Ascending (sym known.to_vec.ensures.value) (container_wf known.args.self.now known.check.ensures.ok).0

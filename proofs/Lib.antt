@@ -52,6 +52,74 @@ pub from Rattle.roarproof.crate.proofs.Convert use
     run-impl-RunStore-to_array-loop-j-preserved, run-impl-RunStore-to_array-returns,
     run-impl-RunStore-to_bitset-loop-j-preserved, run-impl-RunStore-to_bitset-returns
 
+pub mod Merge
+pub from Rattle.roarproof.crate.proofs.Merge use
+    merge-and-loop-i-preserved, merge-and-returns-clause-values, merge-and-returns-clause-sorted,
+    merge-andnot-loop-i-preserved, merge-andnot-left-preserved, merge-andnot-returns-clause-values,
+    merge-andnot-returns-clause-sorted,
+    merge-or-loop-i-preserved, merge-or-left-preserved, merge-or-right-preserved,
+    merge-or-returns-clause-values, merge-or-returns-clause-sorted,
+    merge-xor-loop-i-preserved, merge-xor-left-preserved, merge-xor-right-preserved,
+    merge-xor-returns-clause-values, merge-xor-returns-clause-sorted
+
+pub mod Values
+pub from Rattle.roarproof.crate.proofs.Values use
+    array-impl-ArrayStore-from_sorted-invariant_of-result,
+    array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
+    bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
+    container-impl-Container-scan-loop-j-preserved, container-impl-Container-scan-returns,
+    container-impl-Container-and-and-2-requires, container-impl-Container-andnot-andnot-2-requires,
+    container-impl-Container-or-or-2-requires, container-impl-Container-xor-xor-2-requires,
+    container-impl-Container-copy-from_sorted-requires
+
+pub mod Bitmap
+pub from Rattle.roarproof.crate.proofs.Bitmap use
+    bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found,
+    bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing,
+    bitmap-impl-RoaringBitmap-search-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-search-returns-clause-missing,
+    bitmap-impl-RoaringBitmap-contains-returns,
+    bitmap-impl-RoaringBitmap-len-overflow_add-total,
+    bitmap-impl-RoaringBitmap-len-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-len-returns,
+    bitmap-impl-RoaringBitmap-insert-invariant_of-self,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-values,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-fresh,
+    bitmap-impl-RoaringBitmap-remove-invariant_of-self,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-values,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-present,
+    bitmap-impl-RoaringBitmap-to_vec-loop-j-init, bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved,
+    bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved, bitmap-impl-RoaringBitmap-to_vec-returns,
+    bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved
+
+pub mod Words
+pub from Rattle.roarproof.crate.proofs.Words use
+    bitset-impl-BitsetStore-and-overflow_add-count, bitset-impl-BitsetStore-and-loop-i-preserved,
+    bitset-impl-BitsetStore-and-returns,
+    bitset-impl-BitsetStore-or-overflow_add-count, bitset-impl-BitsetStore-or-loop-i-preserved,
+    bitset-impl-BitsetStore-or-returns,
+    bitset-impl-BitsetStore-xor-overflow_add-count, bitset-impl-BitsetStore-xor-loop-i-preserved,
+    bitset-impl-BitsetStore-xor-returns,
+    bitset-impl-BitsetStore-andnot-overflow_add-count, bitset-impl-BitsetStore-andnot-loop-i-preserved,
+    bitset-impl-BitsetStore-andnot-returns
+
+pub mod FastPaths
+pub from Rattle.roarproof.crate.proofs.FastPaths use
+    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-requires,
+    container-impl-Container-keep_in-returns-clause-values,
+    container-impl-Container-and-returns-then-not-self_array-clause-values
+
+pub mod BitmapOps
+pub from Rattle.roarproof.crate.proofs.BitmapOps use
+    bitmap-impl-RoaringBitmap-or-loop-i-preserved, bitmap-impl-RoaringBitmap-or-left-preserved,
+    bitmap-impl-RoaringBitmap-or-right-preserved, bitmap-impl-RoaringBitmap-or-returns,
+    bitmap-impl-RoaringBitmap-and-loop-i-preserved, bitmap-impl-RoaringBitmap-and-returns,
+    bitmap-impl-RoaringBitmap-xor-loop-i-preserved, bitmap-impl-RoaringBitmap-xor-left-preserved,
+    bitmap-impl-RoaringBitmap-xor-right-preserved, bitmap-impl-RoaringBitmap-xor-returns,
+    bitmap-impl-RoaringBitmap-andnot-loop-i-preserved, bitmap-impl-RoaringBitmap-andnot-left-preserved,
+    bitmap-impl-RoaringBitmap-andnot-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,

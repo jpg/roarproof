@@ -178,6 +178,203 @@ impl Container {
         }
     }
 
+    /// The values, in order.
+    pub fn to_vec(&self) -> Vec<u16>
+        ensures { result ≡ specs.values self.now }
+    {
+        match &self.store {
+            Store::Array(a) => a.to_vec(),
+            Store::Bitset(_) => self.scan(),
+            Store::Run(_) => self.scan(),
+        }
+    }
+
+    /// The values, in order, by trying each 16-bit value.
+    fn scan(&self) -> Vec<u16>
+        ensures { result ≡ specs.values self.now }
+    {
+        self.check();
+        let mut out = Vec::new();
+        let mut j: u32 = 0;
+        while j < 65536 {
+            if self.contains(j as u16) {
+                out.push(j as u16);
+            }
+            j += 1;
+        }
+        out
+    }
+
+    /// A container of these values, which must be strictly increasing: an
+    /// array if there are at most 4,096 of them, else a bitset.
+    pub fn from_sorted(vals: Vec<u16>) -> Container
+        requires { specs.Ascending vals }
+        ensures values { specs.values result ≡ vals }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        if vals.len() <= 4096 {
+            let a = ArrayStore::from_sorted(vals);
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        let b = BitsetStore::from_sorted(&vals);
+        b.check();
+        Container { store: Store::Bitset(b) }
+    }
+
+    /// A container with the same values, as an array or a bitset.
+    pub fn copy(&self) -> Container
+        ensures values { specs.values result ≡ specs.values self.now }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        self.check();
+        Container::from_sorted(self.to_vec())
+    }
+
+    /// Is this an array?
+    #[total]
+    fn is_array(&self) -> bool {
+        match &self.store {
+            Store::Array(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The values of `a` that `b` holds, by asking `b` about each value of
+    /// `a`. When `a` is an array this is quick, and the result is an array.
+    fn keep_in(a: &Container, b: &Container) -> Container
+        ensures values { specs.values result ≡ specs.and (specs.values a.now) (specs.values b.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        a.check();
+        let vals = a.to_vec();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < vals.len() {
+            if b.contains(vals[i]) {
+                out.push(vals[i]);
+            }
+            i += 1;
+        }
+        Container::from_sorted(out)
+    }
+
+    /// A container of a bitset store's values: an array if there are at most
+    /// 4,096 of them, else the bitset.
+    fn from_bitset(b: BitsetStore) -> Container
+        ensures values { specs.values result ≡ specs.values b }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        b.check();
+        if b.len() <= 4096 {
+            let a = b.to_array();
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        Container { store: Store::Bitset(b) }
+    }
+
+    /// The values in both containers. With an array on one side only, keep
+    /// the array's values that the other side holds; two bitsets go word by
+    /// word; else (two arrays, or runs with a bitset or runs) merge the
+    /// values. Two arrays merge because an array's `contains` is a linear
+    /// scan.
+    pub fn and(&self, other: &Container) -> Container
+        ensures values { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        let self_array = self.is_array();
+        let other_array = other.is_array();
+        if self_array && !other_array {
+            return Container::keep_in(self, other);
+        }
+        if other_array && !self_array {
+            self.check();
+            other.check();
+            return Container::keep_in(other, self);
+        }
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.and(y)),
+                _ => {}
+            },
+            _ => {}
+        }
+        self.check();
+        other.check();
+        let a = self.to_vec();
+        let b = other.to_vec();
+        Container::from_sorted(crate::merge::and(&a, &b))
+    }
+
+    /// The values in `self` and not in `other`. Two bitsets go word by word;
+    /// else merge the values.
+    pub fn andnot(&self, other: &Container) -> Container
+        ensures values { specs.values result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.andnot(y)),
+                _ => {}
+            },
+            _ => {}
+        }
+        self.check();
+        other.check();
+        let a = self.to_vec();
+        let b = other.to_vec();
+        Container::from_sorted(crate::merge::andnot(&a, &b))
+    }
+
+    /// The values in either container. Two bitsets go word by word; else
+    /// merge the values.
+    pub fn or(&self, other: &Container) -> Container
+        ensures values { specs.values result ≡ specs.or (specs.values self.now) (specs.values other.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.or(y)),
+                _ => {}
+            },
+            _ => {}
+        }
+        self.check();
+        other.check();
+        let a = self.to_vec();
+        let b = other.to_vec();
+        Container::from_sorted(crate::merge::or(&a, &b))
+    }
+
+    /// The values in exactly one of the containers. Two bitsets go word by
+    /// word; else merge the values.
+    pub fn xor(&self, other: &Container) -> Container
+        ensures values { specs.values result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.xor(y)),
+                _ => {}
+            },
+            _ => {}
+        }
+        self.check();
+        other.check();
+        let a = self.to_vec();
+        let b = other.to_vec();
+        Container::from_sorted(crate::merge::xor(&a, &b))
+    }
+
     /// The smallest kind of container for these values, by the format's sizes
     /// (`size_of`): an array or a bitset, whichever the count allows, unless
     /// runs are smaller still.

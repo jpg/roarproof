@@ -1,0 +1,524 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the bitmap (src/bitmap.rt).
+from RattleGenerated.Prelude use ThisTarget
+mod Bitmap ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found-goal,
+    bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-search-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-contains-returns-goal,
+    bitmap-impl-RoaringBitmap-len-overflow_add-total-goal,
+    bitmap-impl-RoaringBitmap-len-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-len-returns-goal,
+    bitmap-impl-RoaringBitmap-insert-invariant_of-self-goal,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-values-goal,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-fresh-goal,
+    bitmap-impl-RoaringBitmap-remove-invariant_of-self-goal,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-values-goal,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-present-goal,
+    bitmap-impl-RoaringBitmap-to_vec-loop-j-init-goal, bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved-goal,
+    bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-to_vec-returns-goal,
+    bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.specs.Lemmas.Containers use bitmap_wf
+from Rattle.roarproof.specs.Lemmas.Bitmap use or_add_right, shift_next, values_next
+from Rattle.roarproof.specs.Lemmas.BitmapEdit use edit_replace_at
+from Rattle.roarproof.specs.Containers use shift
+from Rattle.roarproof.specs.Model use or
+from std.List use append-nil, append_assoc
+from Rattle.roarproof.specs.Lemmas.Arrays use remove_absent
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, bitmap_cardinality, bitmap_values, key_of, keys, low_of, values
+from Rattle.roarproof.specs.Format use ContainerWriterForm, WriterForm
+from Rattle.roarproof.specs.Lemmas.BitmapEdit use edit_drop_at, edit_insert_at, edit_insert_new, edit_remove_at
+from Rattle.roarproof.specs.Model use add, remove
+from native.List use set
+from Rattle.roarproof.specs.Lemmas.Arrays use After, Below, after_absent, below_next
+from Rattle.roarproof.specs.Lemmas.Bitmap use
+    card_bound, card_next, card_take_le, keys_at, length_keys, member_absent, member_at
+from Rattle.roarproof.specs.Lemmas.Containers use bitmap_cardinality_values
+from Rattle.roarproof.specs.Model use Ascending, contains
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- search
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found known = λ i e.
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
+    let fk : get_elem? (keys es) i0 ≡ Some known.args.key = keys_at es i0 ev fe ∙ ap Some known.if-k-key.is in
+    let same : i0 ≡ i = grind only (e) in
+    rw (ks, sym same) (known.loop-i.invariant.1, fk)
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing known = λ i e.
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
+    let fk : get_elem? (keys es) i0 ≡ Some ev.0 = keys_at es i0 ev fe in
+    let same : i0 ≡ i = grind only (e) in
+    rw (ks, sym same) (known.loop-i.invariant.1, inr (ev.0, fk, known.if-key-k.is))
+
+pub bitmap-impl-RoaringBitmap-search-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-search-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-loop-i-preserved known =
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let ev = known.element-value.value in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
+    let fk : get_elem? (keys es) i0 ≡ Some ev.0 = keys_at es i0 ev fe in
+    let lt : ev.0 < known.args.key = let a = known.if-k-key.is in let b = known.if-key-k.is in omega in
+    rw known.i.is
+      (omega only (known.loop-i-test.is, known.len.ensures.value),
+       below_next known.args.key (keys es) i0 ev.0 known.loop-i.invariant.1 fk lt)
+
+pub bitmap-impl-RoaringBitmap-search-returns-clause-missing {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-clause-missing known = λ i e.
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let same : i0 ≡ i = grind only (e) in
+    let len : length (keys es) ≡ i0 =
+        length_keys es ∙ omega only (known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant.0) in
+    rw (ks, sym same) (known.loop-i.invariant.1, inl len)
+
+-- contains
+
+pub bitmap-impl-RoaringBitmap-contains-returns {𝓁} : bitmap-impl-RoaringBitmap-contains-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-contains-returns known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let bs : contains (bitmap_values known.args.self.now) x ≡ contains (bitmap_values es) x =
+        ap (λ b. contains (bitmap_values b) x) known.fields_of-self.is in
+    let kx : known.key.result ≡ key_of x = known.key.is in
+    elim known.match-search.branch [
+      inl way ↦
+        let i = way.in-Ok.field-0 in
+        let ev = way.element-value.value in
+        let fnd = known.search.ensures.found i way.in-Ok.is in
+        let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref.ensures.value) in
+        let fk1 : get_elem? (keys es) i ≡ Some known.key.result = sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 in
+        let fk2 : get_elem? (keys es) i ≡ Some ev.0 = keys_at es i ev fe in
+        let ke : ev.0 ≡ key_of x = grind only (fk1, fk2, kx) in
+        way.value-is ∙ way.contains.ensures.value ∙ ap (contains (values ev.1)) known.low.is
+        ∙ sym (member_at es i ev.0 ev.1 x ok fe (sym ke)) ∙ sym bs
+    | inr way ↦
+        let i = way.in-Err.field-0 in
+        let miss = known.search.ensures.missing i way.in-Err.is in
+        let asc : Ascending (keys es) = ok.0 in
+        let absent : contains (keys es) known.key.result ≡ false =
+            after_absent known.key.result (keys es) i asc (subst (Below known.key.result i) ks miss.0)
+              (subst (After known.key.result i) ks miss.1) in
+        way.value-is ∙ sym (member_absent es x ok.2 (subst (λ k. contains (keys es) k ≡ false) kx absent)) ∙ sym bs
+    ]
+
+-- insert
+
+-- What each arm of `insert` leaves.
+ins_found : (es new : Bitmap) (i : ℕ) (ev : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk es → WriterForm es → get_elem? es i ≡ Some ev → get_elem? (keys es) i ≡ Some (key_of x)
+    → new ≡ set es i (ev.0, c') → values c' ≡ add (low_of x) (values ev.1) → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk new × WriterForm new × (bitmap_values new ≡ add x (bitmap_values es))
+ins_found es new i ev c' x ok form fe fk eq vc oc wc =
+    let ke : ev.0 ≡ key_of x = grind only (keys_at es i ev fe, fk) in
+    let r = edit_insert_at es i ev c' x ok form fe ke vc oc wc in
+    (subst BitmapOk (sym eq) r.0, subst WriterForm (sym eq) r.1, ap bitmap_values eq ∙ r.2)
+
+ins_missing : (es new : Bitmap) (i : ℕ) (c' : Container) (x key : ℕ)
+    → BitmapOk es → WriterForm es → Below key i (keys es) → After key i (keys es) → x < 2 ^ 32
+    → key ≡ key_of x → new ≡ take i es ++ (key, c') ∷ drop i es → values c' ≡ [ low_of x ]
+    → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk new × WriterForm new × (bitmap_values new ≡ add x (bitmap_values es))
+ins_missing es new i c' x key ok form below after lt kx eq vc oc wc =
+    let r = edit_insert_new es i c' x ok form (subst (λ k. Below k i (keys es)) kx below)
+          (subst (λ k. After k i (keys es)) kx after) lt vc oc wc in
+    let eq' : new ≡ take i es ++ (key_of x, c') ∷ drop i es = eq ∙ ap (λ k. take i es ++ (k, c') ∷ drop i es) kx in
+    (subst BitmapOk (sym eq') r.0, subst WriterForm (sym eq') r.1, ap bitmap_values eq' ∙ r.2)
+
+pub bitmap-impl-RoaringBitmap-insert-invariant_of-self {𝓁} : bitmap-impl-RoaringBitmap-insert-invariant_of-self-goal {𝓁}
+bitmap-impl-RoaringBitmap-insert-invariant_of-self known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let form = known.invariant_of-self.writer in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let r : BitmapOk known.match-search.self-entries × WriterForm known.match-search.self-entries
+          × (bitmap_values known.match-search.self-entries ≡ add x (bitmap_values es)) =
+      elim known.match-search.branch [
+        inl way ↦
+          let i = way.in-Ok.field-0 in
+          let ev = way.element-value.value in
+          let fnd = known.search.ensures.found i way.in-Ok.is in
+          let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+          let fk : get_elem? (keys es) i ≡ Some (key_of x) =
+              sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 ∙ ap Some known.key.is in
+          let eq : known.match-search.self-entries ≡ set es i (ev.0, way.borrow-insert.new) =
+              way.self-entries-is ∙ sym way.deref_mut-e.ensures.after ∙ way.end-value
+              ∙ ap (λ l. set l i way.borrow-e.new) way.deref_mut-e.ensures.before ∙ ap (set es i) way.end-e in
+          ins_found es known.match-search.self-entries i ev way.borrow-insert.new x ok form fe fk eq
+            (way.insert-fresh.ensures.values ∙ ap (λ l. add l (values ev.1)) known.low.is)
+            way.check.ensures.ok way.check.ensures.writer
+      | inr way ↦
+          let i = way.in-Err.field-0 in
+          let miss = known.search.ensures.missing i way.in-Err.is in
+          ins_missing es known.match-search.self-entries i way.borrow-insert-in-Err.new x known.key.result ok form
+            (subst (Below known.key.result i) ks miss.0) (subst (After known.key.result i) ks miss.1)
+            known.ranges.x known.key.is (way.self-entries-is ∙ way.insert-in-Err.ensures.value)
+            (way.insert.ensures.values ∙ ap (add known.low.result) way.new-c.ensures.value
+             ∙ ap (λ l. [ l ]) known.low.is)
+            way.check-in-Err.ensures.ok way.check-in-Err.ensures.writer
+      ] in
+    record { ok = r.0; writer = r.1; }
+
+pub bitmap-impl-RoaringBitmap-insert-returns-clause-values {𝓁} : bitmap-impl-RoaringBitmap-insert-returns-clause-values-goal {𝓁}
+bitmap-impl-RoaringBitmap-insert-returns-clause-values known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let form = known.invariant_of-self.writer in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let r : BitmapOk known.match-search.self-entries × WriterForm known.match-search.self-entries
+          × (bitmap_values known.match-search.self-entries ≡ add x (bitmap_values es)) =
+      elim known.match-search.branch [
+        inl way ↦
+          let i = way.in-Ok.field-0 in
+          let ev = way.element-value.value in
+          let fnd = known.search.ensures.found i way.in-Ok.is in
+          let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+          let fk : get_elem? (keys es) i ≡ Some (key_of x) =
+              sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 ∙ ap Some known.key.is in
+          let eq : known.match-search.self-entries ≡ set es i (ev.0, way.borrow-insert.new) =
+              way.self-entries-is ∙ sym way.deref_mut-e.ensures.after ∙ way.end-value
+              ∙ ap (λ l. set l i way.borrow-e.new) way.deref_mut-e.ensures.before ∙ ap (set es i) way.end-e in
+          ins_found es known.match-search.self-entries i ev way.borrow-insert.new x ok form fe fk eq
+            (way.insert-fresh.ensures.values ∙ ap (λ l. add l (values ev.1)) known.low.is)
+            way.check.ensures.ok way.check.ensures.writer
+      | inr way ↦
+          let i = way.in-Err.field-0 in
+          let miss = known.search.ensures.missing i way.in-Err.is in
+          ins_missing es known.match-search.self-entries i way.borrow-insert-in-Err.new x known.key.result ok form
+            (subst (Below known.key.result i) ks miss.0) (subst (After known.key.result i) ks miss.1)
+            known.ranges.x known.key.is (way.self-entries-is ∙ way.insert-in-Err.ensures.value)
+            (way.insert.ensures.values ∙ ap (add known.low.result) way.new-c.ensures.value
+             ∙ ap (λ l. [ l ]) known.low.is)
+            way.check-in-Err.ensures.ok way.check-in-Err.ensures.writer
+      ] in
+    ap bitmap_values known.end-self ∙ r.2 ∙ sym (ap (λ b. add x (bitmap_values b)) known.fields_of-self.is)
+
+pub bitmap-impl-RoaringBitmap-insert-returns-clause-fresh {𝓁} : bitmap-impl-RoaringBitmap-insert-returns-clause-fresh-goal {𝓁}
+bitmap-impl-RoaringBitmap-insert-returns-clause-fresh known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let bs : contains (bitmap_values known.args.self.old) x ≡ contains (bitmap_values es) x =
+        ap (λ b. contains (bitmap_values b) x) known.fields_of-self.is in
+    let kx : known.key.result ≡ key_of x = known.key.is in
+    elim known.match-search.branch [
+      inl way ↦
+        let i = way.in-Ok.field-0 in
+        let ev = way.element-value.value in
+        let fnd = known.search.ensures.found i way.in-Ok.is in
+        let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+        let fk1 : get_elem? (keys es) i ≡ Some known.key.result = sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 in
+        let ke : ev.0 ≡ key_of x = grind only (fk1, keys_at es i ev fe, kx) in
+        way.value-is ∙ way.insert-fresh.ensures.fresh ∙ ap (λ l. not (contains (values ev.1) l)) known.low.is
+        ∙ sym (ap not (member_at es i ev.0 ev.1 x ok fe (sym ke) ∙ refl)) ∙ sym (ap not bs)
+    | inr way ↦
+        let i = way.in-Err.field-0 in
+        let miss = known.search.ensures.missing i way.in-Err.is in
+        let absent : contains (keys es) known.key.result ≡ false =
+            after_absent known.key.result (keys es) i ok.0 (subst (Below known.key.result i) ks miss.0)
+              (subst (After known.key.result i) ks miss.1) in
+        way.value-is ∙ sym (ap not (bs ∙ member_absent es x ok.2 (subst (λ k. contains (keys es) k ≡ false) kx absent)))
+    ]
+
+-- remove
+
+rem_keep : (es new : Bitmap) (i : ℕ) (ev : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk es → WriterForm es → get_elem? es i ≡ Some ev → get_elem? (keys es) i ≡ Some (key_of x)
+    → new ≡ set es i (ev.0, c') → values c' ≡ remove (low_of x) (values ev.1) → ContainerOk c' → ContainerWriterForm c'
+    → 0 < length (values c')
+    → BitmapOk new × WriterForm new × (bitmap_values new ≡ remove x (bitmap_values es))
+rem_keep es new i ev c' x ok form fe fk eq vc oc wc ne =
+    let ke : ev.0 ≡ key_of x = grind only (keys_at es i ev fe, fk) in
+    let r = edit_remove_at es i ev c' x ok form fe ke vc oc wc ne in
+    (subst BitmapOk (sym eq) r.0, subst WriterForm (sym eq) r.1, ap bitmap_values eq ∙ r.2)
+
+rem_drop : (es new : Bitmap) (i : ℕ) (ev : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk es → WriterForm es → get_elem? es i ≡ Some ev → get_elem? (keys es) i ≡ Some (key_of x)
+    → new ≡ take i (set es i (ev.0, c')) ++ drop (i + 1) (set es i (ev.0, c'))
+    → values c' ≡ remove (low_of x) (values ev.1) → length (values c') ≡ 0
+    → BitmapOk new × WriterForm new × (bitmap_values new ≡ remove x (bitmap_values es))
+rem_drop es new i ev c' x ok form fe fk eq vc len0 =
+    let ke : ev.0 ≡ key_of x = grind only (keys_at es i ev fe, fk) in
+    let r = edit_drop_at es i ev c' x ok form fe ke vc len0 in
+    (subst BitmapOk (sym eq) r.0, subst WriterForm (sym eq) r.1, ap bitmap_values eq ∙ r.2)
+
+rem_missing : (es new : Bitmap) (i : ℕ) (x key : ℕ)
+    → BitmapOk es → WriterForm es → Below key i (keys es) → After key i (keys es) → key ≡ key_of x → new ≡ es
+    → BitmapOk new × WriterForm new × (bitmap_values new ≡ remove x (bitmap_values es))
+rem_missing es new i x key ok form below after kx eq =
+    let absent : contains (keys es) (key_of x) ≡ false =
+        subst (λ k. contains (keys es) k ≡ false) kx (after_absent key (keys es) i ok.0 below after) in
+    ( subst BitmapOk (sym eq) ok, subst WriterForm (sym eq) form
+    , ap bitmap_values eq ∙ sym (remove_absent x (bitmap_values es) (member_absent es x ok.2 absent)) )
+
+pub bitmap-impl-RoaringBitmap-remove-invariant_of-self {𝓁} : bitmap-impl-RoaringBitmap-remove-invariant_of-self-goal {𝓁}
+bitmap-impl-RoaringBitmap-remove-invariant_of-self known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let form = known.invariant_of-self.writer in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let r : BitmapOk known.match-search.self-entries × WriterForm known.match-search.self-entries
+          × (bitmap_values known.match-search.self-entries ≡ remove x (bitmap_values es)) =
+      elim known.match-search.branch [
+        inl way ↦
+          let i = way.in-Ok.field-0 in
+          let ev = way.element-value.value in
+          let c' = way.borrow-remove.new in
+          let fnd = known.search.ensures.found i way.in-Ok.is in
+          let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+          let fk : get_elem? (keys es) i ≡ Some (key_of x) =
+              sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 ∙ ap Some known.key.is in
+          let set_eq : way.borrow-deref_mut.new ≡ set es i (ev.0, c') =
+              sym way.deref_mut-e.ensures.after ∙ way.end-value
+              ∙ ap (λ l. set l i way.borrow-e.new) way.deref_mut-e.ensures.before ∙ ap (set es i) way.end-e in
+          let vc : values c' ≡ remove (low_of x) (values ev.1) =
+              way.remove-present.ensures.values ∙ ap (λ l. remove l (values ev.1)) known.low.is in
+          let ln = way.len-in-Ok.ensures.value in
+          elim way.if-empty.branch [
+            inl w2 ↦
+              let z : way.len-in-Ok.result ≡ 0 = (eqb-eq-true_iff way.len-in-Ok.result 0).0 (sym way.empty.is ∙ w2.if-empty.is) in
+              rem_drop es known.match-search.self-entries i ev c' x ok form fe fk
+                (way.self-entries-is ∙ w2.self-entries-is ∙ w2.remove.ensures.rest
+                 ∙ ap (λ l. take i l ++ drop (i + 1) l) set_eq)
+                vc (sym ln ∙ z)
+          | inr w2 ↦
+              let nz : way.len-in-Ok.result ≢ 0 = (eqb-eq-false_iff way.len-in-Ok.result 0).0 (sym way.empty.is ∙ w2.if-empty.is) in
+              let ne : 0 < length (values c') = let l = ln in omega in
+              rem_keep es known.match-search.self-entries i ev c' x ok form fe fk
+                (way.self-entries-is ∙ w2.self-entries-is ∙ set_eq) vc way.check.ensures.ok way.check.ensures.writer ne
+          ]
+      | inr way ↦
+          let i = way.in-Err.field-0 in
+          let miss = known.search.ensures.missing i way.in-Err.is in
+          rem_missing es known.match-search.self-entries i x known.key.result ok form
+            (subst (Below known.key.result i) ks miss.0) (subst (After known.key.result i) ks miss.1)
+            known.key.is way.self-entries-is
+      ] in
+    record { ok = r.0; writer = r.1; }
+
+pub bitmap-impl-RoaringBitmap-remove-returns-clause-values {𝓁} : bitmap-impl-RoaringBitmap-remove-returns-clause-values-goal {𝓁}
+bitmap-impl-RoaringBitmap-remove-returns-clause-values known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let form = known.invariant_of-self.writer in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let r : BitmapOk known.match-search.self-entries × WriterForm known.match-search.self-entries
+          × (bitmap_values known.match-search.self-entries ≡ remove x (bitmap_values es)) =
+      elim known.match-search.branch [
+        inl way ↦
+          let i = way.in-Ok.field-0 in
+          let ev = way.element-value.value in
+          let c' = way.borrow-remove.new in
+          let fnd = known.search.ensures.found i way.in-Ok.is in
+          let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+          let fk : get_elem? (keys es) i ≡ Some (key_of x) =
+              sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 ∙ ap Some known.key.is in
+          let set_eq : way.borrow-deref_mut.new ≡ set es i (ev.0, c') =
+              sym way.deref_mut-e.ensures.after ∙ way.end-value
+              ∙ ap (λ l. set l i way.borrow-e.new) way.deref_mut-e.ensures.before ∙ ap (set es i) way.end-e in
+          let vc : values c' ≡ remove (low_of x) (values ev.1) =
+              way.remove-present.ensures.values ∙ ap (λ l. remove l (values ev.1)) known.low.is in
+          let ln = way.len-in-Ok.ensures.value in
+          elim way.if-empty.branch [
+            inl w2 ↦
+              let z : way.len-in-Ok.result ≡ 0 = (eqb-eq-true_iff way.len-in-Ok.result 0).0 (sym way.empty.is ∙ w2.if-empty.is) in
+              rem_drop es known.match-search.self-entries i ev c' x ok form fe fk
+                (way.self-entries-is ∙ w2.self-entries-is ∙ w2.remove.ensures.rest
+                 ∙ ap (λ l. take i l ++ drop (i + 1) l) set_eq)
+                vc (sym ln ∙ z)
+          | inr w2 ↦
+              let nz : way.len-in-Ok.result ≢ 0 = (eqb-eq-false_iff way.len-in-Ok.result 0).0 (sym way.empty.is ∙ w2.if-empty.is) in
+              let ne : 0 < length (values c') = let l = ln in omega in
+              rem_keep es known.match-search.self-entries i ev c' x ok form fe fk
+                (way.self-entries-is ∙ w2.self-entries-is ∙ set_eq) vc way.check.ensures.ok way.check.ensures.writer ne
+          ]
+      | inr way ↦
+          let i = way.in-Err.field-0 in
+          let miss = known.search.ensures.missing i way.in-Err.is in
+          rem_missing es known.match-search.self-entries i x known.key.result ok form
+            (subst (Below known.key.result i) ks miss.0) (subst (After known.key.result i) ks miss.1)
+            known.key.is way.self-entries-is
+      ] in
+    ap bitmap_values known.end-self ∙ r.2 ∙ sym (ap (λ b. remove x (bitmap_values b)) known.fields_of-self.is)
+
+pub bitmap-impl-RoaringBitmap-remove-returns-clause-present {𝓁} : bitmap-impl-RoaringBitmap-remove-returns-clause-present-goal {𝓁}
+bitmap-impl-RoaringBitmap-remove-returns-clause-present known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let ks : keys known.args.self.old ≡ keys es = ap keys known.fields_of-self.is in
+    let bs : contains (bitmap_values known.args.self.old) x ≡ contains (bitmap_values es) x =
+        ap (λ b. contains (bitmap_values b) x) known.fields_of-self.is in
+    let kx : known.key.result ≡ key_of x = known.key.is in
+    elim known.match-search.branch [
+      inl way ↦
+        let i = way.in-Ok.field-0 in
+        let ev = way.element-value.value in
+        let fnd = known.search.ensures.found i way.in-Ok.is in
+        let fe : get_elem? es i ≡ Some ev = grind only (way.element-value.is, way.deref_mut-e.ensures.before) in
+        let fk1 : get_elem? (keys es) i ≡ Some known.key.result = sym (ap (λ l. get_elem? l i) ks) ∙ fnd.1 in
+        let ke : ev.0 ≡ key_of x = grind only (fk1, keys_at es i ev fe, kx) in
+        way.value-is ∙ way.remove-present.ensures.present ∙ ap (contains (values ev.1)) known.low.is
+        ∙ sym (member_at es i ev.0 ev.1 x ok fe (sym ke)) ∙ sym bs
+    | inr way ↦
+        let i = way.in-Err.field-0 in
+        let miss = known.search.ensures.missing i way.in-Err.is in
+        let absent : contains (keys es) known.key.result ≡ false =
+            after_absent known.key.result (keys es) i ok.0 (subst (Below known.key.result i) ks miss.0)
+              (subst (After known.key.result i) ks miss.1) in
+        way.value-is ∙ sym (bs ∙ member_absent es x ok.2 (subst (λ k. contains (keys es) k ≡ false) kx absent))
+    ]
+
+-- len
+
+pub bitmap-impl-RoaringBitmap-len-overflow_add-total {𝓁} : bitmap-impl-RoaringBitmap-len-overflow_add-total-goal {𝓁}
+bitmap-impl-RoaringBitmap-len-overflow_add-total known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let ev = known.element-value.value in
+    let fe : get_elem? es i ≡ Some ev = grind only (known.element-value.is, known.deref.ensures.value) in
+    let a = card_next es i ev fe in
+    let b = card_take_le (i + 1) es in
+    let c = card_bound es known.invariant_of-self.ok in
+    let d = known.loop-i.invariant.1 in
+    let f = known.len-2.ensures.value in
+    omega
+
+pub bitmap-impl-RoaringBitmap-len-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-len-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-len-loop-i-preserved known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let ev = known.element-value.value in
+    let fe : get_elem? es i ≡ Some ev = grind only (known.element-value.is, known.deref.ensures.value) in
+    let a = card_next es i ev fe in
+    let d = known.loop-i.invariant.1 in
+    let f = known.len-2.ensures.value in
+    rw (known.i.is, known.total.is)
+      (omega only (known.loop-i-test.is, known.len.ensures.value),
+       omega)
+
+pub bitmap-impl-RoaringBitmap-len-returns {𝓁} : bitmap-impl-RoaringBitmap-len-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-len-returns known =
+    let es = known.fields_of-self.entries in
+    let ge : length es ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ ap bitmap_cardinality (take_of_length-le es ge) ∙ sym (bitmap_cardinality_values es)
+    ∙ sym (ap (λ b. length (bitmap_values b)) known.fields_of-self.is)
+
+-- to_vec
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-j-init {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-j-init-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-j-init known =
+    (omega, known.loop-i.invariant.1 ∙ sym (append-nil (bitmap_values (take known.loop-i.i known.fields_of-self.entries))))
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved known =
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let j0 = known.loop-j.j in
+    let lows = known.to_vec-lows.result in
+    let k = known.key.result in
+    let v = known.element-value-3.value in
+    let fl : get_elem? lows j0 ≡ Some v = grind only (known.element-value-3.is, known.deref-3.ensures.value) in
+    let eq : known.borrow-push.new ≡ bitmap_values (take i0 es) ++ shift k (take (j0 + 1) lows) =
+        known.push.ensures.value ∙ ap (λ l. l ++ [ k * 65536 + v ]) known.loop-j.invariant.1
+        ∙ append_assoc (bitmap_values (take i0 es)) (shift k (take j0 lows)) [ k * 65536 + v ]
+        ∙ ap (λ l. bitmap_values (take i0 es) ++ l) (sym (shift_next k lows j0 v fl)) in
+    rw known.j.is (omega only (known.loop-j-test.is, known.len-2.ensures.value), eq)
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved known =
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let lows = known.to_vec-lows.result in
+    let ev = known.element-value.value in
+    let ev2 = known.element-value-2.value in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fe2 : get_elem? es i0 ≡ Some ev2 = grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    let same : ev2 ≡ ev = grind only (fe, fe2) in
+    let ge : length lows ≤ known.loop-j.j = omega only (known.loop-j-test.is, known.len-2.ensures.value) in
+    let lv : take known.loop-j.j lows ≡ values ev.1 =
+        take_of_length-le lows ge ∙ known.to_vec-lows.ensures.value ∙ ap (λ e. values e.1) same in
+    let eq : known.loop-j.out ≡ bitmap_values (take (i0 + 1) es) =
+        known.loop-j.invariant.1 ∙ ap (λ l. bitmap_values (take i0 es) ++ shift known.key.result l) lv
+        ∙ ap (λ q. bitmap_values (take i0 es) ++ shift q (values ev.1)) known.key.is
+        ∙ sym (values_next es i0 ev fe) in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+pub bitmap-impl-RoaringBitmap-to_vec-returns {𝓁} : bitmap-impl-RoaringBitmap-to_vec-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-returns known =
+    let es = known.fields_of-self.entries in
+    let ge : length es ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ ap bitmap_values (take_of_length-le es ge)
+    ∙ sym (ap bitmap_values known.fields_of-self.is)
+
+-- from_slice
+
+pub bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved {𝓁}
+    : bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved known =
+    let vs = known.args.values.now in
+    let i0 = known.loop-i.i in
+    let x = known.element-values.value in
+    let r = known.loop-i.r in
+    let dn : drop i0 vs ≡ x ∷ drop (i0 + 1) vs = drop_next vs i0 known.element-values.is in
+    let asc : Ascending (bitmap_values r) = (bitmap_wf r known.check.ensures.ok).0 in
+    let eq : or (drop (i0 + 1) vs) (bitmap_values known.borrow-insert.new) ≡ or vs [] =
+        ap (or (drop (i0 + 1) vs)) known.insert.ensures.values
+        ∙ or_add_right (drop (i0 + 1) vs) (bitmap_values r) x asc
+        ∙ ap (λ l. or l (bitmap_values r)) (sym dn)
+        ∙ known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+-- run_optimize
+
+pub bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved {𝓁}
+    : bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved known =
+    let es = known.loop-i.self-entries in
+    let i0 = known.loop-i.i in
+    let ev = known.element-value.value in
+    let d = known.optimize-d.result in
+    let inv = known.loop-i.invariant in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref_mut-e.ensures.before) in
+    let set_eq : known.borrow-deref_mut.new ≡ set es i0 (ev.0, d) =
+        sym known.deref_mut-e.ensures.after ∙ known.end-value
+        ∙ ap (λ l. set l i0 known.borrow-e.new) known.deref_mut-e.ensures.before ∙ ap (set es i0) known.end-e in
+    let vc : values d ≡ values ev.1 = known.optimize-d.ensures.values ∙ ap values known.replace-c.ensures.value in
+    let r = edit_replace_at es i0 ev d inv.0 inv.1 fe vc known.check.ensures.ok known.check.ensures.writer in
+    ( subst BitmapOk (sym set_eq) r.0, subst WriterForm (sym set_eq) r.1
+    , ap bitmap_values set_eq ∙ r.2 ∙ inv.2 )
+
