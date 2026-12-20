@@ -14,8 +14,9 @@
 //   RESULT c-encoder build input encode_sorted per bytes allocs check rss_kb t1 .. tR
 // as croaring_harness.c's build workload writes it: per = IDs, bytes = total
 // output, allocs = allocations per bitmap (one: the output), check = the sum
-// of every output's first byte. Set RP_NO_AVX2=1 to count runs with the
-// scalar loop.
+// of every output's first byte. Set RP_NO_AVX2=1, or put `scalar` before the
+// command (`H scalar suite DIR build`), to count runs with the scalar loop;
+// `scalar` also names the lines `c-encoder-scalar`.
 
 #define _GNU_SOURCE
 #include <sched.h>
@@ -25,7 +26,7 @@
 #include "experiments/bench/c/common.h"
 #include "experiments/bench/c/encoder.h"
 
-#define IMPL "c-encoder"
+static const char *IMPL = "c-encoder";
 
 static int repeats = 7;
 
@@ -118,6 +119,12 @@ static void suite(const char *dir, const char *what) {
 }
 
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "scalar")) {
+    rp_no_avx2();
+    IMPL = "c-encoder-scalar";
+    argv++;
+    argc--;
+  }
   // Timing runs use one core, as `taskset -c 2` would (BENCH_CPU overrides;
   // -1 leaves it), like the CRoaring harness.
   const char *cpu = getenv("BENCH_CPU");

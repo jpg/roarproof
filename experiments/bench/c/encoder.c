@@ -72,6 +72,8 @@ int rp_uses_avx2(void) {
   return avx2_state;
 }
 
+void rp_no_avx2(void) { avx2_state = 0; }
+
 uint32_t rp_runs_avx2(const uint32_t *ids, size_t n) {
 #if RP_HAVE_AVX2_PATH
   if (__builtin_cpu_supports("avx2")) return runs_avx2_body(ids, n);

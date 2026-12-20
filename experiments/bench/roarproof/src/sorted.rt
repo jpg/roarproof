@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `encode_sorted`'s timed passes. Its caller must prove that the IDs are
+//! strictly increasing, so the sets are checked once, before any timing, and
+//! the proof carries that check to every call.
+
+use roarproof::encoder::{encode_sorted, increasing};
+use std::time::{Duration, Instant};
+use std::vec::Vec;
+
+/// Whether each pair of `bounds` is a slice of `ids` that strictly increases.
+fn all_sorted(ids: &[u32], bounds: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.Segments ids.now bounds.now }
+{
+    let mut k = 0;
+    while k < bounds.len() {
+        let (s, e) = bounds[k];
+        if s > e || e > ids.len() {
+            return false;
+        }
+        if !increasing(&ids[s..e]) {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// One pass of `encode_sorted` over every slice, and how long it took.
+fn pass(ids: &[u32], bounds: &[(usize, usize)]) -> (Vec<Vec<u8>>, Duration)
+    requires { specs.Segments ids.now bounds.now }
+{
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let t0 = Instant::now();
+    let mut k = 0;
+    while k < bounds.len() {
+        let (s, e) = bounds[k];
+        out.push(encode_sorted(&ids[s..e]));
+        k += 1;
+    }
+    let dt = Instant::now().duration_since(t0);
+    (out, dt)
+}
+
+/// An untimed pass, then `reps` timed ones: their times and the last pass's
+/// files. None if some slice doesn't strictly increase.
+pub fn encode_passes(ids: &[u32], bounds: &[(usize, usize)], reps: usize) -> Option<(Vec<Duration>, Vec<Vec<u8>>)> {
+    if !all_sorted(ids, bounds) {
+        return None;
+    }
+    let (mut last, _) = pass(ids, bounds);
+    let mut times: Vec<Duration> = Vec::new();
+    let mut r = 0;
+    while r < reps {
+        let (out, dt) = pass(ids, bounds);
+        times.push(dt);
+        last = out;
+        r += 1;
+    }
+    Some((times, last))
+}

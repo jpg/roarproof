@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bench_roarproof.crate.given use sorted-all_sorted-given, sorted-pass-given, sorted-encode_passes-given
+from RattleGenerated.Prelude use Some, length, ℕ, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.bench_roarproof.specs.Bench use Segment
+from native.List use get_elem?
+
+-- Checking: every slice before `k` is in range and strictly increasing.
+abbrev pub sorted-all_sorted {𝓁} : sorted-all_sorted-given {𝓁, _}
+sorted-all_sorted = record {
+  loop-k = λ now. (now.k ≤ length now.args.bounds.now)
+      × ((q : ℕ) (b : ℕ × ℕ) → q < now.k → get_elem? now.args.bounds.now q ≡ Some b → Segment now.args.ids.now b);
+}
+
+abbrev pub sorted-pass {𝓁} : sorted-pass-given {𝓁, _}
+sorted-pass = record {
+  loop-k = λ now. now.k ≤ length now.args.bounds.now;
+}
+
+abbrev pub sorted-encode_passes {𝓁} : sorted-encode_passes-given {𝓁, _}
+sorted-encode_passes = record {
+  loop-r = λ now. now.r ≤ now.args.reps;
+}

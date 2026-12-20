@@ -45,6 +45,10 @@ static void parse(const char *path) {
     for (char *s = strtok(line + 7, " \n"); s && nt < 80; s = strtok(0, " \n")) tok[nt++] = s;
     if (nt < 10) continue;
     snprintf(r.impl, sizeof r.impl, "%s", tok[0]);
+    // roarproof's build has three ops; the direct encoder's two get rows of
+    // their own.
+    if (!strcmp(tok[0], "roarproof") && !strncmp(tok[3], "encode_sorted", 13))
+      snprintf(r.impl, sizeof r.impl, "roarproof-%s", tok[3]);
     snprintf(r.workload, sizeof r.workload, "%s", tok[1]);
     snprintf(r.input, sizeof r.input, "%s", tok[2]);
     snprintf(r.op, sizeof r.op, "%s", tok[3]);
@@ -80,8 +84,20 @@ static row *find(const char *impl, const char *w, const char *input, const char 
   return 0;
 }
 
-static const char *IMPLS[] = {"roarproof", "croaring-avx2", "croaring-default", "roaring-rs", "go",
+static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof-encode_sorted_checked",
+                              "c-encoder", "c-encoder-scalar", "croaring-avx2", "croaring-default", "roaring-rs", "go",
                               "memcpy", 0};
+
+// The direct encoder (task 06b), in Rattle or in C: its files are the planned
+// ones, never larger than another writer's.
+static int is_planned(const char *impl) {
+  return !strncmp(impl, "roarproof-encode_sorted", 23) || !strncmp(impl, "c-encoder", 9);
+}
+
+// Another project's library, as opposed to ours or memcpy.
+static int is_library(const char *impl) {
+  return strcmp(impl, "memcpy") && strncmp(impl, "roarproof", 9) && strncmp(impl, "c-encoder", 9);
+}
 static const char *OPS[] = {"and", "and_count", "or", "xor", "andnot", 0};
 static const char *SYNTH[] = {"sparse", "dense1", "runs", 0};
 static const char *REAL[] = {"census-income", "census-income_srt", "census1881", "census1881_srt",
@@ -216,20 +232,40 @@ static void wl_table(const char *w) {
            value(IMPLS[i], w, cols[c], write ? 1 : 2));
     printf("\n");
   }
-  printf("| roarproof ÷ fastest library |");
-  for (int c = 0; cols[c]; c++) {
-    double best = write ? 0 : INFINITY;
-    for (int i = 0; IMPLS[i]; i++) {
-      if (!strcmp(IMPLS[i], "memcpy")) continue;
-      double v = value(IMPLS[i], w, cols[c], 0);
-      if (isnan(v)) continue;
-      if (write ? v > best : v < best) best = v;
+  // Each of ours against the fastest library; the Rattle encoder against its
+  // C port.
+  const char *ours_names[] = {"roarproof", "roarproof-encode_sorted", "roarproof-encode_sorted_checked",
+                              "c-encoder", "c-encoder-scalar", 0};
+  for (int o = 0; ours_names[o]; o++) {
+    if (!find(ours_names[o], w, "dense1", 0)) continue;
+    printf("| %s ÷ fastest library |", ours_names[o]);
+    for (int c = 0; cols[c]; c++) {
+      double best = write ? 0 : INFINITY;
+      for (int i = 0; IMPLS[i]; i++) {
+        if (!is_library(IMPLS[i])) continue;
+        double v = value(IMPLS[i], w, cols[c], 0);
+        if (isnan(v)) continue;
+        if (write ? v > best : v < best) best = v;
+      }
+      double ours = value(ours_names[o], w, cols[c], 0);
+      double ratio = write ? best / ours : ours / best;
+      if (isnan(ours)) printf(" — |");
+      else if (ratio >= 1) printf(" %.2f× slower |", ratio);
+      else printf(" %.2f× faster |", 1 / ratio);
     }
-    double ours = value("roarproof", w, cols[c], 0);
-    if (isnan(ours)) printf(" — |");
-    else printf(" %.2f× %s |", write ? best / ours : ours / best, "slower");
+    printf("\n");
   }
-  printf("\n");
+  const char *ports[] = {"c-encoder", "c-encoder-scalar", 0};
+  for (int p = 0; ports[p]; p++) {
+    if (!find("roarproof-encode_sorted", w, "dense1", 0) || !find(ports[p], w, "dense1", 0)) continue;
+    printf("| roarproof-encode_sorted ÷ %s |", ports[p]);
+    for (int c = 0; cols[c]; c++) {
+      double ratio = value("roarproof-encode_sorted", w, cols[c], 0) / value(ports[p], w, cols[c], 0);
+      if (isnan(ratio)) printf(" — |");
+      else printf(" %.2f× |", ratio);
+    }
+    printf("\n");
+  }
 
   // Bytes, allocations and peak memory, per input.
   printf("\nOutput bytes (excess over the smallest), allocations per bitmap, peak RSS (MiB):\n\n");
@@ -252,7 +288,8 @@ static void wl_table(const char *w) {
 
 // The results are used: every implementation must report the same check (a
 // cardinality, or a sum of cardinalities) for each operation, and the same
-// output size for each write and build.
+// output size for each write and build, except that the direct encoder's
+// planned files may be smaller than another writer's (never larger).
 static void checks(void) {
   int compared = 0, bad = 0;
   for (int j = 0; j < nrows; j++) {
@@ -265,7 +302,9 @@ static void checks(void) {
       if (!counted && (!strcmp(a->impl, "memcpy") || !strcmp(b->impl, "memcpy"))) continue;
       compared++;
       double x = counted ? a->check : a->bytes, y = counted ? b->check : b->bytes;
-      if (x != y) {
+      int pa = !counted && is_planned(a->impl), pb = !counted && is_planned(b->impl);
+      int wrong = pa == pb ? x != y : pa ? x > y : y > x;
+      if (wrong) {
         bad++;
         printf("MISMATCH %s %s %s: %s %.0f, %s %.0f\n", a->workload, a->input, a->op, a->impl, x,
                b->impl, y);

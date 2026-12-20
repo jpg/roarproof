@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Sorted
+pub from Rattle.bench_roarproof.crate.proofs.Sorted use
+    sorted-all_sorted-loop-k-init, sorted-all_sorted-loop-k-preserved, sorted-all_sorted-in_bounds-bounds,
+    sorted-all_sorted-returns-then-e-len, sorted-all_sorted-index-requires,
+    sorted-all_sorted-returns-then-not-increasing, sorted-all_sorted-overflow_add-k, sorted-all_sorted-returns,
+    sorted-pass-loop-k-init, sorted-pass-loop-k-preserved, sorted-pass-in_bounds-bounds,
+    sorted-pass-index-requires, sorted-pass-encode_sorted-requires, sorted-pass-overflow_add-k,
+    sorted-encode_passes-loop-r-init, sorted-encode_passes-loop-r-preserved,
+    sorted-encode_passes-pass-last-requires, sorted-encode_passes-pass-out-requires,
+    sorted-encode_passes-overflow_add-r

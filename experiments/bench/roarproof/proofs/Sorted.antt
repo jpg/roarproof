@@ -1,0 +1,166 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The harness's timed `encode_sorted` passes (src/sorted.rt): the check
+-- before them proves each call's `requires`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sorted ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bench_roarproof.crate.needs use
+    sorted-all_sorted-loop-k-init-goal, sorted-all_sorted-loop-k-preserved-goal, sorted-all_sorted-in_bounds-bounds-goal,
+    sorted-all_sorted-returns-then-e-len-goal, sorted-all_sorted-index-requires-goal,
+    sorted-all_sorted-returns-then-not-increasing-goal, sorted-all_sorted-overflow_add-k-goal,
+    sorted-all_sorted-returns-goal,
+    sorted-pass-loop-k-init-goal, sorted-pass-loop-k-preserved-goal, sorted-pass-in_bounds-bounds-goal,
+    sorted-pass-index-requires-goal, sorted-pass-encode_sorted-requires-goal, sorted-pass-overflow_add-k-goal,
+    sorted-encode_passes-loop-r-init-goal, sorted-encode_passes-loop-r-preserved-goal,
+    sorted-encode_passes-pass-last-requires-goal, sorted-encode_passes-pass-out-requires-goal,
+    sorted-encode_passes-overflow_add-r-goal
+from Rattle.bench_roarproof.specs.Bench use Segment, Segments
+from Rattle.roarproof.specs.Lemmas.Checks use ascending_b_true
+from Rattle.roarproof.specs.Model use Ascending
+from Rattle.roarproof.specs.PlanSizes use none_some, some_inj
+from native.List use get_elem?
+from native.Bool use ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, length, ltb, refl, take, true, ℕ, ◌+◌, ◌<◌,
+    ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- An index with an element is below the length.
+some_lt : (xs : List (ℕ × ℕ)) (q : ℕ) (b : ℕ × ℕ) → get_elem? xs q ≡ Some b → q < length xs
+some_lt [] q b h = absurd (none_some b h)
+some_lt (x ∷ r) zero b h = omega
+some_lt (x ∷ r) (suc q) b h = let i = some_lt r q b h in omega
+
+-- Below `k + 1`: below `k`, or `k`.
+below_succ : (q k : ℕ) → q < k + 1 → (q < k) ⊎ (q ≡ k)
+below_succ q k h =
+    elim (ltb q k) as (λ c. ltb q k ≡ c → (q < k) ⊎ (q ≡ k)) [
+      true ↦ λ e. inl ((ltb-eq-true_iff q k).0 e)
+    | false ↦ λ e. let ge = (ltb-eq-false_iff q k).0 e in inr (omega only (ge, h))
+    ] refl
+
+-- Checking
+
+pub sorted-all_sorted-loop-k-init {𝓁} : sorted-all_sorted-loop-k-init-goal {𝓁}
+sorted-all_sorted-loop-k-init known = (omega, λ q b lt e. absurd (omega only (lt)))
+
+pub sorted-all_sorted-in_bounds-bounds {𝓁} : sorted-all_sorted-in_bounds-bounds-goal {𝓁}
+sorted-all_sorted-in_bounds-bounds known =
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    omega
+
+pub sorted-all_sorted-index-requires {𝓁} : sorted-all_sorted-index-requires-goal {𝓁}
+sorted-all_sorted-index-requires known =
+    let a = known.if-s-e.is in
+    let b = known.if-e-len.is in
+    let l = known.len-else-s-e.ensures.value in
+    (omega, omega)
+
+pub sorted-all_sorted-overflow_add-k {𝓁} : sorted-all_sorted-overflow_add-k-goal {𝓁}
+sorted-all_sorted-overflow_add-k known =
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    let r = known.ranges.bounds-length in
+    omega
+
+pub sorted-all_sorted-returns-then-e-len {𝓁} : sorted-all_sorted-returns-then-e-len-goal {𝓁}
+sorted-all_sorted-returns-then-e-len known = λ h. absurd (false≢true h)
+
+pub sorted-all_sorted-returns-then-not-increasing {𝓁} : sorted-all_sorted-returns-then-not-increasing-goal {𝓁}
+sorted-all_sorted-returns-then-not-increasing known = λ h. absurd (false≢true h)
+
+pub sorted-all_sorted-loop-k-preserved {𝓁} : sorted-all_sorted-loop-k-preserved-goal {𝓁}
+sorted-all_sorted-loop-k-preserved known =
+    let ids = known.args.ids.now in
+    let bounds = known.args.bounds.now in
+    let k = known.loop-k.k in
+    let inv = known.loop-k.invariant in
+    let d = known.element-bounds.value in
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    let a = known.if-s-e.is in
+    let c = known.if-e-len.is in
+    let le = known.len-else-s-e.ensures.value in
+    let asc : Ascending (drop d.0 (take d.1 ids)) =
+        subst Ascending known.index.ensures.value
+          (ascending_b_true known.index.result.now
+            (sym known.increasing.ensures.value ∙ known.if-not-increasing.is)) in
+    let here : Segment ids d = (a, omega only (c, le), asc) in
+    rw known.k.is
+      ( omega
+      , λ q b lt e.
+          elim (below_succ q k lt) [
+            inl w ↦ inv.1 q b w e
+          | inr w ↦
+              subst (Segment ids) (some_inj d b (sym known.element-bounds.is ∙ ap (get_elem? bounds) (sym w) ∙ e)) here
+          ] )
+
+pub sorted-all_sorted-returns {𝓁} : sorted-all_sorted-returns-goal {𝓁}
+sorted-all_sorted-returns known =
+    let inv = known.loop-k.invariant in
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    λ h q b e. inv.1 q b (let s = some_lt known.args.bounds.now q b e in omega) e
+
+-- Timing
+
+pub sorted-pass-loop-k-init {𝓁} : sorted-pass-loop-k-init-goal {𝓁}
+sorted-pass-loop-k-init known = omega
+
+pub sorted-pass-in_bounds-bounds {𝓁} : sorted-pass-in_bounds-bounds-goal {𝓁}
+sorted-pass-in_bounds-bounds known =
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    omega
+
+pub sorted-pass-index-requires {𝓁} : sorted-pass-index-requires-goal {𝓁}
+sorted-pass-index-requires known =
+    let s = known.requires known.loop-k.k known.element-bounds.value known.element-bounds.is in
+    let a = s.0 in
+    let b = s.1 in
+    (omega, omega)
+
+pub sorted-pass-encode_sorted-requires {𝓁} : sorted-pass-encode_sorted-requires-goal {𝓁}
+sorted-pass-encode_sorted-requires known =
+    let s = known.requires known.loop-k.k known.element-bounds.value known.element-bounds.is in
+    subst Ascending (sym known.index.ensures.value) s.2
+
+pub sorted-pass-overflow_add-k {𝓁} : sorted-pass-overflow_add-k-goal {𝓁}
+sorted-pass-overflow_add-k known =
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    let r = known.ranges.bounds-length in
+    omega
+
+pub sorted-pass-loop-k-preserved {𝓁} : sorted-pass-loop-k-preserved-goal {𝓁}
+sorted-pass-loop-k-preserved known =
+    let l = known.len.ensures.value in
+    let t = known.loop-k-test.is in
+    rw known.k.is omega
+
+pub sorted-encode_passes-loop-r-init {𝓁} : sorted-encode_passes-loop-r-init-goal {𝓁}
+sorted-encode_passes-loop-r-init known = omega
+
+pub sorted-encode_passes-loop-r-preserved {𝓁} : sorted-encode_passes-loop-r-preserved-goal {𝓁}
+sorted-encode_passes-loop-r-preserved known =
+    let t = known.loop-r-test.is in
+    rw known.r.is omega
+
+pub sorted-encode_passes-overflow_add-r {𝓁} : sorted-encode_passes-overflow_add-r-goal {𝓁}
+sorted-encode_passes-overflow_add-r known =
+    let t = known.loop-r-test.is in
+    let r = known.ranges.reps in
+    omega
+
+pub sorted-encode_passes-pass-last-requires {𝓁} : sorted-encode_passes-pass-last-requires-goal {𝓁}
+sorted-encode_passes-pass-last-requires known =
+    known.all_sorted.ensures.value known.if-not-all_sorted.is
+
+pub sorted-encode_passes-pass-out-requires {𝓁} : sorted-encode_passes-pass-out-requires-goal {𝓁}
+sorted-encode_passes-pass-out-requires known =
+    known.all_sorted.ensures.value known.if-not-all_sorted.is

@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the harness checks of its sets before it times `encode_sorted` on
+-- them: each pair of `bounds` is a slice of `ids`, strictly increasing.
+
+from RattleGenerated.Prelude use List, Option, Some, drop, length, take, ℕ, ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Model use Ascending
+from native.List use get_elem?
+
+abbrev pub Segment : List ℕ → ℕ × ℕ → Type 0
+Segment ids b = (b.0 ≤ b.1) × (b.1 ≤ length ids) × Ascending (drop b.0 (take b.1 ids))
+
+abbrev pub Segments : List ℕ → List (ℕ × ℕ) → Type 0
+Segments ids bounds = (k : ℕ) (b : ℕ × ℕ) → get_elem? bounds k ≡ Some b → Segment ids b

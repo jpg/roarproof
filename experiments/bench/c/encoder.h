@@ -37,5 +37,7 @@ uint32_t rp_runs_avx2(const uint32_t *ids, size_t n);
 // 1 if the encoder counts runs with AVX2 (the CPU has it, and RP_NO_AVX2 is
 // not set in the environment at the first call).
 int rp_uses_avx2(void);
+// From now on, count runs with the scalar loop (as RP_NO_AVX2=1 does).
+void rp_no_avx2(void);
 
 #endif
