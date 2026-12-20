@@ -47,6 +47,8 @@ At 4,096 IDs the array and bitset tie. Add one more distinct ID and the
 bitset is smaller. If all 65,536 IDs are present, a single run takes just
 6 bytes. The same index can use all three representations for one filter.
 
+![An array stores positions 7 and 42 in 4 bytes. For 32,768 IDs, a bitset of even positions takes 8,192 bytes, while a single consecutive run takes 6 bytes. Sizes exclude headers.](docs/images/roarproof-containers.svg)
+
 ## What is Rattle?
 
 [Rattle](https://github.com/anthropics/rattle) is a Rust-like systems
@@ -86,13 +88,18 @@ bit in the subtraction above would put listing 65543 back in the results.
 
 With three container types on each side, intersection has nine possible
 pairings. We have [proved][bitmap] that all nine return exactly the IDs in
-both inputs, and the same for union, difference and symmetric difference. A search engine written in Rattle could combine that fact with
-the rules for reading sets from disk and subtracting them to prove a simple
-statement about the entire query.
+both inputs, and the same for union, difference and symmetric difference.
+For the job board, combining intersection and difference gives us this rule.
 
 ```text
 id is in the result  ⇔  id is in design AND in Paris AND absent from closed
 ```
+
+Where do those three sets come from? We're designing
+[indexproof](https://github.com/jpg/indexproof), an immutable inverted index
+in Rattle, to build a roarproof bitmap for each term in each field. Our goal
+is to prove that searching the index after saving and reopening it returns
+exactly the same IDs as a direct scan of the original terms.
 
 The same [set model](specs/Model.antt) works for filtering rows in a
 database or finding common neighbours in a graph. If an AI agent rewrites
