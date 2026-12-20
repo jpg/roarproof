@@ -1,0 +1,185 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The merge step lemmas of Lemmas.Merge, at positions `i` and `j` of two
+-- ascending lists: what an operation on `drop i a` and `drop j b` is after one
+-- step of a two-pointer merge, and what it is when one side has run out.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, ltb, not, refl, true, ℕ,
+    ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, or, xor
+from Rattle.roarproof.specs.Lemmas.Merge use
+    and_both, and_left, and_nil, and_right, andnot_both, andnot_left, andnot_nil, andnot_right, ascending_drop,
+    below_head, or_both, or_left, or_right, xor_both, xor_left, xor_right
+from native.List use drop_of_length-le, get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The list from position `i`, split at its head.
+pub at_cons : (a : List ℕ) (i x : ℕ) → Ascending a → get_elem? a i ≡ Some x
+    → (drop i a ≡ x ∷ drop (i + 1) a) × Ascending (x ∷ drop (i + 1) a)
+at_cons a i x h found =
+    let d = drop_next a i found in
+    (d, subst Ascending d (ascending_drop i a h))
+
+pub at_end : (a : List ℕ) (i : ℕ) → length a ≤ i → drop i a ≡ []
+at_end a i le = drop_of_length-le a le
+
+-- and
+
+pub and_lt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → x < y
+    → and (drop i a) (drop j b) ≡ and (drop (i + 1) a) (drop j b)
+and_lt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0) (and_left x (drop (i + 1) a) (y ∷ drop (j + 1) b) ca.1 cb.1 (below_head x y (drop (j + 1) b) lt cb.1))
+
+pub and_gt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y < x
+    → and (drop i a) (drop j b) ≡ and (drop i a) (drop (j + 1) b)
+and_gt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0) (and_right y (x ∷ drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1 (below_head y x (drop (i + 1) a) lt ca.1))
+
+pub and_eq_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y ≤ x → x ≤ y
+    → and (drop i a) (drop j b) ≡ x ∷ and (drop (i + 1) a) (drop (j + 1) b)
+and_eq_at a b i j x y ha hb fx fy le1 le2 =
+    let same : y ≡ x = omega in
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j x hb (subst (λ v. get_elem? b j ≡ Some v) same fy) in
+    rw (ca.0, cb.0) (and_both x (drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1)
+
+pub and_done_at : (a b : List ℕ) (i j : ℕ) → (length a ≤ i) ⊎ (length b ≤ j)
+    → and (drop i a) (drop j b) ≡ []
+and_done_at a b i j h = elim h [
+    inl le ↦ rw (at_end a i le) refl
+  | inr le ↦ rw (at_end b j le) (and_nil (drop i a))
+  ]
+
+-- andnot
+
+pub andnot_lt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → x < y
+    → andnot (drop i a) (drop j b) ≡ x ∷ andnot (drop (i + 1) a) (drop j b)
+andnot_lt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (andnot_left x (drop (i + 1) a) (y ∷ drop (j + 1) b) ca.1 cb.1 (below_head x y (drop (j + 1) b) lt cb.1))
+
+pub andnot_gt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y < x
+    → andnot (drop i a) (drop j b) ≡ andnot (drop i a) (drop (j + 1) b)
+andnot_gt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (andnot_right y (x ∷ drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1 (below_head y x (drop (i + 1) a) lt ca.1))
+
+pub andnot_eq_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y ≤ x → x ≤ y
+    → andnot (drop i a) (drop j b) ≡ andnot (drop (i + 1) a) (drop (j + 1) b)
+andnot_eq_at a b i j x y ha hb fx fy le1 le2 =
+    let same : y ≡ x = omega in
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j x hb (subst (λ v. get_elem? b j ≡ Some v) same fy) in
+    rw (ca.0, cb.0) (andnot_both x (drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1)
+
+pub andnot_tail_at : (a b : List ℕ) (i j x : ℕ) → Ascending a → length b ≤ j → get_elem? a i ≡ Some x
+    → andnot (drop i a) (drop j b) ≡ x ∷ andnot (drop (i + 1) a) (drop j b)
+andnot_tail_at a b i j x ha le fx =
+    let ca = at_cons a i x ha fx in
+    rw (ca.0, at_end b j le, andnot_nil (drop (i + 1) a)) refl
+
+pub andnot_done_at : (a b : List ℕ) (i j : ℕ) → length a ≤ i → andnot (drop i a) (drop j b) ≡ []
+andnot_done_at a b i j le = rw (at_end a i le) refl
+
+-- or
+
+pub or_lt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → x < y
+    → or (drop i a) (drop j b) ≡ x ∷ or (drop (i + 1) a) (drop j b)
+or_lt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (or_left x (drop (i + 1) a) (y ∷ drop (j + 1) b) ca.1 cb.1 (below_head x y (drop (j + 1) b) lt cb.1))
+
+pub or_gt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y < x
+    → or (drop i a) (drop j b) ≡ y ∷ or (drop i a) (drop (j + 1) b)
+or_gt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (or_right y (x ∷ drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1 (below_head y x (drop (i + 1) a) lt ca.1))
+
+pub or_eq_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y ≤ x → x ≤ y
+    → or (drop i a) (drop j b) ≡ x ∷ or (drop (i + 1) a) (drop (j + 1) b)
+or_eq_at a b i j x y ha hb fx fy le1 le2 =
+    let same : y ≡ x = omega in
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j x hb (subst (λ v. get_elem? b j ≡ Some v) same fy) in
+    rw (ca.0, cb.0) (or_both x (drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1)
+
+pub or_tail_at : (a b : List ℕ) (i j x : ℕ) → Ascending a → length b ≤ j → get_elem? a i ≡ Some x
+    → or (drop i a) (drop j b) ≡ x ∷ or (drop (i + 1) a) (drop j b)
+or_tail_at a b i j x ha le fx =
+    let ca = at_cons a i x ha fx in
+    rw (ca.0, at_end b j le) (or_left x (drop (i + 1) a) [] ca.1 tt tt)
+
+pub or_rest_at : (a b : List ℕ) (i j y : ℕ) → length a ≤ i → get_elem? b j ≡ Some y
+    → or (drop i a) (drop j b) ≡ y ∷ or (drop i a) (drop (j + 1) b)
+or_rest_at a b i j y le fy = rw (at_end a i le, drop_next b j fy) refl
+
+pub or_done_at : (a b : List ℕ) (i j : ℕ) → length a ≤ i → length b ≤ j → or (drop i a) (drop j b) ≡ []
+or_done_at a b i j le1 le2 = rw (at_end a i le1, at_end b j le2) refl
+
+-- xor
+
+pub xor_lt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → x < y
+    → xor (drop i a) (drop j b) ≡ x ∷ xor (drop (i + 1) a) (drop j b)
+xor_lt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (xor_left x (drop (i + 1) a) (y ∷ drop (j + 1) b) ca.1 cb.1 (below_head x y (drop (j + 1) b) lt cb.1))
+
+pub xor_gt_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y < x
+    → xor (drop i a) (drop j b) ≡ y ∷ xor (drop i a) (drop (j + 1) b)
+xor_gt_at a b i j x y ha hb fx fy lt =
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j y hb fy in
+    rw (ca.0, cb.0)
+      (xor_right y (x ∷ drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1 (below_head y x (drop (i + 1) a) lt ca.1))
+
+pub xor_eq_at : (a b : List ℕ) (i j x y : ℕ) → Ascending a → Ascending b
+    → get_elem? a i ≡ Some x → get_elem? b j ≡ Some y → y ≤ x → x ≤ y
+    → xor (drop i a) (drop j b) ≡ xor (drop (i + 1) a) (drop (j + 1) b)
+xor_eq_at a b i j x y ha hb fx fy le1 le2 =
+    let same : y ≡ x = omega in
+    let ca = at_cons a i x ha fx in
+    let cb = at_cons b j x hb (subst (λ v. get_elem? b j ≡ Some v) same fy) in
+    rw (ca.0, cb.0) (xor_both x (drop (i + 1) a) (drop (j + 1) b) ca.1 cb.1)
+
+pub xor_tail_at : (a b : List ℕ) (i j x : ℕ) → Ascending a → length b ≤ j → get_elem? a i ≡ Some x
+    → xor (drop i a) (drop j b) ≡ x ∷ xor (drop (i + 1) a) (drop j b)
+xor_tail_at a b i j x ha le fx =
+    let ca = at_cons a i x ha fx in
+    rw (ca.0, at_end b j le) (xor_left x (drop (i + 1) a) [] ca.1 tt tt)
+
+pub xor_rest_at : (a b : List ℕ) (i j y : ℕ) → Ascending b → length a ≤ i → get_elem? b j ≡ Some y
+    → xor (drop i a) (drop j b) ≡ y ∷ xor (drop i a) (drop (j + 1) b)
+xor_rest_at a b i j y hb le fy =
+    let cb = at_cons b j y hb fy in
+    rw (at_end a i le, cb.0) (xor_right y [] (drop (j + 1) b) tt cb.1 tt)
+
+pub xor_done_at : (a b : List ℕ) (i j : ℕ) → length a ≤ i → length b ≤ j → xor (drop i a) (drop j b) ≡ []
+xor_done_at a b i j le1 le2 = rw (at_end a i le1, at_end b j le2) refl
