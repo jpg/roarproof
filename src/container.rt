@@ -278,18 +278,22 @@ impl Container {
         Container { store: Store::Bitset(b) }
     }
 
-    /// The values in both containers. With an array on either side, keep
+    /// The values in both containers. With an array on one side only, keep
     /// the array's values that the other side holds; two bitsets go word by
-    /// word; else merge the values.
+    /// word; else (two arrays, or runs with a bitset or runs) merge the
+    /// values. Two arrays merge because an array's `contains` is a linear
+    /// scan.
     pub fn and(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
-        if self.is_array() {
+        let self_array = self.is_array();
+        let other_array = other.is_array();
+        if self_array && !other_array {
             return Container::keep_in(self, other);
         }
-        if other.is_array() {
+        if other_array && !self_array {
             self.check();
             other.check();
             return Container::keep_in(other, self);
