@@ -128,6 +128,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -146,6 +147,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -164,6 +166,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -182,6 +185,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -210,6 +214,7 @@ impl BitsetStore {
         ensures { result ≡ self.now }
     {
         let mut words = Vec::new();
+        words.reserve_exact(1024);
         let mut i = 0;
         while i < self.words.len() {
             words.push(self.words[i]);
