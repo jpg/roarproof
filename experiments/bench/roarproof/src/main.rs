@@ -200,7 +200,7 @@ fn dense(pa: &str, pb: &str, reps: usize) {
             let mut k = 0;
             while k < inner {
                 if o == 1 {
-                    c += a[0].and(&b[0]).len(); // AND_LEN
+                    c += a[0].and_len(&b[0]);
                 } else {
                     let x = apply(o, &a[0], &b[0]);
                     c += x.len();
@@ -232,7 +232,7 @@ fn successive(path: &str, reps: usize) {
             let mut i = 0;
             while i + 1 < b.len() {
                 if o == 1 {
-                    c += b[i].and(&b[i + 1]).len(); // AND_LEN
+                    c += b[i].and_len(&b[i + 1]);
                 } else {
                     let x = apply(o, &b[i], &b[i + 1]);
                     c += x.len();
