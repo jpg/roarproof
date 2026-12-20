@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given,run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
+    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given,run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
     bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
     merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
@@ -349,6 +349,15 @@ run-impl-RunStore-to_bitset = record {
       × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs));
   loop-x = λ now. (now.s ≤ now.x) × (now.x ≤ now.s + now.l + 1)
       × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs) ++ interval now.s (now.x - now.s));
+}
+
+abbrev pub run-impl-RunStore-count_in_bits {𝓁} : run-impl-RunStore-count_in_bits-given {𝓁, _}
+run-impl-RunStore-count_in_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs)) (values now.other.now)));
+  loop-x = λ now. (now.s ≤ now.x) × (now.x ≤ now.s + now.l + 1)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs) ++ interval now.s (now.x - now.s))
+          (values now.other.now)));
 }
 
 abbrev pub run-impl-RunStore-to_vec {𝓁} : run-impl-RunStore-to_vec-given {𝓁, _}

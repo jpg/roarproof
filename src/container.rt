@@ -432,7 +432,7 @@ impl Container {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => x.and_len(y),
                 Store::Array(b) => b.count_in(self),
-                Store::Run(r) => r.count_in(self),
+                Store::Run(r) => r.count_in_bits(x),
             },
             Store::Run(r) => match &other.store {
                 Store::Array(b) => b.count_in(self),
@@ -443,7 +443,7 @@ impl Container {
                         r.count_in(other)
                     }
                 }
-                _ => r.count_in(other),
+                Store::Bitset(y) => r.count_in_bits(y),
             },
         }
     }

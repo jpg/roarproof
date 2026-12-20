@@ -136,6 +136,33 @@ impl RunStore {
         count
     }
 
+    /// How many of the values a bitset holds, run by run: where a run covers
+    /// a whole word, count the word's set bits; else test value by value.
+    pub(crate) fn count_in_bits(&self, other: &BitsetStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let end = s as u32 + l as u32 + 1;
+            let mut x = s as u32;
+            while x < end {
+                if x % 64 == 0 && x + 64 <= end {
+                    count += other.word_count((x / 64) as usize);
+                    x += 64;
+                } else {
+                    if other.contains(x as u16) {
+                        count += 1;
+                    }
+                    x += 1;
+                }
+            }
+            i += 1;
+        }
+        count
+    }
+
     /// How many of the values are below `p`, run by run.
     fn rank(&self, p: u32) -> usize
         ensures { result ≡ length (specs.filter (λ y. ltb y p) (specs.values self.now)) }
