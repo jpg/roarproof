@@ -236,6 +236,7 @@ Nanoseconds per pair of containers:
 | roarproof, scalar | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roarproof, `Simd` | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roarproof, `asm fn` (AVX2) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof, `asm fn` (AVX-512 build) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | CRoaring, AVX2 build | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | CRoaring, default build (AVX-512) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
@@ -244,9 +245,14 @@ Nanoseconds per pair of containers:
 The count column uses each library's count-only call; ours is `and_len`,
 which counts without building the result.
 
-**Target:** within 10% of CRoaring's AVX2 build on every column, with every
-kernel proved against the same contract as the scalar loop. We'll report the
-gap to the AVX-512 build without a target.
+**Targets:**
+
+- Within 10% of CRoaring's AVX2 build on every column, with every kernel
+  proved against the same contract as the scalar loop.
+- Within 10% of CRoaring's default (AVX-512) build on every column, with an
+  AVX-512 kernel using `vpopcntq`. Rattle's x86 model has it, but the kernel's
+  verdict holds only on processors that have it, so this is a separate build of
+  roarproof. CRoaring instead picks its kernel at run time.
 
 **What we found:** _to come._
 
