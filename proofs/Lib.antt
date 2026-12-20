@@ -267,7 +267,9 @@ pub from Rattle.roarproof.crate.proofs.RunMerge use
     run-impl-RunStore-and_len_merge-returns,
     run-impl-RunStore-push_run-invariant_of-self, run-impl-RunStore-push_run-returns-clause-values,
     run-impl-RunStore-and_runs-push_run-requires, run-impl-RunStore-and_runs-loop-i-preserved,
-    run-impl-RunStore-and_runs-returns
+    run-impl-RunStore-and_runs-returns,
+    run-impl-RunStore-count_sorted-overflow_add-count, run-impl-RunStore-count_sorted-loop-i-preserved,
+    run-impl-RunStore-count_sorted-returns
 pub mod RunCount
 pub from Rattle.roarproof.crate.proofs.RunCount use
     run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,

@@ -468,7 +468,8 @@ impl Container {
                         a.and_len(b)
                     }
                 }
-                _ => a.count_in(other),
+                Store::Run(r) => a.count_in_runs(r),
+                Store::Bitset(_) => a.count_in(other),
             },
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => x.and_len(y),
@@ -476,7 +477,7 @@ impl Container {
                 Store::Run(r) => r.count_in_bits(x),
             },
             Store::Run(r) => match &other.store {
-                Store::Array(b) => b.count_in(self),
+                Store::Array(b) => b.count_in_runs(r),
                 Store::Run(q) => r.and_len_merge(q),
                 Store::Bitset(y) => r.count_in_bits(y),
             },

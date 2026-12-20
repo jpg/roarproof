@@ -16,7 +16,9 @@ from Rattle.roarproof.crate.needs use
     run-impl-RunStore-and_len_merge-loop-i-preserved-goal, run-impl-RunStore-and_len_merge-returns-goal,
     run-impl-RunStore-push_run-invariant_of-self-goal, run-impl-RunStore-push_run-returns-clause-values-goal,
     run-impl-RunStore-and_runs-push_run-requires-goal, run-impl-RunStore-and_runs-loop-i-preserved-goal,
-    run-impl-RunStore-and_runs-returns-goal
+    run-impl-RunStore-and_runs-returns-goal,
+    run-impl-RunStore-count_sorted-overflow_add-count-goal, run-impl-RunStore-count_sorted-loop-i-preserved-goal,
+    run-impl-RunStore-count_sorted-returns-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.roarproof.crate.proofs.AndLen use length_filter, run_fits
 from Rattle.roarproof.specs.Containers use StartsAfter
@@ -687,3 +689,115 @@ run-impl-RunStore-and_runs-returns known =
     let sb : values known.args.other.now ≡ runs_values rsB = ap values known.fields_of-other.is in
     sym (append-nil V) ∙ ap (λ L. V ++ L) (sym rest) ∙ inv.2
     ∙ ap (λ l. and l (runs_values rsB)) (sym sa) ∙ ap (λ l. and (values known.args.self.now) l) (sym sb)
+
+-- RunStore::count_sorted: the values of an array against runs.
+
+asc_drop_l : (s : List ℕ) (k : ℕ) → Ascending s → Ascending (drop k s)
+asc_drop_l s zero h = h
+asc_drop_l [] (suc k) h = tt
+asc_drop_l (x ∷ r) (suc k) h = asc_drop_l r k h.1
+
+drop_ge : (s : List ℕ) (i x : ℕ) → Ascending s → get_elem? s i ≡ Some x → All (λ y. x ≤ y) (drop i s)
+drop_ge s i x h f =
+    let d = drop_next s i f in
+    let a : Ascending (x ∷ drop (i + 1) s) = subst Ascending d (asc_drop_l s i h) in
+    subst (All (λ y. x ≤ y)) (sym d) (omega, all_mono (λ y. x < y) (λ y. x ≤ y) (λ y g. omega only (g)) (drop (i + 1) s) a.0)
+
+hit_len : (D Y rest : List ℕ) (x : ℕ) → D ≡ x ∷ rest → contains Y x ≡ true
+    → length (and D Y) ≡ suc (length (and rest Y))
+hit_len D Y rest x d c = ap (λ L. length (and L Y)) d ∙ ap (λ b. length (cond b (x ∷ and rest Y) (and rest Y))) c
+
+miss_len : (D Y rest : List ℕ) (x : ℕ) → D ≡ x ∷ rest → contains Y x ≡ false
+    → length (and D Y) ≡ length (and rest Y)
+miss_len D Y rest x d c = ap (λ L. length (and L Y)) d ∙ ap (λ b. length (cond b (x ∷ and rest Y) (and rest Y))) c
+
+pub run-impl-RunStore-count_sorted-overflow_add-count {𝓁} : run-impl-RunStore-count_sorted-overflow_add-count-goal {𝓁}
+run-impl-RunStore-count_sorted-overflow_add-count known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.element-vals.value in
+    let r = known.element-value.value in
+    let fr : get_elem? rs j ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let XB = runs_values (drop j rs) in
+    let XB' = runs_values (drop (j + 1) rs) in
+    let inv = known.loop-i.invariant in
+    let cx : contains XB x ≡ true =
+        ap (λ L. contains L x) (head_split rs j r fr) ∙ contains_append (interval r.0 (suc r.1)) XB' x
+        ∙ ap (λ b. b || contains XB' x)
+            (contains_interval r.0 (suc r.1) x (omega only (known.if-a-x.is, known.a.is, known.x.is))
+              (omega only (known.if-e-x.is, known.a.is, known.e.is, known.x.is))) in
+    let h = hit_len (drop i vs) XB (drop (i + 1) vs) x (drop_next vs i known.element-vals.is) cx in
+    let f = length_filter (λ y. contains (runs_values rs) y) vs in
+    omega only (inv.2, h, f, known.ranges.vals-length, known.wide_words.address_space)
+
+pub run-impl-RunStore-count_sorted-loop-i-preserved {𝓁} : run-impl-RunStore-count_sorted-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-count_sorted-loop-i-preserved known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let ok = known.invariant_of-self.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.element-vals.value in
+    let r = known.element-value.value in
+    let fx = known.element-vals.is in
+    let fr : get_elem? rs j ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let li : i < length vs = grind only (known.if-i-len.is, known.len.ensures.value) in
+    let lj : j < length rs = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let D = drop i vs in
+    let D' = drop (i + 1) vs in
+    let XB = runs_values (drop j rs) in
+    let XB' = runs_values (drop (j + 1) rs) in
+    let IB = interval r.0 (suc r.1) in
+    let d : D ≡ x ∷ D' = drop_next vs i fx in
+    let hx = known.x.is in
+    let ha = known.a.is in
+    let he = known.e.is in
+    elim known.if-e-x.branch [
+      inl way ↦
+        let hX : All (λ y. r.0 + r.1 < y) D =
+            all_mono (λ y. x ≤ y) (λ y. r.0 + r.1 < y) (λ y g. omega only (g, way.if-e-x.is, hx, ha, he)) D
+              (drop_ge vs i x known.requires fx) in
+        let iB : All (λ y. y ≤ r.0 + r.1) IB = interval_all (λ y. y ≤ r.0 + r.1) r.0 (suc r.1) (λ y p q. omega only (q)) in
+        let e : length (and D XB) ≡ length (and D XB') =
+            ap (λ L. length (and D L)) (head_split rs j r fr) ∙ ap length (drop_second D IB XB' (r.0 + r.1) hX iB) in
+        rw (way.count-is, way.i-is, way.j-is, way.j.is) (omega only (li), omega only (lj), omega only (inv.2, e))
+    | inr way ↦ elim way.if-a-x.branch [
+          inl w2 ↦
+            let cx : contains XB x ≡ true =
+                ap (λ L. contains L x) (head_split rs j r fr) ∙ contains_append IB XB' x
+                ∙ ap (λ b. b || contains XB' x)
+                    (contains_interval r.0 (suc r.1) x (omega only (w2.if-a-x.is, ha, hx))
+                      (omega only (way.if-e-x.is, ha, he, hx))) in
+            let h = hit_len D XB D' x d cx in
+            rw (way.count-is, w2.count-is, w2.count.is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj), omega only (inv.2, h))
+        | inr w2 ↦
+            let cx : contains XB x ≡ false =
+                not_in XB x (λ z. r.0 ≤ z) (whole_above rs j r ok fr) (λ g. omega only (g, w2.if-a-x.is, ha, hx)) in
+            let h = miss_len D XB D' x d cx in
+            rw (way.count-is, w2.count-is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj), omega only (inv.2, h))
+        ]
+    ]
+
+pub run-impl-RunStore-count_sorted-returns {𝓁} : run-impl-RunStore-count_sorted-returns-goal {𝓁}
+run-impl-RunStore-count_sorted-returns known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let inv = known.loop-i.invariant in
+    let D = drop known.loop-i.i vs in
+    let XB = runs_values (drop known.loop-i.j rs) in
+    let rest : length (and D XB) ≡ 0 = elim known.not-then-i-len.branch [
+        inl w ↦
+          let d : D ≡ [] = drop_of_length-le vs (omega only (w.if-i-len.is, known.len.ensures.value)) in
+          ap (λ l. length (and l XB)) d
+      | inr w ↦
+          let d : drop known.loop-i.j rs ≡ [] =
+              drop_of_length-le rs (omega only (w.if-j-len.is, w.len-then-i-len.ensures.value)) in
+          ap (λ l. length (and D (runs_values l))) d ∙ ap length (and_nil D)
+      ] in
+    let sa : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    omega only (inv.2, rest) ∙ ap (λ l. length (and vs l)) (sym sa)
