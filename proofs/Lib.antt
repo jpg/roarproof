@@ -327,7 +327,11 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_block-loop-e-preserved, encoder-write_block-cast-e,
     encoder-write_block-loop-t-preserved, encoder-write_block-loop-t-then-c-le4096-init,
     encoder-write_block-loop-t-then-c-le4096-preserved, encoder-write_block-loop-t-else-c-le4096-preserved,
-    encoder-write_block-returns
+    encoder-write_block-returns,
+    encoder-write_containers-loop-i-init, encoder-write_containers-kind_of-kind-requires,
+    encoder-write_containers-overflow_add-s, encoder-write_containers-overflow_add-s-2,
+    encoder-write_containers-index-requires, encoder-write_containers-write_block-requires,
+    encoder-write_containers-loop-i-preserved, encoder-write_containers-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

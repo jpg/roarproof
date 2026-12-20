@@ -26,7 +26,8 @@ from Rattle.roarproof.specs.Encoder use
     PlanEntries, PlanOk, iany_pick, ibest_sum, icandidate, icheapest, info, iplain_sum, kind_cr, layout, picks_cr,
     size_cr
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
-from native.List use get_elem?, drop-drop, length-take_of_le, take-append-drop
+from native.List use get_elem?, drop-drop, drop-take, length-drop, length-take_of_le, take-append-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
 from std.Bool use false≢true
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -111,6 +112,20 @@ blocks_run (y ∷ z ∷ t) (suc zero) k pos le all apart =
 blocks_run (y ∷ t) (suc (suc m)) k pos le all apart =
     let ih = blocks_run t (suc m) k (omega) (omega) all.1 apart in
     ap (put_id y) ih ∙ put_same y (k, low_parts (take (suc m) t)) (blocks (drop (suc m) t)) all.0
+
+-- Pass 2 takes block `i` from position `s` of the IDs.
+pub block_slice : (ids : List ℕ) (s i : ℕ) (b : ℕ × List ℕ) → s ≤ length ids
+    → blocks (drop s ids) ≡ drop i (blocks ids) → get_elem? (blocks ids) i ≡ Some b
+    → (s + length b.1 ≤ length ids) × (low_parts (drop s (take (s + length b.1) ids)) ≡ b.1)
+      × (blocks (drop (s + length b.1) ids) ≡ drop (suc i) (blocks ids))
+block_slice ids s i b le h found =
+    let c = length b.1 in
+    let D = drop_at (blocks ids) i found in
+    let F = blocks_front (drop s ids) b (drop (suc i) (blocks ids)) (h ∙ D) in
+    let ld = length-drop s ids in
+    ( let a = F.0 in omega
+    , ap low_parts (drop-take s (s + c) ids ∙ ap (λ k. take k (drop s ids)) (let q : (s + c) - s ≡ c = omega in q)) ∙ F.1
+    , ap blocks (sym (drop-drop c s ids)) ∙ F.2 )
 
 -- Pass 1's triples
 
