@@ -28,7 +28,7 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-2-read_containers-given,
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
     inplace-flag_in-given, inplace-walk_in-given,
-    view-arr_has-given, view-runs_has-given, view-impl-View-a-contains-given
+    view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given
 from Rattle.roarproof.specs.Containers use bitmap_contains
 from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, flag_bits, pairv, u16v, u32v, u64v, vals_at
 from RattleGenerated.Prelude use ◌/◌, ◌%◌
@@ -471,8 +471,8 @@ view-runs_has = record {
            now.args.low);
 }
 
-abbrev pub view-impl-View-a-contains {𝓁} : view-impl-View-a-contains-given {𝓁, _}
-view-impl-View-a-contains = record {
+abbrev pub view-impl-View-a-walk_contains {𝓁} : view-impl-View-a-walk_contains-given {𝓁, _}
+view-impl-View-a-walk_contains = record {
   loop-i = λ now. (cs : List ((ℕ × Container) × ℕ))
       × (now.i ≤ now.fields_of-self.count) × (now.pos ≤ length now.fields_of-self.bytes.now)
       × (containers (length now.fields_of-self.bytes.now)
@@ -483,4 +483,10 @@ view-impl-View-a-contains = record {
            (drop now.fields_of-self.p3 now.fields_of-self.bytes.now)
          ≡ Some (cs, drop now.pos now.fields_of-self.bytes.now))
       × (now.found ≡ bitmap_contains (entries cs) now.args.x);
+}
+
+abbrev pub view-find_key {𝓁} : view-find_key-given {𝓁, _}
+view-find_key = record {
+  loop-i = λ now. (now.i ≤ now.args.count)
+      × (contains (take now.i (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count)) now.args.key ≡ false);
 }

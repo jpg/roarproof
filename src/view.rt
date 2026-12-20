@@ -4,12 +4,12 @@
 //! validation that succeeds, whose `contains` reads the buffer in place and
 //! allocates nothing.
 
-use crate::inplace::{ascending_at4, check_header, flag_in, offsets_end, skip_container, u16_at, u64_at, walk_in};
+use crate::inplace::{ascending_at4, check_header, flag_in, offsets_end, skip_container, u16_at, u32_at, u64_at, walk_in};
 use crate::serial::both;
 use core::marker::Model;
 
 ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u64v, pairv, vals_at, is_some_b, FlagsFit };
-ghost { from Rattle.roarproof.specs.Lemmas.View use ViewOk, or_empty, has_in };
+ghost { from Rattle.roarproof.specs.Lemmas.View use ViewOk, KeyAt, or_empty, has_in };
 
 /// `a || b`.
 #[total]
@@ -99,14 +99,52 @@ pub struct View<'a> {
     count: usize,
     has_runs: bool,
     flags_at: usize,
+    has_offsets: bool,
     p1: usize,
+    p2: usize,
     p3: usize,
-    ghost ok: { ViewOk bytes.now count has_runs flags_at p1 p3 },
+    ghost ok: { ViewOk bytes.now count has_runs flags_at has_offsets p1 p2 p3 },
 }
 
 impl<'a> Model for View<'a> {
     ghost Value = { specs.Bitmap };
-    ghost View = { λ bytes count has_runs flags_at p1 p3. or_empty (specs.decode bytes.now) };
+    ghost View = { λ bytes count has_runs flags_at has_offsets p1 p2 p3. or_empty (specs.decode bytes.now) };
+}
+
+/// Where key `key` is in the descriptive header at `p1`, if it is there.
+pub fn find_key(bytes: &[u8], p1: usize, count: usize, key: usize) -> Option<usize>
+    requires { p1 + 4 * count ≤ length bytes.now }
+    ensures { KeyAt bytes.now p1 count key result }
+{
+    let mut i = 0;
+    while i < count {
+        if (u16_at(bytes, p1 + 4 * i) as usize) == key {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `specs.bitmap_contains` of the bitmap that `bytes` hold, when there is an
+/// offset header: find the key in the descriptive header, jump to its
+/// container through the offset header, and look inside it.
+pub fn jump_has(bytes: &[u8], count: usize, has_runs: bool, flags_at: usize, p1: usize, p2: usize, p3: usize,
+                x: u32) -> bool
+    requires { ViewOk bytes.now count has_runs flags_at true p1 p2 p3 }
+    ensures { result ≡ specs.bitmap_contains (or_empty (specs.decode bytes.now)) x }
+{
+    let key = (x / 65536) as usize;
+    let low = (x % 65536) as usize;
+    match find_key(bytes, p1, count, key) {
+        None => false,
+        Some(i) => {
+            let pos = u32_at(bytes, p2 + 4 * i) as usize;
+            let card = (u16_at(bytes, p1 + 4 * i + 2) as usize) + 1;
+            let run = flag_in(bytes, flags_at, has_runs, count, i);
+            container_has(bytes, pos, run, card, low)
+        }
+    }
 }
 
 impl<'a> View<'a> {
@@ -128,7 +166,7 @@ impl<'a> View<'a> {
                         None => None,
                         Some((good, end)) => {
                             if both(both(ascending_at4(bytes, p1, count), good), end == bytes.len()) {
-                                Some(View { bytes, count, has_runs, flags_at, p1, p3 })
+                                Some(View { bytes, count, has_runs, flags_at, has_offsets, p1, p2, p3 })
                             } else {
                                 None
                             }
@@ -139,10 +177,22 @@ impl<'a> View<'a> {
         }
     }
 
-    /// `specs.bitmap_contains` of the decoded bitmap, read in place: the walk
-    /// goes over the containers, and looks inside the one whose key is that
-    /// of `x`.
+    /// `specs.bitmap_contains` of the decoded bitmap, read in place. With an
+    /// offset header it jumps to the container (`jump_has`); without one it
+    /// walks the containers (`walk_contains`).
     pub fn contains(&self, x: u32) -> bool
+        ensures { result ≡ specs.bitmap_contains self.now x }
+    {
+        if self.has_offsets {
+            jump_has(self.bytes, self.count, self.has_runs, self.flags_at, self.p1, self.p2, self.p3, x)
+        } else {
+            self.walk_contains(x)
+        }
+    }
+
+    /// `specs.bitmap_contains` of the decoded bitmap, by a walk over the
+    /// containers that looks inside the one whose key is that of `x`.
+    fn walk_contains(&self, x: u32) -> bool
         ensures { result ≡ specs.bitmap_contains self.now x }
     {
         let bytes = self.bytes;

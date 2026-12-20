@@ -215,8 +215,10 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-container_has-bits_has-requires, view-container_has-returns,
     view-impl-View-a-new-returns-then-len-count, view-impl-View-a-new-invariant_of-result,
     view-impl-View-a-new-returns,
-    view-impl-View-a-contains-loop-i-preserved, view-impl-View-a-contains-returns-in-None,
-    view-impl-View-a-contains-returns
+    view-impl-View-a-walk_contains-loop-i-preserved, view-impl-View-a-walk_contains-returns-in-None,
+    view-impl-View-a-walk_contains-returns,
+    view-find_key-loop-i-preserved, view-find_key-returns,
+    view-jump_has-container_has-requires, view-jump_has-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

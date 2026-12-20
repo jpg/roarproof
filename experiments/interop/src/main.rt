@@ -80,6 +80,44 @@ fn describe(bytes: &[u8]) {
     }
 }
 
+/// A small bitmap with runs and fewer than four containers has no offset
+/// header, so the view walks its containers: check that path too.
+#[unconfined]
+fn walk_view_check() -> bool {
+    let mut b = RoaringBitmap::new();
+    let mut k: u32 = 10;
+    while k < 3000 {
+        b.insert(k);
+        k += 1;
+    }
+    b.insert(70000);
+    b.insert(70002);
+    b.run_optimize();
+    let out = b.serialize();
+    match View::new(&out) {
+        None => {
+            println!("small bitmap ({} bytes, no offset header): view REJECTED", out.len());
+            false
+        }
+        Some(view) => {
+            let mut same = true;
+            let mut x: u32 = 0;
+            while x < 140000 {
+                if same && view.contains(x) != b.contains(x) {
+                    same = false;
+                }
+                x += 1;
+            }
+            if same {
+                println!("small bitmap ({} bytes, no offset header): view contains agrees on every value in [0, 140000)", out.len());
+            } else {
+                println!("small bitmap ({} bytes, no offset header): view contains DIFFERS", out.len());
+            }
+            same
+        }
+    }
+}
+
 #[unconfined]
 fn main() {
     let mut bytes: Vec<u8> = Vec::new();
@@ -131,6 +169,7 @@ fn main() {
             ok = ok && same;
         }
     }
+    ok = ok && walk_view_check();
     match RoaringBitmap::deserialize(&bytes) {
         None => {
             println!("deserialize: REJECTED");

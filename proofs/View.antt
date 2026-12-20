@@ -27,8 +27,8 @@ from Rattle.roarproof.specs.Lemmas.Bits use mask_test, member_at
 from Rattle.roarproof.crate.needs use
     view-impl-View-a-new-returns-then-len-count-goal, view-impl-View-a-new-invariant_of-result-goal,
     view-impl-View-a-new-returns-goal,
-    view-impl-View-a-contains-loop-i-preserved-goal, view-impl-View-a-contains-returns-in-None-goal,
-    view-impl-View-a-contains-returns-goal
+    view-impl-View-a-walk_contains-loop-i-preserved-goal, view-impl-View-a-walk_contains-returns-in-None-goal,
+    view-impl-View-a-walk_contains-returns-goal
 from Prim.Native.Nat use suc
 from native.List use get_elem?
 from Rattle.roarproof.specs.Containers use bitmap_contains, key_of, low_of
@@ -39,6 +39,14 @@ from Rattle.roarproof.specs.Lemmas.InPlace use
     val_none4, validate_at, validate_ok, walk_in_end, walk_in_none, walk_view, walk_view_none, walk_view_some
 from Rattle.roarproof.specs.Lemmas.View use
     flags_fit_le, is_some_none, some_or_empty, view_end, view_step, view_stop
+from Rattle.roarproof.crate.needs use
+    view-find_key-loop-i-preserved-goal, view-find_key-returns-goal,
+    view-jump_has-container_has-requires-goal, view-jump_has-returns-goal
+from Rattle.roarproof.specs.Lemmas.View use KeyAt, and_left, and_right, jump_absent, jump_fact, jump_found, offs_ok
+from Rattle.roarproof.specs.Lemmas.InPlace use containers_keys, firsts_vals
+from Rattle.roarproof.specs.Containers use keys, values
+from Rattle.roarproof.specs.Format use positions, same_list
+from native.Bool use eqb-eq-false_iff
 
 -- A container read in place
 
@@ -231,6 +239,7 @@ view-impl-View-a-new-invariant_of-result known =
              ∙ ap (λ n. (a && g) && eqb q n) known.len-in-Some.ensures.value)
         ∙ known.if-both.is in
     let ok = validate_ok bs H os vs.0 f.4 p3 q a g B e1 le o vs.1 known.ascending_at4.ensures.value vs.2 fq tt in
+    let gt : g ≡ true = and_right a g (and_left (a && g) (eqb q (length bs)) tt) in
     record {
       ok = ( vs.0
            , vs.1 ∙ ap (λ k. Some (vs.0, drop k bs)) ok.1
@@ -238,7 +247,8 @@ view-impl-View-a-new-invariant_of-result known =
            , le
            , of.0
            , flags_fit_le f.1 f.3 f.0 f.4 (length bs) hf.2 h1
-           , hf.0 );
+           , hf.0
+           , λ h. (of.1 h, offs_ok f.2 g (same_list os (positions vs.0)) vs.2 gt h) );
     }
 
 pub view-impl-View-a-new-returns {𝓁} : view-impl-View-a-new-returns-goal {𝓁}
@@ -306,10 +316,113 @@ view-impl-View-a-new-returns known =
         ]
     ]
 
+-- Finding a key, and the jump through the offset header
+
+pub view-find_key-loop-i-preserved {𝓁} : view-find_key-loop-i-preserved-goal {𝓁}
+view-find_key-loop-i-preserved known =
+    let bs = known.args.bytes.now in
+    let p1 = known.args.p1 in
+    let count = known.args.count in
+    let key = known.args.key in
+    let ks = vals_at (u16v bs) p1 4 count in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let t = known.loop-i-test.is in
+    let ii = known.i.is in
+    let v = u16v bs (p1 + 4 * i) in
+    let ne : eqb key v ≡ false =
+        (eqb-eq-false_iff key v).1 (λ e. known.if-u16_at-key.is (known.u16_at.ensures.value ∙ sym e)) in
+    ( omega
+    , ap (λ k. contains (take k ks) key) ii
+      ∙ contains_step ks i v key (vals_get (u16v bs) p1 4 count i t)
+      ∙ ap (λ a. a || eqb key v) inv.1
+      ∙ ne )
+
+pub view-find_key-returns {𝓁} : view-find_key-returns-goal {𝓁}
+view-find_key-returns known =
+    let bs = known.args.bytes.now in
+    let ks = vals_at (u16v bs) known.args.p1 4 known.args.count in
+    let l = vals_length (u16v bs) known.args.p1 4 known.args.count in
+    let t = known.loop-i-test.is in
+    sym (ap (λ s. contains s known.args.key) (take_of_length-le ks (omega))) ∙ known.loop-i.invariant.1
+
+pub view-jump_has-container_has-requires {𝓁} : view-jump_has-container_has-requires-goal {𝓁}
+view-jump_has-container_has-requires known =
+    let bs = known.args.bytes.now in
+    let p1 = known.args.p1 in
+    let p2 = known.args.p2 in
+    let count = known.args.count in
+    let ok = known.requires in
+    let i = known.in-Some.field-0 in
+    let kf : KeyAt bs p1 count known.key.result (Some i) =
+        subst (KeyAt bs p1 count known.key.result) known.in-Some.is known.find_key.ensures.value in
+    let J = jump_fact bs count known.args.has_runs known.args.flags_at p1 p2 known.args.p3 i
+        known.ranges.bytes-items ok kf.0 in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    let epos : known.pos.result ≡ u32v bs (p2 + 4 * i) = known.pos.is ∙ known.u32_at.ensures.value in
+    let ecard : known.card.result ≡ suc (u16v bs (p1 + 4 * i + 2)) =
+        known.card.is ∙ ap (λ y. y + 1) known.u16_at.ensures.value
+        ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+    let CE : container known.flag_in-run.result known.card.result (drop known.pos.result bs) ≡ Some (J.0, J.1) =
+        ap (λ b. container b known.card.result (drop known.pos.result bs)) known.flag_in-run.ensures.value
+        ∙ ap (λ c. container (first_flag (drop i fl)) c (drop known.pos.result bs)) ecard
+        ∙ ap (λ k. container (first_flag (drop i fl)) (suc (u16v bs (p1 + 4 * i + 2))) (drop k bs)) epos
+        ∙ J.2 in
+    let j3 = J.3 in
+    let li = known.low.is in
+    let xr = known.ranges.x in
+    record {
+      unnamed-1 = omega;
+      unnamed-2 = omega;
+      unnamed-3 = ap is_some_b CE;
+    }
+
+pub view-jump_has-returns {𝓁} : view-jump_has-returns-goal {𝓁}
+view-jump_has-returns known =
+    let bs = known.args.bytes.now in
+    let p1 = known.args.p1 in
+    let p2 = known.args.p2 in
+    let count = known.args.count in
+    let x = known.args.x in
+    let ok = known.requires in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    elim known.match-find_key.branch [
+      inl way ↦
+        let kn : KeyAt bs p1 count known.key.result None =
+            subst (KeyAt bs p1 count known.key.result) way.in-None.is known.find_key.ensures.value in
+        let ks : keys (entries ok.0) ≡ vals_at (u16v bs) p1 4 count =
+            containers_keys (length bs) ds fl (drop known.args.p3 bs) (drop (length bs) bs) ok.0 ok.1
+            ∙ firsts_vals bs p1 4 count in
+        let ab : contains (keys (entries ok.0)) (key_of x) ≡ false =
+            ap (λ l. contains l (key_of x)) ks ∙ ap (contains (vals_at (u16v bs) p1 4 count)) (sym known.key.is) ∙ kn in
+        way.value-is ∙ jump_absent bs ok.0 x ok.2 ab
+    | inr way ↦
+        let i = way.in-Some.field-0 in
+        let kf : KeyAt bs p1 count known.key.result (Some i) =
+            subst (KeyAt bs p1 count known.key.result) way.in-Some.is known.find_key.ensures.value in
+        let J = jump_fact bs count known.args.has_runs known.args.flags_at p1 p2 known.args.p3 i
+            known.ranges.bytes-items ok kf.0 in
+        let epos : way.pos.result ≡ u32v bs (p2 + 4 * i) = way.pos.is ∙ way.u32_at.ensures.value in
+        let ecard : way.card.result ≡ suc (u16v bs (p1 + 4 * i + 2)) =
+            way.card.is ∙ ap (λ y. y + 1) way.u16_at.ensures.value
+            ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+        let CE : container way.flag_in-run.result way.card.result (drop way.pos.result bs) ≡ Some (J.0, J.1) =
+            ap (λ b. container b way.card.result (drop way.pos.result bs)) way.flag_in-run.ensures.value
+            ∙ ap (λ c. container (first_flag (drop i fl)) c (drop way.pos.result bs)) ecard
+            ∙ ap (λ k. container (first_flag (drop i fl)) (suc (u16v bs (p1 + 4 * i + 2))) (drop k bs)) epos
+            ∙ J.2 in
+        let kx : key_of x ≡ u16v bs (p1 + 4 * i) = sym known.key.is ∙ sym kf.1 in
+        way.value-is ∙ way.container_has.ensures.value
+        ∙ ap (λ o. has_in o known.low.result) CE
+        ∙ ap (contains (values J.0)) known.low.is
+        ∙ jump_found bs ok.0 i (u16v bs (p1 + 4 * i)) J.0 x ok.2 J.4 kx
+    ]
+
 -- `contains`
 
-pub view-impl-View-a-contains-loop-i-preserved {𝓁} : view-impl-View-a-contains-loop-i-preserved-goal {𝓁}
-view-impl-View-a-contains-loop-i-preserved known =
+pub view-impl-View-a-walk_contains-loop-i-preserved {𝓁} : view-impl-View-a-walk_contains-loop-i-preserved-goal {𝓁}
+view-impl-View-a-walk_contains-loop-i-preserved known =
     let F = known.fields_of-self in
     let bs = F.bytes.now in
     let count = F.count in
@@ -358,8 +471,8 @@ view-impl-View-a-contains-loop-i-preserved known =
       ∙ ap (λ b. bitmap_contains (entries cs) x || b) hit
       ∙ sym step.2 )
 
-pub view-impl-View-a-contains-returns-in-None {𝓁} : view-impl-View-a-contains-returns-in-None-goal {𝓁}
-view-impl-View-a-contains-returns-in-None known =
+pub view-impl-View-a-walk_contains-returns-in-None {𝓁} : view-impl-View-a-walk_contains-returns-in-None-goal {𝓁}
+view-impl-View-a-walk_contains-returns-in-None known =
     let F = known.fields_of-self in
     let bs = F.bytes.now in
     let count = F.count in
@@ -387,8 +500,8 @@ view-impl-View-a-contains-returns-in-None known =
     view_stop (containers (length bs) ds fl (drop F.p3 bs)) ok.0 (drop (length bs) bs) none ok.1
       (false ≡ bitmap_contains known.args.self.now known.args.x)
 
-pub view-impl-View-a-contains-returns {𝓁} : view-impl-View-a-contains-returns-goal {𝓁}
-view-impl-View-a-contains-returns known =
+pub view-impl-View-a-walk_contains-returns {𝓁} : view-impl-View-a-walk_contains-returns-goal {𝓁}
+view-impl-View-a-walk_contains-returns known =
     let F = known.fields_of-self in
     let bs = F.bytes.now in
     let count = F.count in
