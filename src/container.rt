@@ -50,6 +50,15 @@ impl Container {
         Container { store: Store::Array(a) }
     }
 
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures ok { specs.ContainerOk self.now }
+        ensures writer { specs.ContainerWriterForm self.now }
+    {
+        let _ = &self.store;
+    }
+
     #[total]
     pub fn contains(&self, x: u16) -> bool
         ensures { result ≡ specs.contains (specs.values self.now) x }
