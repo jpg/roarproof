@@ -303,6 +303,13 @@ impl Container {
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &a.store {
+            Store::Array(x) => match &b.store {
+                Store::Bitset(y) => return Container::from_sorted(x.and_bits(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         a.check();
         let vals = a.to_vec();
         let mut out = Vec::new();
@@ -323,6 +330,13 @@ impl Container {
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &a.store {
+            Store::Array(x) => match &b.store {
+                Store::Bitset(y) => return Container::from_sorted(x.andnot_bits(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         a.check();
         let vals = a.to_vec();
         let mut out = Vec::new();

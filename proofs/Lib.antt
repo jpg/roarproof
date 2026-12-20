@@ -93,11 +93,15 @@ pub from Rattle.roarproof.crate.proofs.Words use
 
 pub mod FastPaths
 pub from Rattle.roarproof.crate.proofs.FastPaths use
-    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-requires,
+    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-2-requires,
     container-impl-Container-keep_in-returns-clause-values,
     container-impl-Container-and-returns-then-not-self_array-clause-values,
-    container-impl-Container-keep_out-loop-i-preserved, container-impl-Container-keep_out-from_sorted-requires,
-    container-impl-Container-keep_out-returns-clause-values
+    container-impl-Container-keep_out-loop-i-preserved, container-impl-Container-keep_out-from_sorted-2-requires,
+    container-impl-Container-keep_out-returns-clause-values,
+    array-impl-ArrayStore-and_bits-loop-i-preserved, array-impl-ArrayStore-and_bits-returns-clause-values,
+    array-impl-ArrayStore-and_bits-returns-clause-sorted,
+    array-impl-ArrayStore-andnot_bits-loop-i-preserved, array-impl-ArrayStore-andnot_bits-returns-clause-values,
+    array-impl-ArrayStore-andnot_bits-returns-clause-sorted
 
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
