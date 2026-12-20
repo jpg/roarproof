@@ -1,0 +1,263 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading the portable format in place (src/inplace.rt), and validation.
+
+from RattleGenerated.Prelude use ThisTarget
+mod InPlace ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    inplace-u16_at-returns-goal,
+    inplace-ascending_at2-loop-j-init-goal, inplace-ascending_at2-loop-j-preserved-goal,
+    inplace-ascending_at4-loop-j-init-goal, inplace-ascending_at4-loop-j-preserved-goal,
+    inplace-count_at-loop-i-preserved-goal, inplace-count_at-returns-goal,
+    inplace-runs_ok_at-loop-j-init-goal, inplace-runs_ok_at-loop-j-preserved-goal
+from Rattle.roarproof.specs.Containers use words_values
+from Rattle.roarproof.crate.needs use
+    inplace-skip_array-returns-then-len-card-goal, inplace-skip_array-returns-goal,
+    inplace-skip_bitset-returns-then-len-lt8192-goal, inplace-skip_bitset-returns-goal,
+    inplace-skip_bitset-returns-clause-fits-goal,
+    inplace-skip_run-returns-then-len-n-goal, inplace-skip_run-returns-goal
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    FitsAt, arr_in, arr_out, arr_short, at_pos, bs_in, bs_out, bs_short, run_in, run_out, run_short2
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
+from Rattle.roarproof.specs.Lemmas.InPlace use byte, byte_eq, pairv, u16v, u64v, vals_at, vals_get, vals_length
+from Rattle.roarproof.specs.Lemmas.Reading use
+    asc_short, asc_step, card_step, count_step, runs_step, starts_end, starts_next
+from Rattle.roarproof.specs.Lemmas.Serialize use take_all
+from native.List use drop_of_length-le, get_elem?
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌, ◌&&◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub inplace-u16_at-returns {𝓁} : inplace-u16_at-returns-goal {𝓁}
+inplace-u16_at-returns known =
+    let bs = known.args.bytes.now in
+    let q = known.args.q in
+    let a = known.element-bytes.value in
+    let b = known.element-bytes-2.value in
+    ap (λ x. x + 256 * b) (sym (byte_eq bs q a known.element-bytes.is))
+    ∙ ap (λ y. byte bs q + 256 * y) (sym (byte_eq bs (q + 1) b known.element-bytes-2.is))
+
+-- The checks, from the last value back
+
+asc_pres : (f : ℕ → ℕ) (p w n jj jr a b : ℕ) (ok newok : Bool)
+    → jr ≡ jj - 1 → 1 < jj → jj ≤ n → ok ≡ ascending_b (drop (jj - 1) (vals_at f p w n))
+    → a ≡ f (p + w * (jr - 1)) → b ≡ f (p + w * jr) → newok ≡ (ltb a b && ok)
+    → (jr ≤ n) × (newok ≡ ascending_b (drop (jr - 1) (vals_at f p w n)))
+asc_pres f p w n jj jr a b ok newok ji t le inv ea eb en =
+    let vs = vals_at f p w n in
+    let i = jr - 1 in
+    let fa : get_elem? vs i ≡ Some a = vals_get f p w n i (omega) ∙ ap (λ x. Some x) (sym ea) in
+    let fb : get_elem? vs (i + 1) ≡ Some b =
+        ap (get_elem? vs) (let e : i + 1 ≡ jr = omega in e) ∙ vals_get f p w n jr (omega) ∙ ap (λ x. Some x) (sym eb) in
+    let step = asc_step vs i a b fa fb in
+    let back : ascending_b (drop (i + 1) vs) ≡ ok =
+        ap (λ k. ascending_b (drop k vs)) (let e : i + 1 ≡ jj - 1 = omega in e) ∙ sym inv in
+    (omega, en ∙ ap (λ x. ltb a b && x) (sym back) ∙ sym step)
+
+asc_init : (f : ℕ → ℕ) (p w n : ℕ) → (n ≤ n) × (true ≡ ascending_b (drop (n - 1) (vals_at f p w n)))
+asc_init f p w n =
+    let l = vals_length f p w n in
+    (omega, sym (asc_short (vals_at f p w n) (n - 1) (omega)))
+
+pub inplace-ascending_at2-loop-j-init {𝓁} : inplace-ascending_at2-loop-j-init-goal {𝓁}
+inplace-ascending_at2-loop-j-init known = asc_init (u16v known.args.bytes.now) known.args.p 2 known.args.n
+
+pub inplace-ascending_at2-loop-j-preserved {𝓁} : inplace-ascending_at2-loop-j-preserved-goal {𝓁}
+inplace-ascending_at2-loop-j-preserved known =
+    asc_pres (u16v known.args.bytes.now) known.args.p 2 known.args.n known.loop-j.j known.j.result
+      known.u16_at-a.result known.u16_at-b.result known.loop-j.ok known.both-ok.result
+      known.j.is known.loop-j-test.is known.loop-j.invariant.0 known.loop-j.invariant.1
+      known.u16_at-a.ensures.value known.u16_at-b.ensures.value known.both-ok.ensures.value
+
+pub inplace-ascending_at4-loop-j-init {𝓁} : inplace-ascending_at4-loop-j-init-goal {𝓁}
+inplace-ascending_at4-loop-j-init known = asc_init (u16v known.args.bytes.now) known.args.p 4 known.args.n
+
+pub inplace-ascending_at4-loop-j-preserved {𝓁} : inplace-ascending_at4-loop-j-preserved-goal {𝓁}
+inplace-ascending_at4-loop-j-preserved known =
+    asc_pres (u16v known.args.bytes.now) known.args.p 4 known.args.n known.loop-j.j known.j.result
+      known.u16_at-a.result known.u16_at-b.result known.loop-j.ok known.both-ok.result
+      known.j.is known.loop-j-test.is known.loop-j.invariant.0 known.loop-j.invariant.1
+      known.u16_at-a.ensures.value known.u16_at-b.ensures.value known.both-ok.ensures.value
+
+pub inplace-count_at-loop-i-preserved {𝓁} : inplace-count_at-loop-i-preserved-goal {𝓁}
+inplace-count_at-loop-i-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let ws = vals_at (u64v bs) p 8 1024 in
+    let i = known.loop-i.i in
+    let w = known.u64_at.result in
+    let found : get_elem? ws i ≡ Some w =
+        vals_get (u64v bs) p 8 1024 i known.loop-i-test.is ∙ ap (λ x. Some x) (sym known.u64_at.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let step = count_step ws i w found in
+    let c0 = known.count_ones.ensures.value.0 in
+    let c1 = known.count_ones.ensures.value.1 in
+    let ci = known.count.is in
+    let t = known.loop-i-test.is in
+    rw known.i.is (omega, omega, omega)
+
+pub inplace-count_at-returns {𝓁} : inplace-count_at-returns-goal {𝓁}
+inplace-count_at-returns known =
+    let bs = known.args.bytes.now in
+    let ws = vals_at (u64v bs) known.args.p 8 1024 in
+    let l = vals_length (u64v bs) known.args.p 8 1024 in
+    known.loop-i.invariant.1
+    ∙ ap (λ m. length (words_values 0 m)) (take_all ws known.loop-i.i (omega only (known.loop-i-test.is, l)))
+
+pub inplace-runs_ok_at-loop-j-init {𝓁} : inplace-runs_ok_at-loop-j-init-goal {𝓁}
+inplace-runs_ok_at-loop-j-init known =
+    let rs = vals_at (pairv known.args.bytes.now) known.args.p 4 known.args.n in
+    let l = vals_length (pairv known.args.bytes.now) known.args.p 4 known.args.n in
+    let d : drop known.args.n rs ≡ [] = drop_of_length-le rs {i = known.args.n} (omega) in
+    (omega, sym (ap runs_ok_b d), sym (ap runs_cardinality d), omega)
+
+pub inplace-runs_ok_at-loop-j-preserved {𝓁} : inplace-runs_ok_at-loop-j-preserved-goal {𝓁}
+inplace-runs_ok_at-loop-j-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let rs = vals_at (pairv bs) p 4 n in
+    let jr = known.j.result in
+    let inv = known.loop-j.invariant in
+    let ji = known.j.is in
+    let t = known.loop-j-test.is in
+    let r = pairv bs (p + 4 * jr) in
+    let found : get_elem? rs jr ≡ Some r = vals_get (pairv bs) p 4 n jr (omega only (ji, t, inv.0)) in
+    let es : known.u16_at-s.result ≡ r.0 = known.u16_at-s.ensures.value in
+    let el : known.u16_at-l.result ≡ r.1 = known.u16_at-l.ensures.value in
+    let ee : known.end.result ≡ r.0 + r.1 =
+        known.end.is ∙ ap (λ x. x + known.u16_at-l.result) es ∙ ap (λ y. r.0 + y) el in
+    let back : jr + 1 ≡ known.loop-j.j = omega only (ji, t) in
+    let okr : runs_ok_b (drop (jr + 1) rs) ≡ known.loop-j.ok = ap (λ k. runs_ok_b (drop k rs)) back ∙ sym inv.1 in
+    let cr : runs_cardinality (drop (jr + 1) rs) ≡ known.loop-j.total =
+        ap (λ k. runs_cardinality (drop k rs)) back ∙ sym inv.2 in
+    let nx : known.if-j-n.next_ok ≡ starts_after_b (r.0 + r.1) (drop (jr + 1) rs) =
+        elim known.if-j-n.branch [
+          inl way ↦
+            let r2 = pairv bs (p + 4 * (jr + 1)) in
+            let f2 : get_elem? rs (jr + 1) ≡ Some r2 = vals_get (pairv bs) p 4 n (jr + 1) way.if-j-n.is in
+            way.next_ok-is ∙ way.next_ok.is
+            ∙ ap (λ e. ltb (e + 1) way.u16_at.result) ee
+            ∙ ap (λ s. ltb (r.0 + r.1 + 1) s) way.u16_at.ensures.value
+            ∙ sym (starts_next rs jr (r.0 + r.1) r2 f2)
+        | inr way ↦
+            let l = vals_length (pairv bs) p 4 n in
+            way.next_ok-is ∙ sym (starts_end rs jr (r.0 + r.1) (omega only (way.if-j-n.is, l)))
+        ] in
+    let e65 : ltb known.end.result 65536 ≡ ltb (r.0 + r.1) 65536 = ap (λ e. ltb e 65536) ee in
+    let okeq : known.both-ok.result ≡ runs_ok_b (drop jr rs) =
+        known.both-ok.ensures.value
+        ∙ ap (λ x. x && known.loop-j.ok)
+            (known.both.ensures.value ∙ ap (λ x. x && known.if-j-n.next_ok) e65
+             ∙ ap (λ y. ltb (r.0 + r.1) 65536 && y) nx)
+        ∙ ap (λ z. (ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) (drop (jr + 1) rs)) && z) (sym okr)
+        ∙ sym (runs_step rs jr r found) in
+    let cs = card_step rs jr r found in
+    let ti = known.total.is in
+    let lr = known.u16_at-l.range in
+    ( omega only (ji, inv.0), okeq, omega, omega )
+
+-- Each container, in place
+
+pub inplace-skip_array-returns-then-len-card {𝓁} : inplace-skip_array-returns-then-len-card-goal {𝓁}
+inplace-skip_array-returns-then-len-card known =
+    let bs = known.args.bytes.now in
+    let l = known.len.ensures.value in
+    let t = known.if-len-card.is in
+    let r = known.requires in
+    arr_short bs known.args.p known.args.card known.ranges.bytes-items r.unnamed-1 (omega)
+
+pub inplace-skip_array-returns {𝓁} : inplace-skip_array-returns-goal {𝓁}
+inplace-skip_array-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let l = known.len.ensures.value in
+    let t = known.if-len-card.is in
+    let r = known.requires in
+    let le : p + 2 * card ≤ length bs = omega in
+    let ens = known.ascending_at2.ensures.value in
+    elim known.if-ascending_at2.branch [
+      inl way ↦
+        ap (at_pos bs) way.value-is ∙ arr_in bs p card known.ranges.bytes-items le (sym ens ∙ way.if-ascending_at2.is)
+    | inr way ↦
+        ap (at_pos bs) way.value-is ∙ arr_out bs p card known.ranges.bytes-items le (sym ens ∙ way.if-ascending_at2.is)
+    ]
+
+pub inplace-skip_bitset-returns-then-len-lt8192 {𝓁} : inplace-skip_bitset-returns-then-len-lt8192-goal {𝓁}
+inplace-skip_bitset-returns-then-len-lt8192 known =
+    let bs = known.args.bytes.now in
+    let l = known.len.ensures.value in
+    let t = known.if-len-lt8192.is in
+    let r = known.requires in
+    bs_short bs known.args.p known.args.card known.ranges.bytes-items r (omega)
+
+pub inplace-skip_bitset-returns {𝓁} : inplace-skip_bitset-returns-goal {𝓁}
+inplace-skip_bitset-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let l = known.len.ensures.value in
+    let t = known.if-len-lt8192.is in
+    let r = known.requires in
+    let le : p + 8192 ≤ length bs = omega in
+    let ens = known.count_at.ensures.value in
+    let x = length (words_values 0 (vals_at (u64v bs) p 8 1024)) in
+    elim known.if-count_at-card.branch [
+      inl way ↦
+        ap (at_pos bs) way.value-is
+        ∙ bs_in bs p card known.ranges.bytes-items le ((eqb-eq-true_iff x card).1 (sym ens ∙ way.if-count_at-card.is))
+    | inr way ↦
+        ap (at_pos bs) way.value-is
+        ∙ bs_out bs p card known.ranges.bytes-items le
+            ((eqb-eq-false_iff x card).1 (λ e. way.if-count_at-card.is (ens ∙ e)))
+    ]
+
+pub inplace-skip_bitset-returns-clause-fits {𝓁} : inplace-skip_bitset-returns-clause-fits-goal {𝓁}
+inplace-skip_bitset-returns-clause-fits known =
+    let bs = known.args.bytes.now in
+    let l = known.len.ensures.value in
+    let t = known.if-len-lt8192.is in
+    let r = known.requires in
+    elim known.if-count_at-card.branch [
+      inl way ↦ subst (FitsAt bs) (sym way.value-is) (omega)
+    | inr way ↦ subst (FitsAt bs) (sym way.value-is) tt
+    ]
+
+pub inplace-skip_run-returns-then-len-n {𝓁} : inplace-skip_run-returns-then-len-n-goal {𝓁}
+inplace-skip_run-returns-then-len-n known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let l = known.len.ensures.value in
+    let l2 = known.len-2.ensures.value in
+    let t = known.if-len-lt2.is in
+    let t2 = known.if-len-n.is in
+    let en = known.n.is ∙ known.u16_at.ensures.value in
+    run_short2 bs p known.args.card known.ranges.bytes-items (omega) (omega)
+
+pub inplace-skip_run-returns {𝓁} : inplace-skip_run-returns-goal {𝓁}
+inplace-skip_run-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let l = known.len.ensures.value in
+    let l2 = known.len-2.ensures.value in
+    let t = known.if-len-lt2.is in
+    let t2 = known.if-len-n.is in
+    let en : known.n.result ≡ u16v bs p = known.n.is ∙ known.u16_at.ensures.value in
+    let le : p + 2 + 4 * u16v bs p ≤ length bs = omega in
+    let ens = known.runs_ok_at.ensures.value in
+    let back = ap (λ m. runs_ok_b (vals_at (pairv bs) (p + 2) 4 m) && eqb (runs_cardinality (vals_at (pairv bs) (p + 2) 4 m)) card)
+        (sym en) in
+    elim known.if-runs_ok_at.branch [
+      inl way ↦
+        ap (at_pos bs) way.value-is ∙ ap (λ m. Some (drop (p + 2 + 4 * m) bs)) en
+        ∙ run_in bs p card known.ranges.bytes-items le (back ∙ sym ens ∙ way.if-runs_ok_at.is)
+    | inr way ↦
+        ap (at_pos bs) way.value-is ∙ run_out bs p card known.ranges.bytes-items le (back ∙ sym ens ∙ way.if-runs_ok_at.is)
+    ]

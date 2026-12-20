@@ -190,6 +190,18 @@ pub from Rattle.roarproof.crate.proofs.Reading use
     bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires,
     bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result
 
+pub mod InPlace
+pub from Rattle.roarproof.crate.proofs.InPlace use
+    inplace-u16_at-returns,
+    inplace-ascending_at2-loop-j-init, inplace-ascending_at2-loop-j-preserved,
+    inplace-ascending_at4-loop-j-init, inplace-ascending_at4-loop-j-preserved,
+    inplace-count_at-loop-i-preserved, inplace-count_at-returns,
+    inplace-runs_ok_at-loop-j-init, inplace-runs_ok_at-loop-j-preserved,
+    inplace-skip_array-returns-then-len-card, inplace-skip_array-returns,
+    inplace-skip_bitset-returns-then-len-lt8192, inplace-skip_bitset-returns,
+    inplace-skip_bitset-returns-clause-fits,
+    inplace-skip_run-returns-then-len-n, inplace-skip_run-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,

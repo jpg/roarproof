@@ -25,7 +25,9 @@ from Rattle.roarproof.crate.given use
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
     serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
     serial-same_positions-given, serial-expand_bits-given,
-    bitmap-impl-RoaringBitmap-2-read_containers-given
+    bitmap-impl-RoaringBitmap-2-read_containers-given,
+    inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given
+from Rattle.roarproof.specs.Lemmas.InPlace use pairv, u16v, u64v, vals_at
 from Rattle.roarproof.specs.Containers use Container
 from Rattle.roarproof.specs.Format use containers, entries, normalize, positions
 from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
@@ -405,4 +407,31 @@ bitmap-impl-RoaringBitmap-2-read_containers = record {
            (hdr_runs now.args.count now.args.flags.now now.args.has_runs) (drop now.args.p now.args.bytes.now)
          ≡ Some (cs, drop now.pos now.args.bytes.now))
       × (now.out ≡ normalize (entries cs)) × (now.ks ≡ keys (entries cs)) × (now.poss ≡ positions cs);
+}
+
+abbrev pub inplace-ascending_at2 {𝓁} : inplace-ascending_at2-given {𝓁, _}
+inplace-ascending_at2 = record {
+  loop-j = λ now. (now.j ≤ now.args.n)
+      × (now.ok ≡ ascending_b (drop (now.j - 1) (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n)));
+}
+
+abbrev pub inplace-ascending_at4 {𝓁} : inplace-ascending_at4-given {𝓁, _}
+inplace-ascending_at4 = record {
+  loop-j = λ now. (now.j ≤ now.args.n)
+      × (now.ok ≡ ascending_b (drop (now.j - 1) (vals_at (u16v now.args.bytes.now) now.args.p 4 now.args.n)));
+}
+
+abbrev pub inplace-count_at {𝓁} : inplace-count_at-given {𝓁, _}
+inplace-count_at = record {
+  loop-i = λ now. (now.i ≤ 1024)
+      × (now.count ≡ length (words_values 0 (take now.i (vals_at (u64v now.args.bytes.now) now.args.p 8 1024))))
+      × (now.count ≤ 64 * now.i);
+}
+
+abbrev pub inplace-runs_ok_at {𝓁} : inplace-runs_ok_at-given {𝓁, _}
+inplace-runs_ok_at = record {
+  loop-j = λ now. (now.j ≤ now.args.n)
+      × (now.ok ≡ runs_ok_b (drop now.j (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n)))
+      × (now.total ≡ runs_cardinality (drop now.j (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n)))
+      × (now.total ≤ 65536 * (now.args.n - now.j));
 }

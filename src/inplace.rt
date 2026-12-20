@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading the portable format in place, allocating nothing: what
+//! `RoaringBitmap::validate` needs. Every value the format repeats has a fixed
+//! width, so each is read where it is (`specs/Lemmas/InPlace.antt`).
+
+use crate::serial::{both, read_u32};
+
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u32v, u64v, pairv, vals_at, at_pos, FitsAt, ends, flag_bits, at_hdr, HdrFits, FlagsFit, walk_view, is_some_b };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs };
+
+/// The two bytes at `q`, little endian.
+#[total]
+pub fn u16_at(bytes: &[u8], q: usize) -> u16
+    requires { q + 2 ≤ length bytes.now }
+    ensures { result ≡ u16v bytes.now q }
+{
+    (bytes[q] as u16) + 256 * (bytes[q + 1] as u16)
+}
+
+/// The four bytes at `q`, little endian.
+#[total]
+pub fn u32_at(bytes: &[u8], q: usize) -> u32
+    requires { q + 4 ≤ length bytes.now }
+    ensures { result ≡ u32v bytes.now q }
+{
+    (u16_at(bytes, q) as u32) + 65536 * (u16_at(bytes, q + 2) as u32)
+}
+
+/// The eight bytes at `q`, little endian.
+#[total]
+pub fn u64_at(bytes: &[u8], q: usize) -> u64
+    requires { q + 8 ≤ length bytes.now }
+    ensures { result ≡ u64v bytes.now q }
+{
+    (u32_at(bytes, q) as u64) + 4294967296 * (u32_at(bytes, q + 4) as u64)
+}
+
+/// `specs.ascending_b` of the `n` 16-bit values at `p`, `p + 2`, ...: an
+/// array container's values.
+pub fn ascending_at2(bytes: &[u8], p: usize, n: usize) -> bool
+    requires { p + 2 * n ≤ length bytes.now }
+    ensures { result ≡ specs.ascending_b (vals_at (u16v bytes.now) p 2 n) }
+{
+    let mut ok = true;
+    let mut j = n;
+    while j > 1 {
+        j -= 1;
+        let a = u16_at(bytes, p + 2 * (j - 1));
+        let b = u16_at(bytes, p + 2 * j);
+        ok = both(a < b, ok);
+    }
+    ok
+}
+
+/// `specs.ascending_b` of the `n` 16-bit values at `p`, `p + 4`, ...: the
+/// keys of the descriptive header.
+pub fn ascending_at4(bytes: &[u8], p: usize, n: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    ensures { result ≡ specs.ascending_b (vals_at (u16v bytes.now) p 4 n) }
+{
+    let mut ok = true;
+    let mut j = n;
+    while j > 1 {
+        j -= 1;
+        let a = u16_at(bytes, p + 4 * (j - 1));
+        let b = u16_at(bytes, p + 4 * j);
+        ok = both(a < b, ok);
+    }
+    ok
+}
+
+/// The number of values in the 1,024 words at `p`: a bitset container's.
+pub fn count_at(bytes: &[u8], p: usize) -> usize
+    requires { p + 8192 ≤ length bytes.now }
+    ensures { result ≡ length (specs.words_values 0 (vals_at (u64v bytes.now) p 8 1024)) }
+{
+    let mut count: usize = 0;
+    let mut i = 0;
+    while i < 1024 {
+        count += u64_at(bytes, p + 8 * i).count_ones() as usize;
+        i += 1;
+    }
+    count
+}
+
+/// `specs.runs_ok_b` of the `n` runs at `p`, and that they hold `card` values.
+pub fn runs_ok_at(bytes: &[u8], p: usize, n: usize, card: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    requires { n < 65536 }
+    ensures {
+        result ≡ (specs.runs_ok_b (vals_at (pairv bytes.now) p 4 n)
+                  && eqb (specs.runs_cardinality (vals_at (pairv bytes.now) p 4 n)) card)
+    }
+{
+    let mut ok = true;
+    let mut total: usize = 0;
+    let mut j = n;
+    while j > 0 {
+        j -= 1;
+        let s = u16_at(bytes, p + 4 * j);
+        let l = u16_at(bytes, p + 4 * j + 2);
+        let end = (s as usize) + (l as usize);
+        let next_ok = if j + 1 < n { end + 1 < (u16_at(bytes, p + 4 * (j + 1)) as usize) } else { true };
+        ok = both(both(end < 65536, next_ok), ok);
+        total += (l as usize) + 1;
+    }
+    both(ok, total == card)
+}
+
+// Each container, in place: where it ends, if it is good.
+
+/// `specs.array_container card` at `p`.
+pub fn skip_array(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    requires { card ≤ 4096 }
+    ensures value { at_pos bytes.now result ≡ ends (specs.array_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 2 * card {
+        return None;
+    }
+    if ascending_at2(bytes, p, card) {
+        Some(p + 2 * card)
+    } else {
+        None
+    }
+}
+
+/// `specs.bitset_container card` at `p`.
+pub fn skip_bitset(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.bitset_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 8192 {
+        return None;
+    }
+    if count_at(bytes, p) == card {
+        Some(p + 8192)
+    } else {
+        None
+    }
+}
+
+/// `specs.run_container card` at `p`.
+pub fn skip_run(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.run_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 2 {
+        return None;
+    }
+    let n = u16_at(bytes, p) as usize;
+    if bytes.len() - p - 2 < 4 * n {
+        return None;
+    }
+    if runs_ok_at(bytes, p + 2, n, card) {
+        Some(p + 2 + 4 * n)
+    } else {
+        None
+    }
+}
+
+/// `specs.container run card` at `p`.
+pub fn skip_container(bytes: &[u8], p: usize, run: bool, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.container run card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if run {
+        skip_run(bytes, p, card)
+    } else if card <= 4096 {
+        skip_array(bytes, p, card)
+    } else {
+        skip_bitset(bytes, p, card)
+    }
+}

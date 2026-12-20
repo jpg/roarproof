@@ -15,6 +15,8 @@ from Rattle.roarproof.specs.Format use
 from Rattle.roarproof.specs.Containers use Container, keys, words_values
 from Rattle.roarproof.specs.Format use containers, entries, first_flag, positions, same_list
 from Rattle.roarproof.specs.Lemmas.Decode use then_some
+from Rattle.roarproof.specs.Format use Header, no_offset_threshold, run_header
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
 from Rattle.roarproof.specs.Lemmas.Reading use containers_step, containers_stop, positions_snoc
 from native.List use length-drop, take_of_length-le
 from Rattle.roarproof.specs.Lemmas.Reading use
@@ -445,3 +447,50 @@ same_snoc [] (y ∷ ys) a b e = absurd (omega)
 same_snoc (x ∷ xs) [] a b e = absurd (omega)
 same_snoc (x ∷ xs) (y ∷ ys) a b e =
     ap (λ t. eqb x y && t) (same_snoc xs ys a b (omega)) ∙ sym (and_assoc (eqb x y) (same_list xs ys) (eqb a b))
+
+-- The header, in place: the number of containers, whether there are run
+-- flags, whether there is an offset header, where the flag bytes start, and
+-- where the descriptive header starts.
+
+abbrev pub at_hdr : List ℕ → Option (ℕ × Bool × Bool × ℕ × ℕ) → Option (Header × List ℕ)
+at_hdr bs None = None
+at_hdr bs (Some r) =
+    Some (record { count = r.0; runs = hdr_runs r.0 (flag_bits bs r.3 r.0) r.1; offsets = r.2 }, drop r.4 bs)
+
+-- The flag bytes, if any, are in the buffer.
+abbrev pub FlagsFit : Bool → ℕ → ℕ → ℕ → Type 0
+FlagsFit true at count len = at + (count + 7) / 8 ≤ len
+FlagsFit false at count len = ⊤
+
+abbrev pub HdrFits : List ℕ → Option (ℕ × Bool × Bool × ℕ × ℕ) → Type 0
+HdrFits bs None = ⊤
+HdrFits bs (Some r) = (r.0 ≤ 65536) × (r.4 ≤ length bs) × FlagsFit r.1 r.3 r.0 r.4
+
+pub run_hdr_in : (bs : List ℕ) (q size : ℕ) → Bytes bs → q + (size + 7) / 8 ≤ length bs
+    → run_header size (drop q bs)
+      ≡ Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+             , drop (q + (size + 7) / 8) bs )
+run_hdr_in bs q size h le =
+    let nb = (size + 7) / 8 in
+    then_eq (many nb u8 (drop q bs)) (vals_at (byte bs) q 1 nb, drop (q + 1 * nb) bs)
+      (λ flags. Some ( record { count = size; runs = take size (all_bits flags.0); offsets = leb no_offset_threshold size; }
+                     , flags.1 ))
+      (many_fixed u8 1 (byte bs) bs (u8_fixed bs h) nb q (omega))
+    ∙ ap (λ k. Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+                    , drop k bs ))
+        (let e : q + 1 * nb ≡ q + nb = omega in e)
+
+pub run_hdr_short : (bs : List ℕ) (q size : ℕ) → Bytes bs → q ≤ length bs → length bs < q + (size + 7) / 8
+    → run_header size (drop q bs) ≡ None
+run_hdr_short bs q size h le lt =
+    let nb = (size + 7) / 8 in
+    ap (λ o. then o (λ flags.
+        Some ( record { count = size; runs = take size (all_bits flags.0); offsets = leb no_offset_threshold size; }
+             , flags.1 )))
+      (many_short u8 1 (byte bs) bs (u8_fixed bs h) (u8_short bs) nb q le (omega))
+
+-- The walk, as validation sees it: whether the offsets are the positions
+-- (when there are offsets), and where the walk ends.
+abbrev pub walk_view : Bool → List ℕ → Option (List ((ℕ × Container) × ℕ) × List ℕ) → Option (Bool × List ℕ)
+walk_view has os None = None
+walk_view has os (Some r) = Some (not has || same_list os (positions r.0), r.1)
