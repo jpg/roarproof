@@ -47,6 +47,8 @@ At 4,096 IDs the array and bitset tie. Add one more distinct ID and the
 bitset is smaller. If all 65,536 IDs are present, a single run takes just
 6 bytes. The same index can use all three representations for one filter.
 
+![An array stores positions 7 and 42 in 4 bytes. For 32,768 IDs, a bitset of even positions takes 8,192 bytes, while a single consecutive run takes 6 bytes. Sizes exclude headers.](docs/images/roarproof-containers.svg)
+
 ## What is Rattle?
 
 [Rattle](https://github.com/anthropics/rattle) is a Rust-like systems
