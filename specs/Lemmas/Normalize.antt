@@ -7,14 +7,14 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, eqb, false, inl, inr, leb, length, ltb, refl, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌,
+    Bool, List, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, refl, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌,
     ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.roarproof.specs.Containers use
     Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, array, bitmap_values, bitset, interval,
     keys, run, runs_values, shift, values, word_values, words_values
 from Rattle.roarproof.specs.Format use
-    ContainerWriterForm, WriterForm, max_runs, normalize, normalize_container, normalize_runs,
-    pack_word, pack_words, to_bitset
+    ContainerWriterForm, EncodeIsExact, EncodeIsValid, WriterForm, decode, encode, max_runs,
+    normalize, normalize_container, normalize_runs, pack_word, pack_words, to_bitset, write
 from Rattle.roarproof.specs.Lemmas.Containers use interval_ascending, runs_wf
 from Rattle.roarproof.specs.Lemmas.Model use
     all_contains, ascending_filter, by_cond, contains_filter, ext, or_true_left, or_true_right
@@ -246,3 +246,14 @@ normalize_id (e ∷ rest) h =
 pub normalize_writer : (bm : Bitmap) → WriterForm (normalize bm)
 normalize_writer [] = tt
 normalize_writer (e ∷ rest) = (normalize_container_writer e.1, normalize_writer rest)
+
+-- The statements of milestone 5 fit together: `EncodeIsValid` follows from
+-- `EncodeIsExact`, applied to `normalize bm`, which `encode` writes as it is.
+-- Neither statement is proved here.
+pub exact_gives_valid : EncodeIsExact → EncodeIsValid
+exact_gives_valid exact bm h =
+    let nb = normalize bm in
+    let same : encode nb ≡ encode bm = ap write (normalize_id nb (normalize_writer bm)) in
+    let d : decode (encode bm) ≡ Some nb =
+        ap decode (sym same) ∙ exact nb (normalize_ok bm h) (normalize_writer bm) in
+    ((nb, d), normalize_values bm h)
