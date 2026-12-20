@@ -1,0 +1,320 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the direct encoder's proofs (proofs/Encoder.antt) need about the plan:
+-- how the IDs split into blocks, what pass 1's triples say about each block
+-- and its entry in the planned bitmap, and that the sums over the triples are
+-- the plan's own.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌
+from Rattle.roarproof.specs.Containers use key_of, low_of, values
+from Rattle.roarproof.specs.Format use any, container_bytes, is_run, run_flags
+from Rattle.roarproof.specs.Lemmas.Model use and_true, by_cond, cardinality_below, not_true
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
+from Rattle.roarproof.specs.Plan use
+    any_pick, best_sum, better, block_entry, block_kind, blocks, cheapest, entries_from, forced, gap_part, index_part,
+    plain_size, plain_sum, plan_of, put_id, run_extra, runs_size, smaller_with, use_runs, low_parts
+from Rattle.roarproof.specs.PlanLemmas use BlocksOk, block_keys, blocks_head, blocks_ok, put_new, put_same, starts_key
+from Rattle.roarproof.specs.PlanSizes use container_length, none_some, some_inj
+from Rattle.roarproof.specs.PlanTheorems use
+    entries_forced, entries_length, entries_picks, entries_plain, entry_facts, entry_values
+from Rattle.roarproof.specs.Encoder use
+    PlanEntries, PlanOk, iany_pick, ibest_sum, icandidate, icheapest, info, iplain_sum, kind_cr, layout, picks_cr,
+    size_cr
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.List use get_elem?, drop-drop, length-take_of_le, take-append-drop
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Lists
+
+pub items_all : (P : ℕ → Type 0) (l : List ℕ) → ((q b : ℕ) → get_elem? l q ≡ Some b → P b) → All P l
+items_all P [] h = tt
+items_all P (x ∷ rest) h = (h 0 x refl, items_all P rest (λ q b e. h (suc q) b e))
+
+pub at_drop_at : {A : Type 0} (l : List A) (s i : ℕ) → get_elem? (drop s l) i ≡ get_elem? l (s + i)
+at_drop_at l zero i = ap (λ k. get_elem? l k) (let q : i ≡ 0 + i = omega in q)
+at_drop_at [] (suc s) i = refl
+at_drop_at (x ∷ l) (suc s) i =
+    at_drop_at l s i ∙ ap (λ k. get_elem? (x ∷ l) k) (let q : suc (s + i) ≡ suc s + i = omega in q)
+
+abbrev pub pair_up : Option ℕ → Option (ℕ × ℕ)
+pair_up None = None
+pair_up (Some v) = Some (v, v)
+
+pub none_some_n : (v : ℕ) → None ≡ Some v → ⊥
+none_some_n v h = none_some (v, v) (ap pair_up h)
+
+pub some_inj_n : (a b : ℕ) → Some a ≡ Some b → a ≡ b
+some_inj_n a b h = ap (λ p. p.0) (some_inj (a, a) (b, b) (ap pair_up h))
+
+pub low_at : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → get_elem? (low_parts l) i ≡ Some (low_of v)
+low_at [] i v e = absurd (none_some_n v e)
+low_at (x ∷ l) zero v e = ap (λ y. Some (low_of y)) (some_inj_n x v e)
+low_at (x ∷ l) (suc i) v e = low_at l i v e
+
+pub low_length : (l : List ℕ) → length (low_parts l) ≡ length l
+low_length [] = refl
+low_length (x ∷ l) = ap suc (low_length l)
+
+pub rc_le : (vs : List ℕ) → run_count vs ≤ length vs
+rc_le [] = omega
+rc_le (x ∷ rest) =
+    let h = rc_le rest in
+    by_cond (λ n. n ≤ suc (length rest)) (starts_with (suc x) rest) (run_count rest) (suc (run_count rest))
+      (λ _. omega) (λ _. omega)
+
+-- How the IDs split into blocks
+
+-- The first block of `ys` is its first `length b.1` IDs.
+abbrev pub FrontOk : List ℕ → List (ℕ × List ℕ) → Type 0
+FrontOk ys [] = ⊤
+FrontOk ys (b ∷ bs) =
+    (length b.1 ≤ length ys) × (low_parts (take (length b.1) ys) ≡ b.1) × (blocks (drop (length b.1) ys) ≡ bs)
+
+pub front_ok : (ys : List ℕ) → FrontOk ys (blocks ys)
+front_ok [] = tt
+front_ok (y ∷ t) = go (front_ok t) (blocks t) refl
+  where
+    go : FrontOk t (blocks t) → (cs : List (ℕ × List ℕ)) → blocks t ≡ cs → FrontOk (y ∷ t) (put_id y (blocks t))
+    go h0 [] et = subst (λ d. FrontOk (y ∷ t) (put_id y d)) (sym et) (omega, refl, et)
+    go h0 (c ∷ cs) et =
+        let ih : FrontOk t (c ∷ cs) = subst (FrontOk t) et h0 in
+        let here : FrontOk (y ∷ t) (put_id y (c ∷ cs)) =
+            by_cond (λ L. FrontOk (y ∷ t) L) (eqb (key_of y) c.0)
+              ((c.0, low_of y ∷ c.1) ∷ cs) ((key_of y, [ low_of y ]) ∷ c ∷ cs)
+              (λ _. (let a = ih.0 in omega, ap (λ l. low_of y ∷ l) ih.1, ih.2))
+              (λ _. (omega, refl, et)) in
+        subst (λ d. FrontOk (y ∷ t) (put_id y d)) (sym et) here
+
+pub blocks_front : (ys : List ℕ) (b : ℕ × List ℕ) (bs : List (ℕ × List ℕ)) → blocks ys ≡ b ∷ bs
+    → (length b.1 ≤ length ys) × (low_parts (take (length b.1) ys) ≡ b.1) × (blocks (drop (length b.1) ys) ≡ bs)
+blocks_front ys b bs e = subst (FrontOk ys) e (front_ok ys)
+
+-- The first `m` IDs, all with key `k`, before an ID of another key, are the
+-- first block.
+pub blocks_run : (ys : List ℕ) (m k : ℕ) → 0 < m → m ≤ length ys → All (λ y. y / 65536 ≡ k) (take m ys)
+    → starts_key k (drop m ys) ≡ false → blocks ys ≡ (k, low_parts (take m ys)) ∷ blocks (drop m ys)
+blocks_run [] m k pos le _ _ = absurd (omega)
+blocks_run (y ∷ t) zero k pos le _ _ = absurd (omega)
+blocks_run (y ∷ []) (suc zero) k pos le all apart = ap (λ q. (q, [ low_of y ]) ∷ []) all.0
+blocks_run (y ∷ z ∷ t) (suc zero) k pos le all apart =
+    let h = blocks_head z t in
+    let ne : key_of y ≢ h.0.0 = λ p.
+        false≢true (sym apart ∙ (eqb-eq-true_iff (key_of z) k).1 (sym h.3 ∙ sym p ∙ all.0)) in
+    ap (put_id y) h.2 ∙ put_new y h.0 h.1 ne ∙ ap (λ q. (q, [ low_of y ]) ∷ h.0 ∷ h.1) all.0
+    ∙ ap (λ L. (k, [ low_of y ]) ∷ L) (sym h.2)
+blocks_run (y ∷ t) (suc (suc m)) k pos le all apart =
+    let ih = blocks_run t (suc m) k (omega) (omega) all.1 apart in
+    ap (put_id y) ih ∙ put_same y (k, low_parts (take (suc m) t)) (blocks (drop (suc m) t)) all.0
+
+-- Pass 1's triples
+
+pub info_length : (bs : List (ℕ × List ℕ)) → length (info bs) ≡ length bs
+info_length [] = refl
+info_length (b ∷ bs) = ap suc (info_length bs)
+
+pub keys_length : (bs : List (ℕ × List ℕ)) → length (block_keys bs) ≡ length bs
+keys_length [] = refl
+keys_length (b ∷ bs) = ap suc (keys_length bs)
+
+abbrev pub is_some3 : Option (ℕ × ℕ × ℕ) → Bool
+is_some3 None = false
+is_some3 (Some _) = true
+
+abbrev pub or_triple : Option (ℕ × ℕ × ℕ) → ℕ × ℕ × ℕ
+or_triple None = (0, 0, 0)
+or_triple (Some t) = t
+
+pub none_some3 : (t : ℕ × ℕ × ℕ) → None ≡ Some t → ⊥
+none_some3 t h = false≢true (ap is_some3 h)
+
+pub some_inj3 : (p q : ℕ × ℕ × ℕ) → Some p ≡ Some q → p ≡ q
+some_inj3 p q h = ap or_triple h
+
+abbrev pub is_some_b : Option (ℕ × List ℕ) → Bool
+is_some_b None = false
+is_some_b (Some _) = true
+
+pub none_some_b : (b : ℕ × List ℕ) → None ≡ Some b → ⊥
+none_some_b b h = false≢true (ap is_some_b h)
+
+abbrev pub or_block : Option (ℕ × List ℕ) → ℕ × List ℕ
+or_block None = (0, [])
+or_block (Some b) = b
+
+pub some_inj_b : (p q : ℕ × List ℕ) → Some p ≡ Some q → p ≡ q
+some_inj_b p q h = ap or_block h
+
+pub info_at : (bs : List (ℕ × List ℕ)) (i : ℕ) (t : ℕ × ℕ × ℕ) → get_elem? (info bs) i ≡ Some t
+    → (b : ℕ × List ℕ) × (get_elem? bs i ≡ Some b) × (t ≡ (b.0, length b.1, run_count b.1))
+info_at [] i t e = absurd (none_some3 t e)
+info_at (b ∷ bs) zero t e = (b, refl, sym (some_inj3 (b.0, length b.1, run_count b.1) t e))
+info_at (b ∷ bs) (suc i) t e = info_at bs i t e
+
+pub entries_at : (r s : Bool) (j k : ℕ) (bs : List (ℕ × List ℕ)) (i : ℕ) (b : ℕ × List ℕ) → get_elem? bs i ≡ Some b
+    → get_elem? (entries_from r s j k bs) i ≡ Some (block_entry r s j (k + i) b)
+entries_at r s j k [] i b e = absurd (none_some_b b e)
+entries_at r s j k (c ∷ bs) zero b e =
+    ap (λ q. Some (block_entry r s j k q)) (some_inj_b c b e)
+    ∙ ap (λ n. Some (block_entry r s j n b)) (let q : k ≡ k + 0 = omega in q)
+entries_at r s j k (c ∷ bs) (suc i) b e =
+    entries_at r s j (suc k) bs i b e ∙ ap (λ n. Some (block_entry r s j n b)) (let q : suc k + i ≡ k + suc i = omega in q)
+
+pub layout_at : (r s : Bool) (j : ℕ) (bs : List (ℕ × List ℕ)) (i : ℕ) (t : ℕ × ℕ × ℕ) → get_elem? (info bs) i ≡ Some t
+    → (b : ℕ × List ℕ) × (get_elem? bs i ≡ Some b) × (t ≡ (b.0, length b.1, run_count b.1))
+      × (get_elem? (entries_from r s j 0 bs) i ≡ Some (block_entry r s j i b))
+layout_at r s j bs i t e =
+    let h = info_at bs i t e in
+    ( h.0, h.1, h.2
+    , entries_at r s j 0 bs i h.0 h.1 ∙ ap (λ n. Some (block_entry r s j n h.0)) (let q : 0 + i ≡ i = omega in q) )
+
+pub blocks_ok_at : (bs : List (ℕ × List ℕ)) (i : ℕ) (b : ℕ × List ℕ) → BlocksOk bs → get_elem? bs i ≡ Some b
+    → WellFormed 65536 b.1 × (0 < length b.1)
+blocks_ok_at [] i b ok e = absurd (none_some_b b e)
+blocks_ok_at (c ∷ bs) zero b ok e = subst (λ d. WellFormed 65536 d.1 × (0 < length d.1)) (some_inj_b c b e) (ok.0, ok.1)
+blocks_ok_at (c ∷ bs) (suc i) b ok e = blocks_ok_at bs i b ok.2 e
+
+pub layout_length :(r s : Bool) (j : ℕ) (ids : List ℕ) (plan : List (ℕ × ℕ × ℕ)) → plan ≡ info (blocks ids)
+    → length (layout r s j ids) ≡ length plan
+layout_length r s j ids plan pe =
+    entries_length r s j 0 (blocks ids) ∙ sym (info_length (blocks ids)) ∙ ap length (sym pe)
+
+-- What pass 2 knows of block `i` from its triple `t`: its entry in the
+-- planned bitmap, and that entry's key, kind and size.
+pub entry_view : (r s : Bool) (j : ℕ) (ids : List ℕ) (plan : List (ℕ × ℕ × ℕ)) (i : ℕ) (t : ℕ × ℕ × ℕ)
+    → plan ≡ info (blocks ids) → get_elem? plan i ≡ Some t
+    → (b : ℕ × List ℕ) × (get_elem? (blocks ids) i ≡ Some b)
+      × (get_elem? (layout r s j ids) i ≡ Some (block_entry r s j i b))
+      × ((block_entry r s j i b).0 ≡ t.0)
+      × (is_run (block_entry r s j i b).1 ≡ kind_cr r s j i t.1 t.2)
+      × (length (container_bytes (block_entry r s j i b).1) ≡ size_cr (kind_cr r s j i t.1 t.2) t.1 t.2)
+      × (t ≡ (b.0, length b.1, run_count b.1))
+entry_view r s j ids plan i t pe found =
+    let h = layout_at r s j (blocks ids) i t (subst (λ p. get_elem? p i ≡ Some t) pe found) in
+    let b = h.0 in
+    let tv = h.2 in
+    let K = kind_cr r s j i t.1 t.2 in
+    let k : block_kind r s j i b.1 ≡ K = sym (ap (λ q. kind_cr r s j i q.1 q.2) tv) in
+    let F = entry_facts r s j i b K k in
+    ( b, h.1, h.3, ap (λ q. q.0) (sym tv), F.1
+    , container_length (block_entry r s j i b).1 ∙ F.0 ∙ ap (λ q. cond K (runs_size q.2) (plain_size q.1)) (sym tv)
+    , tv )
+
+pub entry_card : (r s : Bool) (j : ℕ) (ids : List ℕ) (plan : List (ℕ × ℕ × ℕ)) (i : ℕ) (t : ℕ × ℕ × ℕ)
+    → plan ≡ info (blocks ids) → get_elem? plan i ≡ Some t → BlocksOk (blocks ids)
+    → (b : ℕ × List ℕ) × (get_elem? (blocks ids) i ≡ Some b)
+      × (length (values (block_entry r s j i b).1) ≡ t.1) × WellFormed 65536 b.1 × (0 < length b.1)
+entry_card r s j ids plan i t pe found ok =
+    let h = layout_at r s j (blocks ids) i t (subst (λ p. get_elem? p i ≡ Some t) pe found) in
+    let b = h.0 in
+    let wf = blocks_ok_at (blocks ids) i b ok h.1 in
+    ( b, h.1
+    , ap length (entry_values (block_kind r s j i b.1) b.1 wf.0) ∙ ap (λ q. q.1) (sym h.2)
+    , wf.0, wf.1 )
+
+pub plan_at : (p : List (ℕ × ℕ × ℕ)) (i : ℕ) (t : ℕ × ℕ × ℕ) → PlanEntries p → get_elem? p i ≡ Some t
+    → (t.0 < 65536) × (0 < t.1) × (t.1 ≤ 65536) × (t.2 ≤ t.1)
+plan_at [] i t ok e = absurd (none_some3 t e)
+plan_at (u ∷ p) zero t ok e =
+    subst (λ d. (d.0 < 65536) × (0 < d.1) × (d.1 ≤ 65536) × (d.2 ≤ d.1)) (some_inj3 u t e) (ok.0, ok.1, ok.2, ok.3)
+plan_at (u ∷ p) (suc i) t ok e = plan_at p i t ok.4 e
+
+entries_ok_info : (bs : List (ℕ × List ℕ)) → All (λ k. k < 65536) (block_keys bs) → BlocksOk bs → PlanEntries (info bs)
+entries_ok_info [] _ _ = tt
+entries_ok_info (b ∷ bs) ks ok =
+    let c = cardinality_below 65536 b.1 ok.0 in
+    let r = rc_le b.1 in
+    (ks.0, ok.1, c, r, entries_ok_info bs ks.1 ok.2)
+
+pub plan_ok : (ids : List ℕ) → Ascending ids → All (λ y. y < 2 ^ 32) ids → PlanOk (info (blocks ids))
+plan_ok ids asc lt =
+    let h = blocks_ok ids asc lt in
+    let n = cardinality_below 65536 (block_keys (blocks ids)) (h.0, h.1) in
+    let a = keys_length (blocks ids) in
+    let b = info_length (blocks ids) in
+    (omega, entries_ok_info (blocks ids) h.1 h.2)
+
+-- The sums over the triples are the plan's.
+
+pub info_plain : (bs : List (ℕ × List ℕ)) → iplain_sum (info bs) ≡ plain_sum bs
+info_plain [] = refl
+info_plain (b ∷ bs) = ap (λ n. plain_size (length b.1) + n) (info_plain bs)
+
+pub info_best : (bs : List (ℕ × List ℕ)) → ibest_sum (info bs) ≡ best_sum bs
+info_best [] = refl
+info_best (b ∷ bs) =
+    ap (λ n. cond (picks_cr (length b.1) (run_count b.1)) (runs_size (run_count b.1)) (plain_size (length b.1)) + n)
+      (info_best bs)
+
+pub info_any : (bs : List (ℕ × List ℕ)) → iany_pick (info bs) ≡ any_pick bs
+info_any [] = refl
+info_any (b ∷ bs) = ap (λ a. picks_cr (length b.1) (run_count b.1) || a) (info_any bs)
+
+pub info_cheapest : (i : ℕ) (bs : List (ℕ × List ℕ)) → icheapest i (info bs) ≡ cheapest i bs
+info_cheapest i [] = refl
+info_cheapest i (b ∷ bs) =
+    ap (λ o. better (icandidate i (b.0, length b.1, run_count b.1)) o) (info_cheapest (suc i) bs)
+
+pub plain_le : (c : ℕ) → plain_size c ≤ 8192
+plain_le c =
+    by_cond (λ n. n ≤ 8192) (leb c 4096) (2 * c) 8192
+      (λ e. let l = (leb-eq-true_iff c 4096).0 e in omega) (λ _. omega)
+
+pub size_le : (k : Bool) (c r : ℕ) → r ≤ 65536 → size_cr k c r ≤ 262146
+size_le k c r le =
+    let p = plain_le c in
+    by_cond (λ n. n ≤ 262146) k (runs_size r) (plain_size c) (λ _. omega) (λ _. omega)
+
+pub best_le :(c r : ℕ) → cond (picks_cr c r) (runs_size r) (plain_size c) ≤ plain_size c
+best_le c r =
+    by_cond (λ n. n ≤ plain_size c) (picks_cr c r) (runs_size r) (plain_size c)
+      (λ e. let l = (ltb-eq-true_iff (runs_size r) (plain_size c)).0 (and_true (leb r 2047) (ltb (runs_size r) (plain_size c)) e).1 in
+         omega)
+      (λ _. omega)
+
+pub sums_le : (p : List (ℕ × ℕ × ℕ)) → (iplain_sum p ≤ 8192 * length p) × (ibest_sum p ≤ iplain_sum p)
+sums_le [] = (omega, omega)
+sums_le (t ∷ p) =
+    let h = sums_le p in
+    let a = plain_le t.1 in
+    let b = best_le t.1 t.2 in
+    (omega, omega)
+
+pub drop_entries : (p : List (ℕ × ℕ × ℕ)) (i : ℕ) → PlanEntries p → PlanEntries (drop i p)
+drop_entries p zero ok = ok
+drop_entries [] (suc i) ok = tt
+drop_entries (t ∷ p) (suc i) ok = drop_entries p i ok.4
+
+-- Whether the planned bitmap has a run container is `use_runs`.
+
+pub plan_flags : (bs : List (ℕ × List ℕ)) → any (run_flags (plan_of bs)) ≡ use_runs bs
+plan_flags bs = go (use_runs bs) refl
+  where
+    go : (u : Bool) → use_runs bs ≡ u → any (run_flags (plan_of bs)) ≡ use_runs bs
+    go false u =
+        ap (λ r. any (run_flags (entries_from r (not (any_pick bs)) (forced bs) 0 bs))) u
+        ∙ (entries_plain (not (any_pick bs)) (forced bs) 0 bs).1 ∙ sym u
+    go true u = go2 (any_pick bs) refl
+      where
+        go2 : (a : Bool) → any_pick bs ≡ a → any (run_flags (plan_of bs)) ≡ use_runs bs
+        go2 true a =
+            ap (λ r. any (run_flags (entries_from r (not (any_pick bs)) (forced bs) 0 bs))) u
+            ∙ ap (λ t. any (run_flags (entries_from true (not t) (forced bs) 0 bs))) a
+            ∙ (entries_picks (forced bs) 0 bs).1 ∙ a ∙ sym u
+        go2 false a = go3 (cheapest 0 bs) refl
+          where
+            go3 : (o : Option (ℕ × ℕ)) → cheapest 0 bs ≡ o → any (run_flags (plan_of bs)) ≡ use_runs bs
+            go3 None c =
+                let re = ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a ∙ ap gap_part c in
+                absurd (false≢true (sym (ap (smaller_with bs) re) ∙ u))
+            go3 (Some p) c =
+                let fe : forced bs ≡ p.0 = ap index_part c in
+                ap (λ r. any (run_flags (entries_from r (not (any_pick bs)) (forced bs) 0 bs))) u
+                ∙ ap (λ t. any (run_flags (entries_from true (not t) (forced bs) 0 bs))) a
+                ∙ ap (λ k. any (run_flags (entries_from true true k 0 bs))) fe
+                ∙ (entries_forced p.0 p.1 0 bs a c).1 ∙ sym u

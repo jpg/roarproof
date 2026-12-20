@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `src/encoder.rt` keeps between its passes: for each block, its key,
+-- its count and its number of runs. The plan's sums and choices
+-- (specs/Plan.antt) read only those, so here they are again, over the
+-- triples. Lemmas in EncoderFacts say that each is the plan's own.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, true, ℕ, ⊤, ◌&&◌, ◌*◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use Bitmap
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count
+from Rattle.roarproof.specs.Plan use better, blocks, entries_from, plain_size, runs_size
+
+abbrev pub info : List (ℕ × List ℕ) → List (ℕ × ℕ × ℕ)
+info [] = []
+info (b ∷ bs) = (b.0, length b.1, run_count b.1) ∷ info bs
+
+-- `picks` and `block_kind` of a block of `c` values in `r` runs.
+abbrev pub picks_cr : ℕ → ℕ → Bool
+picks_cr c r = leb r 2047 && ltb (runs_size r) (plain_size c)
+
+abbrev pub kind_cr : Bool → Bool → ℕ → ℕ → ℕ → ℕ → Bool
+kind_cr runs single j i c r = runs && (picks_cr c r || (single && eqb i j))
+
+-- The bytes of a container of that kind.
+abbrev pub size_cr : Bool → ℕ → ℕ → ℕ
+size_cr kind c r = cond kind (runs_size r) (plain_size c)
+
+abbrev pub iplain_sum : List (ℕ × ℕ × ℕ) → ℕ
+iplain_sum [] = 0
+iplain_sum (t ∷ ts) = plain_size t.1 + iplain_sum ts
+
+abbrev pub ibest_sum : List (ℕ × ℕ × ℕ) → ℕ
+ibest_sum [] = 0
+ibest_sum (t ∷ ts) = cond (picks_cr t.1 t.2) (runs_size t.2) (plain_size t.1) + ibest_sum ts
+
+abbrev pub iany_pick : List (ℕ × ℕ × ℕ) → Bool
+iany_pick [] = false
+iany_pick (t ∷ ts) = picks_cr t.1 t.2 || iany_pick ts
+
+abbrev pub icandidate : ℕ → ℕ × ℕ × ℕ → Option (ℕ × ℕ)
+icandidate i t = cond (leb t.2 2047) (Some (i, runs_size t.2 - plain_size t.1)) None
+
+abbrev pub icheapest : ℕ → List (ℕ × ℕ × ℕ) → Option (ℕ × ℕ)
+icheapest i [] = None
+icheapest i (t ∷ ts) = better (icandidate i t) (icheapest (suc i) ts)
+
+-- What the code knows of the triples: at most 65,536 blocks, 16-bit keys,
+-- between 1 and 65,536 values in a block, and no more runs than values.
+abbrev pub PlanEntries : List (ℕ × ℕ × ℕ) → Type 0
+PlanEntries [] = ⊤
+PlanEntries (t ∷ ts) = (t.0 < 65536) × (0 < t.1) × (t.1 ≤ 65536) × (t.2 ≤ t.1) × PlanEntries ts
+
+abbrev pub PlanOk : List (ℕ × ℕ × ℕ) → Type 0
+PlanOk p = (length p ≤ 65536) × PlanEntries p
+
+-- The bitmap that the second pass writes, for its choices.
+abbrev pub layout : Bool → Bool → ℕ → List ℕ → Bitmap
+layout runs single j ids = entries_from runs single j 0 (blocks ids)

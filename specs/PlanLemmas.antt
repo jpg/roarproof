@@ -14,11 +14,13 @@ from Rattle.roarproof.specs.Containers use
     array, bitmap_values, bitset, combine, interval, key_of, keys, low_of, run, runs_values, shift,
     values, words_values
 from Rattle.roarproof.specs.Format use
-    ContainerWriterForm, WriterForm, any, container_bytes, containers_bytes, encode, is_run, normalize,
-    run_flags, to_bitset, write
+    ContainerWriterForm, WriterForm, any, container_bytes, containers_bytes, encode, is_run, le_bytes,
+    normalize, run_flags, runs_bytes, to_bitset, write
 from Rattle.roarproof.specs.Lemmas.Containers use
     combine_split, container_wf, key_of_below, key_of_combine, low_of_below, low_of_combine
 from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes, length_le_bytes, length_runs_bytes
+from Rattle.roarproof.specs.Lemmas.Serialize use length_norun_bytes, length_run_bytes, write_no_runs, write_runs
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count_runs
 from Rattle.roarproof.specs.Lemmas.Model use all_mono, and_true, by_cond, or_true, or_true_left, or_true_right
 from Rattle.roarproof.specs.Lemmas.Normalize use
     normalize_ok, normalize_values, normalize_writer, pack_words_all, pack_words_length, to_bitset_values

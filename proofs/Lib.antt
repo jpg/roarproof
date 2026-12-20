@@ -305,6 +305,24 @@ pub from Rattle.roarproof.crate.proofs.Fill use
     run-impl-RunStore-count_in_bits-overflow_add-count-then-contains,
     run-impl-RunStore-count_in_bits-loop-x-preserved, run-impl-RunStore-count_in_bits-loop-i-preserved,
     run-impl-RunStore-count_in_bits-returns
+pub mod Encoder
+pub from Rattle.roarproof.crate.proofs.Encoder use
+    encoder-increasing-loop-j-init, encoder-increasing-loop-j-preserved,
+    encoder-encode_sorted-returns-clause-exact, encoder-encode_sorted-returns-clause-smallest,
+    encoder-encode_sorted_checked-encode_sorted-requires,
+    encoder-flags_byte_at-loop-t-init, encoder-flags_byte_at-kind_of-requires,
+    encoder-flags_byte_at-overflow_mul-acc, encoder-flags_byte_at-overflow_add-acc,
+    encoder-flags_byte_at-loop-t-preserved, encoder-flags_byte_at-cast-result,
+    encoder-flags_byte_at-returns, encoder-write_flags-loop-b-init, encoder-write_flags-loop-b-preserved,
+    encoder-write_descriptive-loop-i-init, encoder-write_descriptive-cast-k,
+    encoder-write_descriptive-overflow_sub-c, encoder-write_descriptive-cast-c,
+    encoder-write_descriptive-loop-i-preserved, encoder-write_descriptive-returns,
+    encoder-write_offsets-loop-i-init, encoder-write_offsets-cast-pos,
+    encoder-write_offsets-kind_of-requires, encoder-write_offsets-size_of-requires,
+    encoder-write_offsets-overflow_add-pos, encoder-write_offsets-loop-i-preserved,
+    encoder-write_offsets-returns,
+    encoder-totals-picks-pick-requires, encoder-totals-overflow_add-plain,
+    encoder-totals-overflow_add-best-2, encoder-totals-loop-i-preserved
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

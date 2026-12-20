@@ -61,6 +61,14 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
     ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌, ◌&&◌
+from Rattle.roarproof.crate.given use
+    encoder-plan-given, encoder-totals-given, encoder-flags_byte_at-given, encoder-write_flags-given,
+    encoder-write_descriptive-given, encoder-write_offsets-given, encoder-write_block-given,
+    encoder-write_containers-given, encoder-increasing-given
+from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
+from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
+from Rattle.roarproof.specs.Format use container_bytes
+from Rattle.roarproof.specs.Containers use run
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -689,4 +697,92 @@ abbrev pub view-find_key {𝓁} : view-find_key-given {𝓁, _}
 view-find_key = record {
   loop-i = λ now. (now.i ≤ now.args.count)
       × (contains (take now.i (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count)) now.args.key ≡ false);
+}
+
+-- The direct encoder (src/encoder.rt). Pass 1 has found the blocks before
+-- `s`; the scan of a block has found its IDs before `j`, all with key `k`,
+-- and their runs.
+
+abbrev pub encoder-plan {𝓁} : encoder-plan-given {𝓁, _}
+encoder-plan = record {
+  loop-s = λ now. (now.s ≤ now.n) × (now.n ≡ length now.args.ids.now)
+      × (info (blocks now.args.ids.now) ≡ now.out ++ info (blocks (drop now.s now.args.ids.now)));
+  loop-j = λ now. (now.s < now.j) × (now.j ≤ now.n)
+      × All (λ y. y / 65536 ≡ now.k) (take (now.j - now.s) (drop now.s now.args.ids.now))
+      × (now.r ≡ run_count (take (now.j - now.s) (low_parts (drop now.s now.args.ids.now))))
+      × (now.r ≤ now.j - now.s);
+}
+
+-- The sums, from the last block back to block `i`.
+abbrev pub encoder-totals {𝓁} : encoder-totals-given {𝓁, _}
+encoder-totals = record {
+  loop-i = λ now. (now.i ≤ length now.args.plan.now)
+      × (now.plain ≡ iplain_sum (drop now.i now.args.plan.now))
+      × (now.best ≡ ibest_sum (drop now.i now.args.plan.now))
+      × (now.any ≡ iany_pick (drop now.i now.args.plan.now))
+      × (now.cheap ≡ icheapest now.i (drop now.i now.args.plan.now));
+}
+
+abbrev pub encoder-flags_byte_at {𝓁} : encoder-flags_byte_at-given {𝓁, _}
+encoder-flags_byte_at = record {
+  loop-t = λ now. (now.args.start ≤ now.t) × (now.t ≤ now.t-initial) × (now.t-initial ≤ now.args.start + 8)
+      × ((now.t-initial ≡ now.args.start + 8)
+         ⊎ ((now.t-initial ≡ length (run_flags (layout now.args.runs now.args.single now.args.j now.args.ids.now)))
+            × (length (run_flags (layout now.args.runs now.args.single now.args.j now.args.ids.now)) ≤ now.args.start + 8)))
+      × (now.acc ≡ flags_byte (take (now.t-initial - now.t)
+           (drop now.t (run_flags (layout now.args.runs now.args.single now.args.j now.args.ids.now)))));
+}
+
+abbrev pub encoder-write_flags {𝓁} : encoder-write_flags-given {𝓁, _}
+encoder-write_flags = record {
+  loop-b = λ now. (now.b ≤ now.m)
+      × (now.out.old ≡ now.args.out.old
+           ++ flag_bytes now.b (run_flags (layout now.args.runs now.args.single now.args.j now.args.ids.now)));
+}
+
+abbrev pub encoder-write_descriptive {𝓁} : encoder-write_descriptive-given {𝓁, _}
+encoder-write_descriptive = record {
+  loop-i = λ now. (now.i ≤ length now.args.plan.now)
+      × (now.out.old ≡ now.args.out.old
+           ++ descriptive_bytes (take now.i (layout now.args.runs now.args.single now.args.j now.args.ids.now)));
+}
+
+abbrev pub encoder-write_offsets {𝓁} : encoder-write_offsets-given {𝓁, _}
+encoder-write_offsets = record {
+  loop-i = λ now. (now.i ≤ length now.args.plan.now)
+      × (now.out.old ≡ now.args.out.old
+           ++ offset_bytes now.args.start (take now.i (layout now.args.runs now.args.single now.args.j now.args.ids.now)))
+      × (now.pos ≡ now.args.start
+           + length (containers_bytes (take now.i (layout now.args.runs now.args.single now.args.j now.args.ids.now))));
+}
+
+-- A run container's scan: the runs from `t` on are still to write, and the
+-- run from `t` holds `lo` and the values after it up to `e`.
+abbrev pub encoder-write_block {𝓁} : encoder-write_block-given {𝓁, _}
+encoder-write_block = record {
+  loop-t = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
+      × (now.out.old ++ runs_bytes (maximal_runs (drop now.t (low_parts now.args.block.now)))
+         ≡ now.args.out.old ++ container_bytes (run (maximal_runs (low_parts now.args.block.now))));
+  loop-e = λ now. (now.t < now.e) × (now.e ≤ now.c)
+      × (take (now.e - now.t) (drop now.t (low_parts now.args.block.now)) ≡ interval now.lo (now.e - now.t));
+  loop-t-then-c-le4096 = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.t (low_parts now.args.block.now)));
+  loop-t-else-c-le4096 = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
+      × (values now.st ≡ take now.t (low_parts now.args.block.now));
+}
+
+-- Pass 2's containers: the blocks from `i` on are the blocks of the IDs from
+-- `s` on.
+abbrev pub encoder-write_containers {𝓁} : encoder-write_containers-given {𝓁, _}
+encoder-write_containers = record {
+  loop-i = λ now. (now.i ≤ length now.args.plan.now) × (now.s ≤ length now.args.ids.now)
+      × (blocks (drop now.s now.args.ids.now) ≡ drop now.i (blocks now.args.ids.now))
+      × (now.out.old ≡ now.args.out.old
+           ++ containers_bytes (take now.i (layout now.args.runs now.args.single now.args.j now.args.ids.now)));
+}
+
+abbrev pub encoder-increasing {𝓁} : encoder-increasing-given {𝓁, _}
+encoder-increasing = record {
+  loop-j = λ now. (now.j ≤ length now.args.ids.now)
+      × (now.ok ≡ ascending_b (drop (now.j - 1) now.args.ids.now));
 }

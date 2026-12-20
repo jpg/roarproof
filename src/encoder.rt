@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The direct encoder (task 06b): strictly increasing 32-bit IDs straight to
+//! the portable format, in two passes, without building a bitmap. The plan
+//! that it follows is `specs.planned` (specs/Plan.antt), which writes the
+//! smallest file that any well-formed bitmap with these values encodes to.
+//!
+//! Pass 1 finds each block (the IDs with one key), its count and its runs,
+//! and stores them in one `(key, count, runs)` triple per block. Pass 2
+//! decides the cookie and each container's kind, reserves the total once,
+//! and writes the header and each container in order.
+
+use std::vec::Vec;
+
+use crate::bitset::BitsetStore;
+use crate::serial::{put_u16, put_u32};
+
+ghost { from Rattle.roarproof.specs.Encoder use info, layout, kind_cr, size_cr, picks_cr, PlanOk };
+ghost { from Rattle.roarproof.specs.Encoder use iplain_sum, ibest_sum, iany_pick, icheapest };
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
+ghost { from Rattle.roarproof.specs.PlanLemmas use BlocksOk };
+
+/// The bytes of an array or a bitset of `c` values (`specs.plain_size`).
+#[total]
+fn plain_size(c: usize) -> usize
+    ensures { result ≡ specs.plain_size c }
+{
+    if c <= 4096 { 2 * c } else { 8192 }
+}
+
+/// Whether a block of `c` values in `r` runs is smaller as runs, and may be
+/// runs (`specs.picks`).
+#[total]
+fn picks(c: usize, r: usize) -> bool
+    requires { r ≤ 65536 }
+    ensures { result ≡ picks_cr c r }
+{
+    r <= 2047 && 2 + 4 * r < plain_size(c)
+}
+
+/// Whether block `i` is a run container (`specs.block_kind`).
+#[total]
+fn kind_of(runs: bool, single: bool, j: usize, i: usize, c: usize, r: usize) -> bool
+    requires { r ≤ 65536 }
+    ensures { result ≡ kind_cr runs single j i c r }
+{
+    runs && (picks(c, r) || (single && i == j))
+}
+
+/// The bytes of block `i`'s container.
+#[total]
+fn size_of(kind: bool, c: usize, r: usize) -> usize
+    requires { r ≤ 65536 }
+    ensures { result ≡ size_cr kind c r }
+{
+    if kind { 2 + 4 * r } else { plain_size(c) }
+}
+
+/// Pass 1: one `(key, count, runs)` triple for each block, in order.
+fn plan(ids: &[u32]) -> Vec<(usize, usize, usize)>
+    ensures { result ≡ info (specs.blocks ids.now) }
+{
+    let n = ids.len();
+    let mut out: Vec<(usize, usize, usize)> = Vec::new();
+    let mut s: usize = 0;
+    while s < n {
+        let k = ids[s] / 65536;
+        let mut r: usize = 1;
+        let mut j = s + 1;
+        while j < n && ids[j] / 65536 == k {
+            if ids[j] as u64 != ids[j - 1] as u64 + 1 {
+                r += 1;
+            }
+            j += 1;
+        }
+        out.push((k as usize, j - s, r));
+        s = j;
+    }
+    out
+}
+
+/// What the plan adds up, from the last block to the first: the plain
+/// sizes, the best sizes, whether some block picks runs, and the cheapest
+/// block to turn into runs, with its index and gap.
+fn totals(plan: &[(usize, usize, usize)]) -> (usize, usize, bool, Option<(usize, usize)>)
+    requires { PlanOk plan.now }
+    ensures { result ≡ (iplain_sum plan.now, ibest_sum plan.now, iany_pick plan.now, icheapest 0 plan.now) }
+{
+    let mut plain: usize = 0;
+    let mut best: usize = 0;
+    let mut any: bool = false;
+    let mut cheap: Option<(usize, usize)> = None;
+    let mut i = plan.len();
+    while i > 0 {
+        i -= 1;
+        let (_, c, r) = plan[i];
+        let p = plain_size(c);
+        let pick = picks(c, r);
+        plain += p;
+        best += if pick { 2 + 4 * r } else { p };
+        any = pick || any;
+        if r <= 2047 {
+            let q = 2 + 4 * r;
+            let g = if p <= q { q - p } else { 0 };
+            cheap = match cheap {
+                None => Some((i, g)),
+                Some((j2, g2)) => if g <= g2 { Some((i, g)) } else { Some((j2, g2)) },
+            };
+        }
+    }
+    (plain, best, any, cheap)
+}
+
+// Pass 2. Each writer appends one part of `specs.write (layout runs single j
+// ids.now)`, the bitmap of the plan, block by block.
+
+/// The byte of the run flags of blocks `start` to `start + 7`.
+fn flags_byte_at(plan: &[(usize, usize, usize)], ids: &[u32], runs: bool, single: bool, j: usize, start: usize) -> u8
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    requires { PlanOk plan.now }
+    requires { start ≤ length plan.now }
+    ensures { result ≡ specs.flags_byte (take 8 (drop start (specs.run_flags (layout runs single j ids.now)))) }
+{
+    let n = plan.len();
+    let end = if start + 8 < n { start + 8 } else { n };
+    let mut acc: u32 = 0;
+    let mut t = end;
+    while t > start {
+        t -= 1;
+        let (_, c, r) = plan[t];
+        let bit: u32 = if kind_of(runs, single, j, t, c, r) { 1 } else { 0 };
+        acc = 2 * acc + bit;
+    }
+    acc as u8
+}
+
+/// Appends the run flags, `(n + 7) / 8` bytes for `n` blocks.
+fn write_flags(out: &mut Vec<u8>, plan: &[(usize, usize, usize)], ids: &[u32], runs: bool, single: bool, j: usize)
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    requires { PlanOk plan.now }
+    ensures { out.new ≡ out.old ++ specs.flag_bytes ((length plan.now + 7) / 8) (specs.run_flags (layout runs single j ids.now)) }
+{
+    let n = plan.len();
+    let m = (n + 7) / 8;
+    let mut b = 0;
+    while b < m {
+        let byte = flags_byte_at(plan, ids, runs, single, j, 8 * b);
+        out.push(byte);
+        b += 1;
+    }
+}
+
+/// Appends the descriptive header: each key, and its count minus one.
+fn write_descriptive(out: &mut Vec<u8>, plan: &[(usize, usize, usize)], ids: &[u32], runs: bool, single: bool, j: usize)
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    requires { PlanOk plan.now }
+    requires { BlocksOk (specs.blocks ids.now) }
+    ensures { out.new ≡ out.old ++ specs.descriptive_bytes (layout runs single j ids.now) }
+{
+    let mut i = 0;
+    while i < plan.len() {
+        let (k, c, _) = plan[i];
+        put_u16(out, k as u16);
+        put_u16(out, (c - 1) as u16);
+        i += 1;
+    }
+}
+
+/// Appends the offset header: where each container starts, the first at
+/// `start`.
+fn write_offsets(out: &mut Vec<u8>, plan: &[(usize, usize, usize)], ids: &[u32], runs: bool, single: bool, j: usize, start: usize)
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    requires { PlanOk plan.now }
+    requires { BlocksOk (specs.blocks ids.now) }
+    requires { specs.WriterForm (layout runs single j ids.now) }
+    requires { start ≤ 600000 }
+    ensures { out.new ≡ out.old ++ specs.offset_bytes start (layout runs single j ids.now) }
+{
+    let mut pos = start;
+    let mut i = 0;
+    while i < plan.len() {
+        let (_, c, r) = plan[i];
+        put_u32(out, pos as u32);
+        pos += size_of(kind_of(runs, single, j, i, c, r), c, r);
+        i += 1;
+    }
+}
+
+/// Appends one block's container: its `r` runs if `kind`, else an array or
+/// a bitset by its count. Runs are written as the scan finds them, so a run
+/// container needs no store.
+fn write_block(out: &mut Vec<u8>, block: &[u32], kind: bool, r: usize)
+    requires { specs.WellFormed 65536 (specs.low_parts block.now) }
+    requires { r ≡ run_count (specs.low_parts block.now) }
+    ensures {
+        out.new ≡ out.old ++ specs.container_bytes
+            (cond kind (specs.run (specs.maximal_runs (specs.low_parts block.now))) (specs.plain_container (specs.low_parts block.now)))
+    }
+{
+    let c = block.len();
+    if kind {
+        put_u16(out, (r % 65536) as u16);
+        let mut t = 0;
+        while t < c {
+            let lo = block[t] % 65536;
+            let mut e = t + 1;
+            while e < c && block[e] % 65536 == block[e - 1] % 65536 + 1 {
+                e += 1;
+            }
+            put_u16(out, lo as u16);
+            put_u16(out, (e - t - 1) as u16);
+            t = e;
+        }
+    } else if c <= 4096 {
+        let mut t = 0;
+        while t < c {
+            put_u16(out, (block[t] % 65536) as u16);
+            t += 1;
+        }
+    } else {
+        let mut st = BitsetStore::new();
+        let mut t = 0;
+        while t < c {
+            st.insert((block[t] % 65536) as u16);
+            t += 1;
+        }
+        st.check();
+        st.write_to(out);
+    }
+}
+
+/// Appends the containers, one after the other.
+fn write_containers(out: &mut Vec<u8>, plan: &[(usize, usize, usize)], ids: &[u32], runs: bool, single: bool, j: usize)
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    requires { PlanOk plan.now }
+    requires { BlocksOk (specs.blocks ids.now) }
+    requires { specs.WriterForm (layout runs single j ids.now) }
+    ensures { out.new ≡ out.old ++ specs.containers_bytes (layout runs single j ids.now) }
+{
+    let mut s = 0;
+    let mut i = 0;
+    while i < plan.len() {
+        let (_, c, r) = plan[i];
+        let kind = kind_of(runs, single, j, i, c, r);
+        write_block(out, &ids[s..s + c], kind, r);
+        s += c;
+        i += 1;
+    }
+}
+
+/// Pass 2: the plan's choices, then the file, in one buffer of its exact
+/// size.
+fn write_plan(ids: &[u32], plan: &[(usize, usize, usize)]) -> Vec<u8>
+    requires { specs.Ascending ids.now }
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    ensures { result ≡ specs.write (specs.planned ids.now) }
+{
+    let n = plan.len();
+    let (plain, best, any, cheap) = totals(plan);
+    let (j, found): (usize, Option<usize>) = match cheap {
+        None => (0, None),
+        Some((j2, g)) => (j2, Some(g)),
+    };
+    let extra: Option<usize> = if any { Some(0) } else { found };
+    let t0 = 8 + 8 * n + plain;
+    let offsets = if 4 <= n { 4 * n } else { 0 };
+    let h1 = 4 + (n + 7) / 8 + 4 * n + offsets;
+    let (runs, total) = match extra {
+        None => (false, t0),
+        Some(x) => if h1 + best + x < t0 { (true, h1 + best + x) } else { (false, t0) },
+    };
+    let single = !any;
+    let mut out: Vec<u8> = Vec::new();
+    out.reserve_exact(total);
+    if runs {
+        put_u32(&mut out, (12347 + 65536 * (n - 1)) as u32);
+        write_flags(&mut out, plan, ids, runs, single, j);
+        write_descriptive(&mut out, plan, ids, runs, single, j);
+        if 4 <= n {
+            write_offsets(&mut out, plan, ids, runs, single, j, 4 + (n + 7) / 8 + 8 * n);
+        }
+        write_containers(&mut out, plan, ids, runs, single, j);
+    } else {
+        put_u32(&mut out, 12346);
+        put_u32(&mut out, n as u32);
+        write_descriptive(&mut out, plan, ids, runs, single, j);
+        write_offsets(&mut out, plan, ids, runs, single, j, 8 + 8 * n);
+        write_containers(&mut out, plan, ids, runs, single, j);
+    }
+    out
+}
+
+/// The IDs, which must be strictly increasing, in the portable format: the
+/// smallest file that any well-formed bitmap of these values encodes to.
+pub fn encode_sorted(ids: &[u32]) -> Vec<u8>
+    requires { specs.Ascending ids.now }
+    ensures exact {
+        (bm : specs.Bitmap) × specs.BitmapOk bm × specs.WriterForm bm
+        × (specs.bitmap_values bm ≡ ids.now) × (result ≡ specs.encode bm)
+    }
+    ensures smallest {
+        (bm : specs.Bitmap) → specs.BitmapOk bm → specs.bitmap_values bm ≡ ids.now
+        → length result ≤ length (specs.encode bm)
+    }
+    ensures plan { result ≡ specs.write (specs.planned ids.now) }
+{
+    let p = plan(ids);
+    write_plan(ids, &p)
+}
+
+/// Whether the IDs are strictly increasing (`specs.ascending_b`).
+pub fn increasing(ids: &[u32]) -> bool
+    ensures { result ≡ specs.ascending_b ids.now }
+{
+    let mut ok = true;
+    let mut j = ids.len();
+    while j > 1 {
+        j -= 1;
+        let a = ids[j - 1];
+        let b = ids[j];
+        ok = crate::serial::both(a < b, ok);
+    }
+    ok
+}
+
+/// `encode_sorted` for input that nothing has checked: `None` exactly when
+/// the IDs are not strictly increasing.
+pub fn encode_sorted_checked(ids: &[u32]) -> Option<Vec<u8>>
+    ensures { result ≡ cond (specs.ascending_b ids.now) (Some (specs.write (specs.planned ids.now))) None }
+{
+    if increasing(ids) {
+        Some(encode_sorted(ids))
+    } else {
+        None
+    }
+}
