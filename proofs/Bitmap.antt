@@ -22,7 +22,18 @@ from Rattle.roarproof.crate.needs use
     bitmap-impl-RoaringBitmap-insert-returns-clause-fresh-goal,
     bitmap-impl-RoaringBitmap-remove-invariant_of-self-goal,
     bitmap-impl-RoaringBitmap-remove-returns-clause-values-goal,
-    bitmap-impl-RoaringBitmap-remove-returns-clause-present-goal
+    bitmap-impl-RoaringBitmap-remove-returns-clause-present-goal,
+    bitmap-impl-RoaringBitmap-to_vec-loop-j-init-goal, bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved-goal,
+    bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-to_vec-returns-goal,
+    bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.specs.Lemmas.Containers use bitmap_wf
+from Rattle.roarproof.specs.Lemmas.Bitmap use or_add_right, shift_next, values_next
+from Rattle.roarproof.specs.Lemmas.BitmapEdit use edit_replace_at
+from Rattle.roarproof.specs.Containers use shift
+from Rattle.roarproof.specs.Model use or
+from std.List use append-nil, append_assoc
 from Rattle.roarproof.specs.Lemmas.Arrays use remove_absent
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
 from Rattle.roarproof.specs.Containers use
@@ -426,3 +437,88 @@ bitmap-impl-RoaringBitmap-len-returns known =
     let ge : length es ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
     known.loop-i.invariant.1 ∙ ap bitmap_cardinality (take_of_length-le es ge) ∙ sym (bitmap_cardinality_values es)
     ∙ sym (ap (λ b. length (bitmap_values b)) known.fields_of-self.is)
+
+-- to_vec
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-j-init {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-j-init-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-j-init known =
+    (omega, known.loop-i.invariant.1 ∙ sym (append-nil (bitmap_values (take known.loop-i.i known.fields_of-self.entries))))
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved known =
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let j0 = known.loop-j.j in
+    let lows = known.to_vec-lows.result in
+    let k = known.key.result in
+    let v = known.element-value-3.value in
+    let fl : get_elem? lows j0 ≡ Some v = grind only (known.element-value-3.is, known.deref-3.ensures.value) in
+    let eq : known.borrow-push.new ≡ bitmap_values (take i0 es) ++ shift k (take (j0 + 1) lows) =
+        known.push.ensures.value ∙ ap (λ l. l ++ [ k * 65536 + v ]) known.loop-j.invariant.1
+        ∙ append_assoc (bitmap_values (take i0 es)) (shift k (take j0 lows)) [ k * 65536 + v ]
+        ∙ ap (λ l. bitmap_values (take i0 es) ++ l) (sym (shift_next k lows j0 v fl)) in
+    rw known.j.is (omega only (known.loop-j-test.is, known.len-2.ensures.value), eq)
+
+pub bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved known =
+    let es = known.fields_of-self.entries in
+    let i0 = known.loop-i.i in
+    let lows = known.to_vec-lows.result in
+    let ev = known.element-value.value in
+    let ev2 = known.element-value-2.value in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fe2 : get_elem? es i0 ≡ Some ev2 = grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    let same : ev2 ≡ ev = grind only (fe, fe2) in
+    let ge : length lows ≤ known.loop-j.j = omega only (known.loop-j-test.is, known.len-2.ensures.value) in
+    let lv : take known.loop-j.j lows ≡ values ev.1 =
+        take_of_length-le lows ge ∙ known.to_vec-lows.ensures.value ∙ ap (λ e. values e.1) same in
+    let eq : known.loop-j.out ≡ bitmap_values (take (i0 + 1) es) =
+        known.loop-j.invariant.1 ∙ ap (λ l. bitmap_values (take i0 es) ++ shift known.key.result l) lv
+        ∙ ap (λ q. bitmap_values (take i0 es) ++ shift q (values ev.1)) known.key.is
+        ∙ sym (values_next es i0 ev fe) in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+pub bitmap-impl-RoaringBitmap-to_vec-returns {𝓁} : bitmap-impl-RoaringBitmap-to_vec-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-to_vec-returns known =
+    let es = known.fields_of-self.entries in
+    let ge : length es ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    known.loop-i.invariant.1 ∙ ap bitmap_values (take_of_length-le es ge)
+    ∙ sym (ap bitmap_values known.fields_of-self.is)
+
+-- from_slice
+
+pub bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved {𝓁}
+    : bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved known =
+    let vs = known.args.values.now in
+    let i0 = known.loop-i.i in
+    let x = known.element-values.value in
+    let r = known.loop-i.r in
+    let dn : drop i0 vs ≡ x ∷ drop (i0 + 1) vs = drop_next vs i0 known.element-values.is in
+    let asc : Ascending (bitmap_values r) = (bitmap_wf r known.check.ensures.ok).0 in
+    let eq : or (drop (i0 + 1) vs) (bitmap_values known.borrow-insert.new) ≡ or vs [] =
+        ap (or (drop (i0 + 1) vs)) known.insert.ensures.values
+        ∙ or_add_right (drop (i0 + 1) vs) (bitmap_values r) x asc
+        ∙ ap (λ l. or l (bitmap_values r)) (sym dn)
+        ∙ known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+-- run_optimize
+
+pub bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved {𝓁}
+    : bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved known =
+    let es = known.loop-i.self-entries in
+    let i0 = known.loop-i.i in
+    let ev = known.element-value.value in
+    let d = known.optimize-d.result in
+    let inv = known.loop-i.invariant in
+    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref_mut-e.ensures.before) in
+    let set_eq : known.borrow-deref_mut.new ≡ set es i0 (ev.0, d) =
+        sym known.deref_mut-e.ensures.after ∙ known.end-value
+        ∙ ap (λ l. set l i0 known.borrow-e.new) known.deref_mut-e.ensures.before ∙ ap (set es i0) known.end-e in
+    let vc : values d ≡ values ev.1 = known.optimize-d.ensures.values ∙ ap values known.replace-c.ensures.value in
+    let r = edit_replace_at es i0 ev d inv.0 inv.1 fe vc known.check.ensures.ok known.check.ensures.writer in
+    ( subst BitmapOk (sym set_eq) r.0, subst WriterForm (sym set_eq) r.1
+    , ap bitmap_values set_eq ∙ r.2 ∙ inv.2 )
+

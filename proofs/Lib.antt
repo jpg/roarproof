@@ -86,7 +86,11 @@ pub from Rattle.roarproof.crate.proofs.Bitmap use
     bitmap-impl-RoaringBitmap-insert-returns-clause-fresh,
     bitmap-impl-RoaringBitmap-remove-invariant_of-self,
     bitmap-impl-RoaringBitmap-remove-returns-clause-values,
-    bitmap-impl-RoaringBitmap-remove-returns-clause-present
+    bitmap-impl-RoaringBitmap-remove-returns-clause-present,
+    bitmap-impl-RoaringBitmap-to_vec-loop-j-init, bitmap-impl-RoaringBitmap-to_vec-loop-j-preserved,
+    bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved, bitmap-impl-RoaringBitmap-to_vec-returns,
+    bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
