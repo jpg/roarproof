@@ -13,7 +13,15 @@ from Rattle.roarproof.specs.Containers use Bitmap, Container, keys
 from Rattle.roarproof.specs.Format use
     Header, all_bits, ascending_b, bits, decode, descriptive, finished, header, no_runs, offset_header,
     parse, same_list
-from native.List use drop-nil, drop-take, take-nil
+from native.List use drop-nil, drop-take, take-nil, ext_get_or, get_or
+from native.Bits use eq_of_test_bit-eq, test_bit, test_bit_of_lt-two-pow, two-pow-pos
+from native.Bool use ltb-eq-true_iff
+from Rattle.roarproof.specs.Containers use bitset, values, words_values
+from Rattle.roarproof.specs.Format use to_bitset
+from Rattle.roarproof.specs.Lemmas.Bits use bitset_contains
+from Rattle.roarproof.specs.Lemmas.Normalize use pack_words_all, pack_words_length, to_bitset_values
+from Rattle.roarproof.specs.Lemmas.Stores use IsBitset, words_of
+from Rattle.roarproof.specs.Model use All, WellFormed, contains
 from Rattle.roarproof.specs.Format use
     Reader, container, containers, entries, first_flag, many, normalize, normalize_container,
     positions, then, u16, u32, u64, u8, pair16
@@ -498,3 +506,51 @@ pub many_loop_none : {A : Type 0} (R : Reader A) (bs : List ℕ) (p n k q : ℕ)
     → None ≡ many n R (drop p bs)
 many_loop_none R bs p n k q out r inv ens is lt =
     sym (many_stop R k n (drop p bs) (drop q bs) out inv (at_none bs r (R (drop q bs)) ens is) lt)
+
+-- A bitset's words are fixed by its values: so a bitset store of a run
+-- container's values is the spec's `to_bitset` of them.
+
+all_get_or : (P : ℕ → Type 0) (ws : List ℕ) (i : ℕ) → All P ws → P 0 → P (get_or ws i 0)
+all_get_or P [] i h z = z
+all_get_or P (w ∷ rest) zero h z = h.0
+all_get_or P (w ∷ rest) (suc i) h z = all_get_or P rest i h.1 z
+
+word_eq : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → ((j : ℕ) → j < 64 → test_bit a j ≡ test_bit b j) → a ≡ b
+word_eq a b ha hb h =
+    eq_of_test_bit-eq a b (λ j.
+      let cases : (j < 64) ⊎ (64 ≤ j) = omega in
+      elim cases [
+        inl lt ↦ h j lt
+      | inr ge ↦ test_bit_of_lt-two-pow 64 a j ha ge ∙ sym (test_bit_of_lt-two-pow 64 b j hb ge)
+      ])
+
+bit_at : (ws : List ℕ) (i j : ℕ) → length ws ≡ 1024 → i < 1024 → j < 64
+    → contains (words_values 0 ws) (64 * i + j) ≡ test_bit (get_or ws i 0) j
+bit_at ws i j len li lj =
+    let y = 64 * i + j in
+    let t : ltb y (64 * length ws) ≡ true = (ltb-eq-true_iff y (64 * length ws)).1 (omega) in
+    let d : y / 64 ≡ i = omega in
+    let m : y % 64 ≡ j = omega in
+    bitset_contains ws y
+    ∙ ap (λ b. b && test_bit (get_or ws (y / 64) 0) (y % 64)) t
+    ∙ ap (λ k. test_bit (get_or ws k 0) (y % 64)) d
+    ∙ ap (test_bit (get_or ws i 0)) m
+
+pub bitset_unique : (ws vs : List ℕ) → length ws ≡ 1024 → length vs ≡ 1024
+    → All (λ w. w < 2 ^ 64) ws → All (λ w. w < 2 ^ 64) vs
+    → words_values 0 ws ≡ words_values 0 vs → ws ≡ vs
+bitset_unique ws vs lw lv aw av e =
+    ext_get_or 0 ws vs (omega) (λ i lt.
+      word_eq (get_or ws i 0) (get_or vs i 0)
+        (all_get_or (λ w. w < 2 ^ 64) ws i aw (two-pow-pos 64))
+        (all_get_or (λ w. w < 2 ^ 64) vs i av (two-pow-pos 64))
+        (λ j lj. sym (bit_at ws i j lw (omega) lj) ∙ ap (λ l. contains l (64 * i + j)) e ∙ bit_at vs i j lv (omega) lj))
+
+pub bitset_of_values : (b : Container) (vs : List ℕ) → IsBitset b → values b ≡ vs → WellFormed 65536 vs
+    → b ≡ bitset (to_bitset vs)
+bitset_of_values b vs h hv wf =
+    let e : words_values 0 (words_of b) ≡ words_values 0 (to_bitset vs) =
+        sym (ap values h.0) ∙ hv ∙ sym (to_bitset_values vs wf) in
+    let u = bitset_unique (words_of b) (to_bitset vs) h.1 (pack_words_length 0 1024 vs) h.2
+        (pack_words_all 0 1024 vs) e in
+    h.0 ∙ ap bitset u
