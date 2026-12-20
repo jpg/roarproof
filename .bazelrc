@@ -3,3 +3,8 @@
 # Takes the options that rattle-bazel-setup writes for Rattle's folder, such as
 # --define checked=take for the prebuilt library proofs.
 try-import %workspace%/../rattle/rattle/user.bazelrc
+
+# This checkout's own options, which the agent runner writes for each run: its
+# share of the box's CPUs and memory, and the shared disk cache. .gitignore
+# keeps the file out of commits.
+try-import %workspace%/user.bazelrc

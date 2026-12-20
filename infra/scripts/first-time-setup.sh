@@ -11,6 +11,7 @@
 # skipped. Uses AWS_PROFILE (default tourelle) and AWS_REGION (default
 # ap-southeast-1). Set SKIP_LAUNCH=1 to stop before launching the first task,
 # or DEFER_TOKEN=1 to skip the Claude token (and the launch) for now.
+# INSTANCE_TYPE and MONTHLY_BUDGET_USD change the stack's parameters.
 set -euo pipefail
 
 export AWS_PROFILE="${AWS_PROFILE:-tourelle}"
@@ -80,11 +81,16 @@ email="${BUDGET_EMAIL:-$(gh api user --jq '.email // empty')}"
 [ -n "$email" ] || email="$(git config user.email || true)"
 [ -n "$email" ] || { echo "Set BUDGET_EMAIL=you@example.com and re-run."; exit 1; }
 echo "Budget alerts go to $email"
+overrides=("GitHubRepo=$full" "BudgetEmail=$email")
+# INSTANCE_TYPE changes the box's size (it stops and starts; its disk stays),
+# and MONTHLY_BUDGET_USD the budget's limit.
+[ -n "${INSTANCE_TYPE:-}" ] && overrides+=("InstanceType=$INSTANCE_TYPE")
+[ -n "${MONTHLY_BUDGET_USD:-}" ] && overrides+=("MonthlyBudgetUsd=$MONTHLY_BUDGET_USD")
 aws cloudformation deploy \
   --template-file infra/template.yaml \
   --stack-name "$stack" \
   --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
-  --parameter-overrides "GitHubRepo=$full" "BudgetEmail=$email" \
+  --parameter-overrides "${overrides[@]}" \
   --tags Project=roarproof \
   --no-fail-on-empty-changeset
 id="$(aws cloudformation describe-stacks --stack-name "$stack" \
