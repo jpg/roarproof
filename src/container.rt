@@ -187,25 +187,9 @@ impl Container {
     {
         match &self.store {
             Store::Array(a) => a.to_vec(),
-            Store::Bitset(_) => self.scan(),
-            Store::Run(_) => self.scan(),
+            Store::Bitset(b) => b.to_vec(),
+            Store::Run(r) => r.to_vec(),
         }
-    }
-
-    /// The values, in order, by trying each 16-bit value.
-    fn scan(&self) -> Vec<u16>
-        ensures { result ≡ specs.values self.now }
-    {
-        self.check();
-        let mut out = Vec::new();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.push(j as u16);
-            }
-            j += 1;
-        }
-        out
     }
 
     /// A container of these values, which must be strictly increasing: an
@@ -226,14 +210,27 @@ impl Container {
         Container { store: Store::Bitset(b) }
     }
 
-    /// A container with the same values, as an array or a bitset.
+    /// A container with the same values: a bitset or runs copied as they
+    /// are, an array rebuilt from its values.
     pub fn copy(&self) -> Container
         ensures values { specs.values result ≡ specs.values self.now }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
         self.check();
-        Container::from_sorted(self.to_vec())
+        match &self.store {
+            Store::Bitset(b) => {
+                let c = b.copy();
+                c.check();
+                Container { store: Store::Bitset(c) }
+            }
+            Store::Run(r) => {
+                let c = r.copy();
+                c.check();
+                Container { store: Store::Run(c) }
+            }
+            Store::Array(_) => Container::from_sorted(self.to_vec()),
+        }
     }
 
     /// Is this a run container?
@@ -306,6 +303,13 @@ impl Container {
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &a.store {
+            Store::Array(x) => match &b.store {
+                Store::Bitset(y) => return Container::from_sorted(x.and_bits(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         a.check();
         let vals = a.to_vec();
         let mut out = Vec::new();
@@ -317,6 +321,61 @@ impl Container {
             i += 1;
         }
         Container::from_sorted(out)
+    }
+
+    /// The values of `a` that `b` lacks, by asking `b` about each value of
+    /// `a`. When `a` is an array this is quick.
+    fn keep_out(a: &Container, b: &Container) -> Container
+        ensures values { specs.values result ≡ specs.andnot (specs.values a.now) (specs.values b.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        match &a.store {
+            Store::Array(x) => match &b.store {
+                Store::Bitset(y) => return Container::from_sorted(x.andnot_bits(y)),
+                _ => {}
+            },
+            _ => {}
+        }
+        a.check();
+        let vals = a.to_vec();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < vals.len() {
+            if !b.contains(vals[i]) {
+                out.push(vals[i]);
+            }
+            i += 1;
+        }
+        Container::from_sorted(out)
+    }
+
+    /// Is counting `a` and `b` run by run cheaper than value by value? Run
+    /// by run costs about the product of the numbers of runs; value by value,
+    /// the number of values of `a`.
+    fn runs_cheap(a: &RunStore, b: &RunStore) -> bool {
+        let nb = b.runs_len();
+        if nb == 0 {
+            return true;
+        }
+        a.runs_len() / 8 <= a.len() / nb
+    }
+
+    /// Is either side big enough that going through two bitsets, word by
+    /// word, beats listing and merging the values?
+    fn dense(a: &Container, b: &Container) -> bool {
+        a.len() > 2048 || b.len() > 2048
+    }
+
+    /// The values as a bitset store.
+    fn to_bitset_store(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        match &self.store {
+            Store::Array(a) => a.to_bitset(),
+            Store::Bitset(b) => b.copy(),
+            Store::Run(r) => r.to_bitset(),
+        }
     }
 
     /// A container of a bitset store's values: an array if there are at most
@@ -358,15 +417,85 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.and(y)),
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.and(&y));
+                }
+            },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.and_vec(b)),
                 _ => {}
             },
             _ => {}
         }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.and(y));
+            }
+            _ => {}
+        }
         self.check();
         other.check();
+        match &self.store {
+            Store::Run(p) => match &other.store {
+                Store::Run(q) => {
+                    let r = p.and_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.and(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::and(&a, &b))
+    }
+
+    /// How many values both containers hold, allocating nothing: two bitsets
+    /// word by word; else the values of an array, or of runs, that the other
+    /// side holds.
+    pub(crate) fn and_len(&self, other: &Container) -> usize
+        ensures values { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+        ensures bound { result ≤ 65536 }
+    {
+        self.check();
+        other.check();
+        match &self.store {
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => {
+                    let n = a.len();
+                    let m = b.len();
+                    if n / 64 > m {
+                        b.count_in(self)
+                    } else if m / 64 > n {
+                        a.count_in(other)
+                    } else {
+                        a.and_len(b)
+                    }
+                }
+                Store::Run(r) => a.count_in_runs(r),
+                Store::Bitset(_) => a.count_in(other),
+            },
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => x.and_len(y),
+                Store::Array(b) => b.count_in(self),
+                Store::Run(r) => r.count_in_bits(x),
+            },
+            Store::Run(r) => match &other.store {
+                Store::Array(b) => b.count_in_runs(r),
+                Store::Run(q) => r.and_len_merge(q),
+                Store::Bitset(y) => r.count_in_bits(y),
+            },
+        }
     }
 
     /// The values in `self` and not in `other`. Two bitsets go word by word;
@@ -379,12 +508,44 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.andnot(y)),
-                _ => {}
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.andnot(&y));
+                }
             },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.andnot_vec(b)),
+                _ => return Container::keep_out(self, other),
+            },
+            _ => {}
+        }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.andnot(y));
+            }
             _ => {}
         }
         self.check();
         other.check();
+        match &self.store {
+            Store::Run(p) => match &other.store {
+                Store::Run(q) => {
+                    let r = p.andnot_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.andnot(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::andnot(&a, &b))
@@ -400,12 +561,44 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.or(y)),
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.or(&y));
+                }
+            },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.or_vec(b)),
                 _ => {}
             },
             _ => {}
         }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.or(y));
+            }
+            _ => {}
+        }
         self.check();
         other.check();
+        match &self.store {
+            Store::Run(p) => match &other.store {
+                Store::Run(q) => {
+                    let r = p.or_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.or(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::or(&a, &b))
@@ -421,12 +614,44 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.xor(y)),
+                _ => {
+                    let y = other.to_bitset_store();
+                    return Container::from_bitset(x.xor(&y));
+                }
+            },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.xor_vec(b)),
                 _ => {}
             },
             _ => {}
         }
+        match &other.store {
+            Store::Bitset(y) => {
+                let x = self.to_bitset_store();
+                return Container::from_bitset(x.xor(y));
+            }
+            _ => {}
+        }
         self.check();
         other.check();
+        match &self.store {
+            Store::Run(p) => match &other.store {
+                Store::Run(q) => {
+                    let r = p.xor_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.xor(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::xor(&a, &b))
@@ -442,7 +667,20 @@ impl Container {
         ensures array_size { length (specs.values self) ≤ 4096 → size_of result ≤ 2 * length (specs.values self) }
         ensures bitset_size { size_of result ≤ 8192 }
     {
+        self.check();
         let card = self.len();
+        let n = self.run_count();
+        let other = if card <= 4096 { 2 * card } else { 8192 };
+        // An array or a bitset stays as it is unless runs are smaller, so
+        // that no run store is built for nothing.
+        if !self.is_run() {
+            if n > 2047 {
+                return self;
+            }
+            if 2 + 4 * n >= other {
+                return self;
+            }
+        }
         let Container { store } = self;
         let r = match store {
             Store::Array(a) => a.to_runs(),
@@ -450,6 +688,17 @@ impl Container {
             Store::Run(r) => r,
         };
         Container::from_runs(r, card)
+    }
+
+    /// The number of runs that the values make.
+    fn run_count(&self) -> usize
+        ensures { result ≡ run_count (specs.values self.now) }
+    {
+        match &self.store {
+            Store::Array(a) => a.run_count(),
+            Store::Bitset(b) => b.run_count(),
+            Store::Run(r) => r.runs_len(),
+        }
     }
 
     /// The smallest kind of container for the values of `r`, of which there

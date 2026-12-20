@@ -5,16 +5,16 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
-    array-impl-ArrayStore-to_runs-given, bitset-impl-BitsetStore-to_array-given,
-    bitset-impl-BitsetStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
-    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
+    array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
+    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given, run-impl-RunStore-and_runs-given, run-impl-RunStore-count_sorted-given, run-impl-RunStore-or_runs-given, run-impl-RunStore-complement-given, run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
+    bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
+    merge-and-given, merge-and_len-given,merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
-    container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
+    bitset-impl-BitsetStore-to_vec-given,bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
     bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
     bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given,
-    container-impl-Container-keep_in-given, bitset-impl-BitsetStore-and-given, bitset-impl-BitsetStore-or-given,
+    container-impl-Container-keep_in-given, container-impl-Container-keep_out-given,bitset-impl-BitsetStore-and-given, bitset-impl-BitsetStore-or-given,
     bitset-impl-BitsetStore-xor-given, bitset-impl-BitsetStore-andnot-given,
     array-impl-ArrayStore-write_to-given, bitset-impl-BitsetStore-write_to-given,
     run-impl-RunStore-write_to-given,
@@ -28,7 +28,12 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-2-read_containers-given,
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
     inplace-flag_in-given, inplace-walk_in-given,
-    view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given
+    view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given,
+    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-and_search-given, array-impl-ArrayStore-flip_into-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
+    bitmap-impl-RoaringBitmap-and_len-given, array-impl-ArrayStore-run_count-given, bitset-impl-BitsetStore-run_count-given
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
+from native.List use get_elem?
+from RattleGenerated.Prelude use ltb
 from Rattle.roarproof.specs.Containers use bitmap_contains
 from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, flag_bits, pairv, u16v, u32v, u64v, vals_at
 from RattleGenerated.Prelude use ◌/◌, ◌%◌
@@ -43,19 +48,114 @@ from Rattle.roarproof.specs.Format use
     all_le_bytes, any, containers_bytes, descriptive_bytes, flag_bytes, flags_byte, le_bytes, offset_bytes,
     run_flags, runs_bytes
 from Rattle.roarproof.specs.Lemmas.Words use zip_words
-from Rattle.roarproof.specs.Containers use words_values
+from Rattle.roarproof.specs.Containers use word_values, words_values
 from RattleGenerated.Prelude use bit_and, bit_or, bit_xor
 from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
 from Rattle.roarproof.specs.Containers use
     BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
 from Rattle.roarproof.specs.Format use WriterForm
-from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
+from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter, or, xor, xorb
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
-    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌, ◌&&◌
+
+-- Counting an intersection (`and_len`): what is counted so far, plus the
+-- count of what is left, is the whole count.
+
+abbrev pub bitset-impl-BitsetStore-and_len {𝓁} : bitset-impl-BitsetStore-and_len-given {𝓁, _}
+bitset-impl-BitsetStore-and_len = record {
+  loop-i = λ now. (now.i ≤ 1024)
+      × (now.count ≡ length (words_values 0 (zip_words bit_and (take now.i now.fields_of-self.words)
+          (take now.i now.fields_of-other.words))))
+      × (now.count ≤ 64 * now.i);
+}
+
+abbrev pub array-impl-ArrayStore-and_bits {𝓁} : array-impl-ArrayStore-and_bits-given {𝓁, _}
+array-impl-ArrayStore-and_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × (now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-and_search {𝓁} : array-impl-ArrayStore-and_search-given {𝓁, _}
+array-impl-ArrayStore-and_search = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × (now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-andnot_bits {𝓁} : array-impl-ArrayStore-andnot_bits-given {𝓁, _}
+array-impl-ArrayStore-andnot_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × (now.out ≡ andnot (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-or_into {𝓁} : array-impl-ArrayStore-or_into-given {𝓁, _}
+array-impl-ArrayStore-or_into = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ (contains (take now.i now.fields_of-self.vals) y || contains (values now.b.now) y))
+      × Ascending (values now.out);
+}
+
+abbrev pub array-impl-ArrayStore-flip_into {𝓁} : array-impl-ArrayStore-flip_into-given {𝓁, _}
+array-impl-ArrayStore-flip_into = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ xorb (contains (take now.i now.fields_of-self.vals) y) (contains (values now.b.now) y))
+      × Ascending (values now.out);
+}
+
+abbrev pub array-impl-ArrayStore-clear_from {𝓁} : array-impl-ArrayStore-clear_from-given {𝓁, _}
+array-impl-ArrayStore-clear_from = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ (contains (values now.b.now) y && not (contains (take now.i now.fields_of-self.vals) y)))
+      × Ascending (values now.out);
+}
+
+abbrev pub array-impl-ArrayStore-count_in {𝓁} : array-impl-ArrayStore-count_in-given {𝓁, _}
+array-impl-ArrayStore-count_in = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × (now.count ≡ length (and (take now.i now.fields_of-self.vals) (values now.other.now)))
+      × (now.count ≤ now.i);
+}
+
+abbrev pub run-impl-RunStore-count_in {𝓁} : run-impl-RunStore-count_in-given {𝓁, _}
+run-impl-RunStore-count_in = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs)) (values now.other.now)));
+  loop-k = λ now. (now.k ≤ now.l + 1)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs) ++ interval now.s now.k)
+          (values now.other.now)));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-and_len {𝓁} : bitmap-impl-RoaringBitmap-and_len-given {𝓁, _}
+bitmap-impl-RoaringBitmap-and_len = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × (now.total ≤ 65536 * now.i)
+      × (now.total + length (and (bitmap_values (drop now.i now.fields_of-self.entries))
+          (bitmap_values (drop now.j now.fields_of-other.entries)))
+         ≡ length (and (bitmap_values now.fields_of-self.entries) (bitmap_values now.fields_of-other.entries)));
+}
+
+-- Counting runs (`run_count`), from the top down: the count of what is
+-- done, and whether the lowest value done is there.
+
+abbrev pub array-impl-ArrayStore-run_count {𝓁} : array-impl-ArrayStore-run_count-given {𝓁, _}
+array-impl-ArrayStore-run_count = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.n ≡ length now.fields_of-self.vals)
+      × (now.count ≡ run_count (drop now.i now.fields_of-self.vals))
+      × (now.count ≤ length now.fields_of-self.vals - now.i);
+}
+
+abbrev pub bitset-impl-BitsetStore-run_count {𝓁} : bitset-impl-BitsetStore-run_count-given {𝓁, _}
+bitset-impl-BitsetStore-run_count = record {
+  loop-j = λ now. (now.j ≤ 65536) × (now.count ≤ 65536 - now.j)
+      × (now.count ≡ run_count (filter (contains (values now.args.self.now)) (interval now.j (65536 - now.j))))
+      × (now.next ≡ starts_with now.j (filter (contains (values now.args.self.now)) (interval now.j (65536 - now.j))));
+}
 
 abbrev pub array-impl-ArrayStore-to_vec {𝓁} : array-impl-ArrayStore-to_vec-given {𝓁, _}
 array-impl-ArrayStore-to_vec = record {
@@ -67,16 +167,22 @@ bitset-impl-BitsetStore-from_sorted = record {
   loop-i = λ now. (now.i ≤ length now.vals.now) × (values now.out ≡ take now.i now.vals.now);
 }
 
-abbrev pub container-impl-Container-scan {𝓁} : container-impl-Container-scan-given {𝓁, _}
-container-impl-Container-scan = record {
-  loop-j = λ now. (now.j ≤ 65536)
-      × (now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+-- Listing a bitset word by word: what is listed, then what is left of word
+-- `i`, is the values of the words up to `i`.
+abbrev pub bitset-impl-BitsetStore-to_vec {𝓁} : bitset-impl-BitsetStore-to_vec-given {𝓁, _}
+bitset-impl-BitsetStore-to_vec = record {
+  loop-i = λ now. (now.i ≤ 1024) × (now.out ≡ words_values 0 (take now.i now.fields_of-self.words));
+  loop-b = λ now. (now.b ≤ 64)
+      × (now.out ++ word_values (64 * now.i + now.b) now.w (64 - now.b)
+         ≡ words_values 0 (take (now.i + 1) now.fields_of-self.words));
 }
 
 abbrev pub bitmap-impl-RoaringBitmap-search {𝓁} : bitmap-impl-RoaringBitmap-search-given {𝓁, _}
 bitmap-impl-RoaringBitmap-search = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × Below now.key now.i (keys now.fields_of-self.entries);
-  loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ length now.fields_of-self.entries)
+      × Below now.key now.lo (keys now.fields_of-self.entries)
+      × ((j v : ℕ) → now.hi ≤ j → get_elem? (keys now.fields_of-self.entries) j ≡ Some v → now.key < v);
+  loop-lo-measure = λ now. now.hi - now.lo;
 }
 
 abbrev pub bitmap-impl-RoaringBitmap-len {𝓁} : bitmap-impl-RoaringBitmap-len-given {𝓁, _}
@@ -142,6 +248,11 @@ container-impl-Container-keep_in = record {
   loop-i = λ now. (now.i ≤ length now.vals) × (now.out ≡ and (take now.i now.vals) (values now.b.now));
 }
 
+abbrev pub container-impl-Container-keep_out {𝓁} : container-impl-Container-keep_out-given {𝓁, _}
+container-impl-Container-keep_out = record {
+  loop-i = λ now. (now.i ≤ length now.vals) × (now.out ≡ andnot (take now.i now.vals) (values now.b.now));
+}
+
 -- The bitmap operations: the walk over both lists of entries.
 
 abbrev pub bitmap-impl-RoaringBitmap-or {𝓁} : bitmap-impl-RoaringBitmap-or-given {𝓁, _}
@@ -190,6 +301,12 @@ merge-and = record {
       × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
 }
 
+abbrev pub merge-and_len {𝓁} : merge-and_len-given {𝓁, _}
+merge-and_len = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.count + length (and (drop now.i now.a.now) (drop now.j now.b.now)) ≡ length (and now.a.now now.b.now));
+}
+
 abbrev pub merge-andnot {𝓁} : merge-andnot-given {𝓁, _}
 merge-andnot = record {
   loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
@@ -223,14 +340,18 @@ merge-xor = record {
 
 abbrev pub array-impl-ArrayStore-search {𝓁} : array-impl-ArrayStore-search-given {𝓁, _}
 array-impl-ArrayStore-search = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × Below now.x now.i now.fields_of-self.vals;
-  loop-i-measure = λ now. length now.fields_of-self.vals - now.i;
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ length now.fields_of-self.vals)
+      × Below now.x now.lo now.fields_of-self.vals
+      × ((j v : ℕ) → now.hi ≤ j → get_elem? now.fields_of-self.vals j ≡ Some v → now.x < v);
+  loop-lo-measure = λ now. now.hi - now.lo;
 }
 
 abbrev pub run-impl-RunStore-search {𝓁} : run-impl-RunStore-search-given {𝓁, _}
 run-impl-RunStore-search = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × EndsBelow now.x (take now.i now.fields_of-self.runs);
-  loop-i-measure = λ now. length now.fields_of-self.runs - now.i;
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ length now.fields_of-self.runs)
+      × EndsBelow now.x (take now.lo now.fields_of-self.runs)
+      × ((j : ℕ) (r : ℕ × ℕ) → now.hi ≤ j → get_elem? now.fields_of-self.runs j ≡ Some r → now.x < r.0);
+  loop-lo-measure = λ now. now.hi - now.lo;
 }
 
 abbrev pub array-impl-ArrayStore-to_bitset {𝓁} : array-impl-ArrayStore-to_bitset-given {𝓁, _}
@@ -243,28 +364,107 @@ array-impl-ArrayStore-to_runs = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (values now.out ≡ take now.i now.fields_of-self.vals);
 }
 
-abbrev pub bitset-impl-BitsetStore-to_array {𝓁} : bitset-impl-BitsetStore-to_array-given {𝓁, _}
-bitset-impl-BitsetStore-to_array = record {
-  loop-j = λ now. (now.j ≤ 65536)
-      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+abbrev pub bitset-impl-BitsetStore-copy {𝓁} : bitset-impl-BitsetStore-copy-given {𝓁, _}
+bitset-impl-BitsetStore-copy = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.words) × (now.words ≡ take now.i now.fields_of-self.words);
 }
 
-abbrev pub bitset-impl-BitsetStore-to_runs {𝓁} : bitset-impl-BitsetStore-to_runs-given {𝓁, _}
-bitset-impl-BitsetStore-to_runs = record {
-  loop-j = λ now. (now.j ≤ 65536)
-      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+abbrev pub run-impl-RunStore-copy {𝓁} : run-impl-RunStore-copy-given {𝓁, _}
+run-impl-RunStore-copy = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.runs ≡ take now.i now.fields_of-self.runs);
 }
 
-abbrev pub run-impl-RunStore-to_array {𝓁} : run-impl-RunStore-to_array-given {𝓁, _}
-run-impl-RunStore-to_array = record {
-  loop-j = λ now. (now.j ≤ 65536)
-      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+-- Counting the values of runs below `p`, and the values two run stores
+-- share, run by run.
+abbrev pub run-impl-RunStore-rank {𝓁} : run-impl-RunStore-rank-given {𝓁, _}
+run-impl-RunStore-rank = record {
+  loop-k = λ now. (now.k ≤ length now.fields_of-self.runs)
+      × (now.r ≡ length (filter (λ y. ltb y now.args.p) (runs_values (take now.k now.fields_of-self.runs))))
+      × (now.r ≤ length (runs_values (take now.k now.fields_of-self.runs)));
 }
 
+abbrev pub run-impl-RunStore-and_len_runs {𝓁} : run-impl-RunStore-and_len_runs-given {𝓁, _}
+run-impl-RunStore-and_len_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.total ≡ length (and (runs_values (take now.i now.fields_of-self.runs)) (values now.args.other.now)))
+      × (now.total ≤ length (runs_values (take now.i now.fields_of-self.runs)));
+}
+
+-- A bitset from runs: the runs before `i`, then the values of run `i` below `x`.
 abbrev pub run-impl-RunStore-to_bitset {𝓁} : run-impl-RunStore-to_bitset-given {𝓁, _}
 run-impl-RunStore-to_bitset = record {
-  loop-j = λ now. (now.j ≤ 65536)
-      × (values now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs));
+  loop-x = λ now. (now.s ≤ now.x) × (now.x ≤ now.s + now.l + 1)
+      × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs) ++ interval now.s (now.x - now.s));
+}
+
+abbrev pub run-impl-RunStore-count_in_bits {𝓁} : run-impl-RunStore-count_in_bits-given {𝓁, _}
+run-impl-RunStore-count_in_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs)) (values now.other.now)));
+  loop-x = λ now. (now.s ≤ now.x) × (now.x ≤ now.s + now.l + 1)
+      × (now.count ≡ length (and (runs_values (take now.i now.fields_of-self.runs) ++ interval now.s (now.x - now.s))
+          (values now.other.now)));
+}
+
+abbrev pub run-impl-RunStore-and_len_merge {𝓁} : run-impl-RunStore-and_len_merge-given {𝓁, _}
+run-impl-RunStore-and_len_merge = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × (now.count + length (and (runs_values (drop now.i now.fields_of-self.runs))
+          (runs_values (drop now.j now.fields_of-other.runs)))
+        ≡ length (and (runs_values now.fields_of-self.runs) (runs_values now.fields_of-other.runs)));
+}
+
+abbrev pub run-impl-RunStore-and_runs {𝓁} : run-impl-RunStore-and_runs-given {𝓁, _}
+run-impl-RunStore-and_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × (values now.out ++ and (runs_values (drop now.i now.fields_of-self.runs))
+          (runs_values (drop now.j now.fields_of-other.runs))
+        ≡ and (runs_values now.fields_of-self.runs) (runs_values now.fields_of-other.runs))
+      × All (λ y. All (λ z. y + 1 < z) (and (runs_values (drop now.i now.fields_of-self.runs))
+          (runs_values (drop now.j now.fields_of-other.runs)))) (values now.out);
+}
+
+abbrev pub run-impl-RunStore-or_runs {𝓁} : run-impl-RunStore-or_runs-given {𝓁, _}
+run-impl-RunStore-or_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × ((y : ℕ) → (contains (values now.out ++ interval now.cs now.k) y
+            || contains (runs_values (drop now.i now.fields_of-self.runs)
+                 ++ runs_values (drop now.j now.fields_of-other.runs)) y)
+          ≡ contains (runs_values now.fields_of-self.runs ++ runs_values now.fields_of-other.runs) y)
+      × All (λ y. y + 1 < now.cs) (values now.out)
+      × All (λ z. now.cs ≤ z) (runs_values (drop now.i now.fields_of-self.runs)
+          ++ runs_values (drop now.j now.fields_of-other.runs))
+      × (now.cs + now.k ≤ 65536)
+      × Ascending (values now.out);
+}
+
+abbrev pub run-impl-RunStore-complement {𝓁} : run-impl-RunStore-complement-given {𝓁, _}
+run-impl-RunStore-complement = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × ((y : ℕ) → y < now.next → contains (values now.out) y ≡ not (contains (runs_values now.fields_of-self.runs) y))
+      × ((y : ℕ) → now.next ≤ y → contains (runs_values now.fields_of-self.runs) y
+          ≡ contains (runs_values (drop now.i now.fields_of-self.runs)) y)
+      × All (λ y. y + 1 < now.next) (values now.out)
+      × All (λ z. now.next ≤ z) (runs_values (drop now.i now.fields_of-self.runs))
+      × (now.next ≤ 65536)
+      × Ascending (values now.out);
+}
+
+abbrev pub run-impl-RunStore-count_sorted {𝓁} : run-impl-RunStore-count_sorted-given {𝓁, _}
+run-impl-RunStore-count_sorted = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (now.j ≤ length now.fields_of-self.runs)
+      × (now.count + length (and (drop now.i now.vals.now) (runs_values (drop now.j now.fields_of-self.runs)))
+        ≡ length (and now.vals.now (runs_values now.fields_of-self.runs)));
+}
+
+abbrev pub run-impl-RunStore-to_vec {𝓁} : run-impl-RunStore-to_vec-given {𝓁, _}
+run-impl-RunStore-to_vec = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.out ≡ runs_values (take now.i now.fields_of-self.runs));
+  loop-k = λ now. (now.k ≤ now.l + 1)
+      × (now.out ≡ runs_values (take now.i now.fields_of-self.runs) ++ interval now.s now.k);
 }
 
 abbrev pub run-impl-RunStore-len {𝓁} : run-impl-RunStore-len-given {𝓁, _}

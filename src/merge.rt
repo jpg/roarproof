@@ -13,9 +13,17 @@ pub fn and(a: &[u16], b: &[u16]) -> Vec<u16>
     ensures sorted { specs.Ascending result }
 {
     let mut out = Vec::new();
+    // One allocation, as big as the smaller list.
+    let n = a.len();
+    let m = b.len();
+    if n < m {
+        out.reserve_exact(n);
+    } else {
+        out.reserve_exact(m);
+    }
     let mut i: usize = 0;
     let mut j: usize = 0;
-    while i < a.len() && j < b.len() {
+    while i < n && j < m {
         let x = a[i];
         let y = b[j];
         if x < y {
@@ -31,6 +39,32 @@ pub fn and(a: &[u16], b: &[u16]) -> Vec<u16>
     out
 }
 
+/// How many values both lists hold, by the same walk, allocating nothing.
+pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures { result ≡ length (specs.and a.now b.now) }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            count += 1;
+            i += 1;
+            j += 1;
+        }
+    }
+    count
+}
+
 /// The values in the first list and not in the second.
 pub fn andnot(a: &[u16], b: &[u16]) -> Vec<u16>
     requires { specs.Ascending a.now × specs.Ascending b.now }
@@ -38,6 +72,9 @@ pub fn andnot(a: &[u16], b: &[u16]) -> Vec<u16>
     ensures sorted { specs.Ascending result }
 {
     let mut out = Vec::new();
+    // One allocation, as big as the first list.
+    let n = a.len();
+    out.reserve_exact(n);
     let mut i: usize = 0;
     let mut j: usize = 0;
     while i < a.len() && j < b.len() {
@@ -67,6 +104,10 @@ pub fn or(a: &[u16], b: &[u16]) -> Vec<u16>
     ensures sorted { specs.Ascending result }
 {
     let mut out = Vec::new();
+    // One allocation, as big as both lists.
+    let n = a.len();
+    let m = b.len();
+    out.reserve_exact(n + m);
     let mut i: usize = 0;
     let mut j: usize = 0;
     while i < a.len() && j < b.len() {
@@ -102,6 +143,10 @@ pub fn xor(a: &[u16], b: &[u16]) -> Vec<u16>
     ensures sorted { specs.Ascending result }
 {
     let mut out = Vec::new();
+    // One allocation, as big as both lists.
+    let n = a.len();
+    let m = b.len();
+    out.reserve_exact(n + m);
     let mut i: usize = 0;
     let mut j: usize = 0;
     while i < a.len() && j < b.len() {

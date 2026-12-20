@@ -554,12 +554,13 @@ bitmap-impl-RoaringBitmap-serialize-returns known =
       inl way ↦
         let r : any (run_flags S) ≡ true = sym known.has_runs.ensures.value ∙ way.if-has_runs.is in
         way.out-is ∙ way.write_with_runs.ensures.value
-        ∙ ap (λ l. l ++ run_bytes S (leb 4 (length S))) known.new-out.ensures.value
+        ∙ ap (λ l. l ++ run_bytes S (leb 4 (length S)))
+            (known.reserve_exact.ensures.keeps ∙ known.new-out.ensures.value)
         ∙ sym (write_runs S r) ∙ sym (encode_write S wf)
     | inr way ↦
         let r : any (run_flags S) ≡ false = sym known.has_runs.ensures.value ∙ way.if-has_runs.is in
         way.out-is ∙ way.write_without_runs.ensures.value
-        ∙ ap (λ l. l ++ norun_bytes S) known.new-out.ensures.value
+        ∙ ap (λ l. l ++ norun_bytes S) (known.reserve_exact.ensures.keeps ∙ known.new-out.ensures.value)
         ∙ sym (write_no_runs S r) ∙ sym (encode_write S wf)
     ]
 

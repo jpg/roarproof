@@ -10,6 +10,7 @@ use crate::array::ArrayStore;
 use crate::run::RunStore;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsBitset };
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
 
 #[derive(Drop)]
 pub struct BitsetStore {
@@ -127,6 +128,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -145,6 +147,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -163,6 +166,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -181,6 +185,7 @@ impl BitsetStore {
         let _ = self.words.len();
         let _ = other.words.len();
         let mut words: Vec<u64> = Vec::new();
+        words.reserve_exact(1024);
         let mut count: u32 = 0;
         let mut i = 0;
         while i < 1024 {
@@ -191,6 +196,56 @@ impl BitsetStore {
             i += 1;
         }
         BitsetStore { words, count }
+    }
+
+    /// Sets every bit of word `k`, when every value is below the word's
+    /// first value.
+    pub(crate) fn fill_word(&mut self, k: usize)
+        requires { k < 1024 }
+        requires { specs.All (λ y. y < 64 * k) (specs.values self.old) }
+        ensures values { specs.values self.new ≡ specs.values self.old ++ specs.interval (64 * k) 64 }
+    {
+        self.words[k] = 18446744073709551615u64;
+        self.count += 64;
+    }
+
+    /// The same store: the words copied one by one, and the count.
+    pub(crate) fn copy(&self) -> BitsetStore
+        ensures { result ≡ self.now }
+    {
+        let mut words = Vec::new();
+        words.reserve_exact(1024);
+        let mut i = 0;
+        while i < self.words.len() {
+            words.push(self.words[i]);
+            i += 1;
+        }
+        BitsetStore { words, count: self.count }
+    }
+
+    /// How many values both hold, word by word, allocating nothing.
+    pub(crate) fn and_len(&self, other: &BitsetStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        let _ = self.words.len();
+        let _ = other.words.len();
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < 1024 {
+            let w = self.words[i] & other.words[i];
+            count += w.count_ones() as usize;
+            i += 1;
+        }
+        count
+    }
+
+    /// How many of the 64 values of word `k` are present: its set bits.
+    pub(crate) fn word_count(&self, k: usize) -> usize
+        requires { k < 1024 }
+        ensures values { result ≡ length (specs.and (specs.interval (64 * k) 64) (specs.values self.now)) }
+        ensures bound { result ≤ 64 }
+    {
+        self.words[k].count_ones() as usize
     }
 
     /// Appends the 1,024 words, eight bytes each (`specs.container_bytes`).
@@ -204,37 +259,73 @@ impl BitsetStore {
         }
     }
 
-    /// The same values as an array store, by trying each 16-bit value.
-    pub fn to_array(&self) -> ArrayStore
-        ensures { specs.values result ≡ specs.values self.now }
+    /// The values, in order, word by word: each word is halved until no set
+    /// bit is left, so an empty word costs one test.
+    pub(crate) fn to_vec(&self) -> Vec<u16>
+        ensures { result ≡ specs.values self.now }
+        ensures sorted { specs.Ascending result }
     {
-        let mut out = ArrayStore::new();
+        let mut out = Vec::new();
         // Reading a field lets the proof see the store's invariant.
         let _ = self.words.len();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.insert(j as u16);
+        let mut i: usize = 0;
+        while i < 1024 {
+            let mut w = self.words[i];
+            let mut b: u32 = 0;
+            while b < 64 && w != 0 {
+                if w % 2 == 1 {
+                    out.push((i as u32 * 64 + b) as u16);
+                }
+                w = w / 2;
+                b += 1;
             }
-            j += 1;
+            i += 1;
         }
         out
     }
 
-    /// The same values as a run store, by trying each 16-bit value.
+    /// The same values as an array store, word by word.
+    pub fn to_array(&self) -> ArrayStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        ArrayStore::from_sorted(self.to_vec())
+    }
+
+    /// The same values as a run store, word by word: each value extends the
+    /// last run or starts a new one.
     pub fn to_runs(&self) -> RunStore
         ensures { specs.values result ≡ specs.values self.now }
     {
-        let mut out = RunStore::new();
+        let a = ArrayStore::from_sorted(self.to_vec());
+        a.to_runs()
+    }
+
+    /// The number of runs that the values make, from the top value down: a
+    /// value ends a run unless the next one is there. An empty word is
+    /// skipped whole.
+    pub(crate) fn run_count(&self) -> usize
+        ensures { result ≡ run_count (specs.values self.now) }
+    {
         // Reading a field lets the proof see the store's invariant.
         let _ = self.words.len();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.insert(j as u16);
+        let mut count: usize = 0;
+        let mut next = false;
+        let mut j: u32 = 65536;
+        while j > 0 {
+            if j % 64 == 0 && self.words[(j / 64 - 1) as usize] == 0 {
+                j -= 64;
+                next = false;
+            } else {
+                j -= 1;
+                let here = self.contains(j as u16);
+                if here {
+                    if !next {
+                        count += 1;
+                    }
+                }
+                next = here;
             }
-            j += 1;
         }
-        out
+        count
     }
 }

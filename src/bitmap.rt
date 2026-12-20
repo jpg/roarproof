@@ -46,7 +46,8 @@ impl RoaringBitmap {
     }
 
     /// Where the entry with this key is (`Ok`), or where it would go (`Err`),
-    /// by a linear scan.
+    /// by a binary search on the keys: those before `lo` are below `key`, and
+    /// those from `hi` on are above it.
     #[total]
     fn search(&self, key: u16) -> Result<usize, usize>
         ensures found {
@@ -59,18 +60,32 @@ impl RoaringBitmap {
         }
         ensures bound { elim result [ Ok i ↦ i < length self.now | Err i ↦ i ≤ length self.now ] }
     {
-        let mut i = 0;
-        while i < self.entries.len() {
-            let k = self.entries[i].0;
-            if k == key {
-                return Ok(i);
+        let n = self.entries.len();
+        // Values that come in order land at or after the last entry: check it
+        // first.
+        if n > 0 {
+            let last = self.entries[n - 1].0;
+            if last < key {
+                return Err(n);
             }
-            if key < k {
-                return Err(i);
+            if last == key {
+                return Ok(n - 1);
             }
-            i += 1;
         }
-        Err(i)
+        let mut lo = 0;
+        let mut hi = n;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let k = self.entries[mid].0;
+            if k < key {
+                lo = mid + 1;
+            } else if key < k {
+                hi = mid;
+            } else {
+                return Ok(mid);
+            }
+        }
+        Err(lo)
     }
 
     #[total]
@@ -229,6 +244,33 @@ impl RoaringBitmap {
             }
         }
         RoaringBitmap { entries: out }
+    }
+
+    /// How many values both bitmaps hold, counted container by container
+    /// without building the intersection: it allocates nothing.
+    pub fn and_len(&self, other: &RoaringBitmap) -> u64
+        ensures { result ≡ length (specs.and (specs.bitmap_values self.now) (specs.bitmap_values other.now)) }
+    {
+        let _ = self.count();
+        let _ = other.entries.len();
+        let mut total: u64 = 0;
+        let mut i = 0;
+        let mut j = 0;
+        while i < self.entries.len() && j < other.entries.len() {
+            let ka = self.entries[i].0;
+            let kb = other.entries[j].0;
+            if ka < kb {
+                i += 1;
+            } else if kb < ka {
+                j += 1;
+            } else {
+                let c = self.entries[i].1.and_len(&other.entries[j].1);
+                total += c as u64;
+                i += 1;
+                j += 1;
+            }
+        }
+        total
     }
 
     /// The values in exactly one of the bitmaps.
@@ -453,6 +495,8 @@ impl RoaringBitmap {
     {
         let _ = self.entries.len();
         let mut out = Vec::new();
+        // One allocation of the exact size, so that the pushes never grow it.
+        out.reserve_exact(self.serialized_size());
         if self.has_runs() {
             self.write_with_runs(&mut out);
         } else {

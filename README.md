@@ -194,14 +194,14 @@ and every conclusion is written after the numbers are in.
 
 **The setup**
 
-- **Machine:** one core of an AWS `m7i.2xlarge` (Intel Xeon, _tbd_), Amazon
+- **Machine:** one core of an AWS `m7i.2xlarge` (Intel Xeon Platinum 8488C), Amazon
   Linux 2023. It has AVX-512, which Rattle doesn't target, so CRoaring is
   measured twice: built for AVX2 only, and with its defaults.
 - **Implementations,** each pinned by version and hash:
 
   | Implementation | Version | Checked by |
   |---|---|---|
-  | roarproof (Rattle, `o3`) | this repository, _tbd_ | machine-checked proofs |
+  | roarproof (Rattle, `o3`) | this repository, task 06a's final commit (Rattle `3237c1496`) | machine-checked proofs |
   | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build | v5.7.1 | its tests |
   | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs) | 0.12.0 | its tests |
   | [Roaring for Go](https://github.com/RoaringBitmap/roaring) | v2.34.0 | its tests |
@@ -228,14 +228,16 @@ benchmarks until we understood it.
 
 | Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Go |
 |---|---|---|---|---|
-| roarproof | proved (milestone 5) | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring | _tbd_ | — | _tbd_ | _tbd_ |
-| roaring-rs | _tbd_ | _tbd_ | — | _tbd_ |
-| Go | _tbd_ | _tbd_ | _tbd_ | — |
+| roarproof | proved (milestone 5); 0 | 0 | 0 | 0 |
+| CRoaring | 0 | — | 0 | 0 |
+| roaring-rs | 0 | 0 | — | 0 |
+| Go | 0 | 0 | 0 | — |
 
-Each cell: mismatches out of _tbd_ sequences (seed _tbd_). We also read the two
+Each cell: mismatches out of 30,000 sequences (10,000 with seed 20261220 and
+20,000 with seed 1), or 120,000 result bitmaps. We also read the two
 [official test files](https://github.com/RoaringBitmap/RoaringFormatSpec/tree/master/testdata)
-and write them back byte for byte: _tbd_.
+and write them back byte for byte: all four do. Details are in
+[the task 06a report](docs/reports/06a-benchmarks.md#cross-reading-part-3).
 
 #### 1. Dense intersections
 
@@ -244,14 +246,25 @@ Nanoseconds per pair of containers:
 
 | Implementation | `and` | `and` count | `or` | `xor` | `andnot` |
 |---|---|---|---|---|---|
-| roarproof, scalar | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof, scalar | 866 (492) | 549 (268) | 867 (498) | 867 (498) | 879 (540) |
 | roarproof, `Simd` | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roarproof, `asm fn` (AVX2) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roarproof, `asm fn` (AVX-512 build) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring, AVX2 build | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring, default build (AVX-512) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| Roaring for Go | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring, AVX2 build | 986 (414) | 533 (183) | 908 (356) | 908 (363) | 908 (359) |
+| CRoaring, default build (AVX-512) | 2,820 (299) | 494 (78) | 2,737 (299) | 2,731 (293) | 2,740 (269) |
+| roaring-rs | 2,752 (819) | 732 (725) | 2,734 (820) | 2,737 (820) | 2,737 (820) |
+| Roaring for Go | 1,496 (1,042) | 510 (76) | 1,314 (1,033) | 1,495 (1,122) | 1,502 (1,115) |
+
+Each cell gives two figures:
+
+- **Outside the parentheses:** 256 pairs from two synthetic sets of
+  `[0, 2^24)` with p = 1/2, 2 MiB each. This workload is bound by memory.
+- **In parentheses:** one pair, which stays in the cache, so it compares the
+  kernels.
+
+The CPU is a Xeon Platinum 8488C, and each figure is the median of 7 passes.
+The minimum and maximum, and the same operations on the twelve real data
+sets, are in [the task 06a report](docs/reports/06a-benchmarks.md#1-dense-intersections).
 
 The count column uses each library's count-only call; ours is `and_len`,
 which counts without building the result.
@@ -265,7 +278,21 @@ which counts without building the result.
   verdict holds only on processors that have it, so this is a separate build of
   roarproof. CRoaring instead picks its kernel at run time.
 
-**What we found:** _to come._
+**What we found** (scalar code only, before task 06c):
+
+- **On 256 pairs we are already ahead of every library:** 866–879 ns
+  against 908–986 for CRoaring's AVX2 build.
+  - This workload is bound by memory.
+  - CRoaring's default build and roaring-rs lose about 1.8 µs per pair to
+    page faults, as glibc trims each freed 8 KiB result. With trimming off,
+    CRoaring's default build takes about 950 ns.
+  - The count is 11% behind CRoaring's default build (549 against 494).
+- **In the cache, the kernels show:**
+  - we are 1.2–1.5× slower than CRoaring's AVX2 build, and 1.5× slower on
+    the count;
+  - against AVX-512 we are 1.6–2.0× slower, and 3.4× on the count, where
+    Go's assembly popcount is equally fast.
+- **Neither target is met yet.** They are task 06c's.
 
 #### 2. Writing an existing bitmap
 
@@ -273,16 +300,26 @@ which counts without building the result.
 
 | Implementation | bitset-heavy | array-heavy | run-heavy | real data |
 |---|---|---|---|---|
-| roarproof | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| Roaring for Go | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| `memcpy` of the same bytes | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof | 1.10 | 2.41 | 1.32 | 1.48 |
+| CRoaring (AVX2 build / default build) | 15.0 / 15.2 | 8.24 / 8.13 | 9.97 / 10.1 | 7.32 / 6.97 |
+| roaring-rs | 14.6 | 8.92 | 2.32 | 5.73 |
+| Roaring for Go | 3.38 | 2.16 | 1.24 | 2.45 |
+| `memcpy` of the same bytes | 16.3 | 15.7 | 47.0 | 13.7 |
 
 **Target:** within 10% of `memcpy` on bitset-heavy bitmaps, and within 10% of
 the fastest library on the others.
 
-**What we found:** _to come._
+**What we found:**
+
+- **We miss the target by a wide margin:** 15× slower than `memcpy` on
+  bitsets, and 3.7–7.7× slower than the fastest library on the rest.
+- **The output is the same:** all five write identical bytes for every
+  input.
+- **Why we are slow:** our `serialize` pushes one byte at a time onto a
+  `Vec` that it sizes once up front. The others copy each container's
+  payload in bulk. Rattle's `Vec` has bulk appends with plain contracts
+  (`extend_from_bytes`, `extend_from_copies`), which `serialize` doesn't use
+  yet. This is the largest gap that task 06a left.
 
 #### 3. Building an index
 
@@ -294,11 +331,27 @@ per ID, allocations per bitmap, and output size relative to the smallest:
 |---|---|---|---|---|---|---|---|
 | roarproof `encode_sorted` | proved by the caller | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roarproof `encode_sorted_checked` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roarproof `from_slice` + `serialize` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof `from_slice` + `run_optimize` + `serialize` | any order | 6.50 | 6.28 | 8.59 | 8.21 | n/a (by design: a `Vec` per container) | +0 |
 | our two-pass encoder in C | trusted | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| Go `AddMany`, `RunOptimize`, `WriteTo` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | 5.78 | 4.23 | 4.16 | 4.46 | 703,546 / 5,898 / 25,612 | +0 |
+| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.55 | 3.32 | 3.46 | 3.93 | 457,203 / 3,336 / 19,103 | +0 |
+| Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 6.38 | 3.43 | 3.48 | 3.97 | 522,804 / 4,131 / 19,496 | +0 |
+
+In this table:
+
+- CRoaring is its AVX2 build; its default build is within 1%.
+- Allocations are per bitmap, for sparse / dense / run-heavy.
+- "+0" means no byte more than the smallest output, for every input.
+- Go writes with `ToBytes`, as the protocol says.
+- Peak memory, one process per input (sparse / dense / run-heavy, in MB,
+  including the loaded input):
+
+  | Implementation | sparse | dense | run-heavy |
+  |---|---|---|---|
+  | CRoaring | 90 | 40 | 142 |
+  | roaring-rs | 97 | 68 | 265 |
+  | Go | 184 | 69 | 267 |
+  | roarproof | 113 | 82 | 263 |
 
 Rattle's allocator has no counting hook, so roarproof's allocations are the
 ones its code makes by design, and every implementation's peak memory is
@@ -317,9 +370,17 @@ reported beside them.
 **What the C port tells us:** if it runs as fast as `encode_sorted`, the gain
 comes from the design, which any language could adopt, and the proofs add
 safety rather than speed. If Rattle is slower, the gap is what verification
-costs here. _To come._
+costs here. _To come (task 06b)._
 
-**What we found:** _to come._
+**What we found so far** (task 06a: before the encoder):
+
+- **Our generic path is 1.2–2.5× slower than the fastest library:**
+  `from_slice` builds container by container, value by value.
+- **Before task 06a's Part 4 it was 86–7,200× slower,** because of linear
+  searches and 65,536-step scans.
+- **The output is the same size everywhere:** every library writes the
+  same bytes.
+- **The encoder's targets are untested until task 06b.**
 
 [containers]: docs/reports/03-containers.md
 [bitmap]: docs/reports/04-bitmap-ops.md

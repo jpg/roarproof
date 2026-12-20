@@ -9,26 +9,13 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ,
     ⊤, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
-    array-impl-ArrayStore-insert-returns-clause-values-goal, array-impl-ArrayStore-remove-invariant_of-self-goal,
-    array-impl-ArrayStore-search-loop-i-preserved-goal
+    array-impl-ArrayStore-insert-returns-clause-values-goal, array-impl-ArrayStore-remove-invariant_of-self-goal
 from Rattle.roarproof.specs.Containers use values
 from Rattle.roarproof.specs.Lemmas.Arrays use After, Below, add_found, after_add, below_next, remove_found
 from Rattle.roarproof.specs.Lemmas.Model use wf_remove
 from Rattle.roarproof.specs.Model use WellFormed, add, remove
 from native.List use get_elem?
 from std.Path use ap, subst, sym, ◌∙◌
-
-pub array-impl-ArrayStore-search-loop-i-preserved {𝓁} : array-impl-ArrayStore-search-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-search-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let i = known.loop-i.i in
-    let v = known.element-value.value in
-    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref-v.ensures.value) in
-    let lt : v < known.args.x = omega only (known.if-v-x.is, known.if-x-v.is) in
-    let next : Below known.args.x (i + 1) vals =
-        below_next known.args.x vals i v known.loop-i.invariant.1 found lt in
-    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
-     subst (λ j. Below known.args.x j vals) (sym known.i.is) next)
 
 pub array-impl-ArrayStore-insert-returns-clause-values {𝓁} : array-impl-ArrayStore-insert-returns-clause-values-goal {𝓁}
 array-impl-ArrayStore-insert-returns-clause-values known =

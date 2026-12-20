@@ -1,0 +1,308 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for counting what two run stores share without looking at each
+-- value (task 06a, part 4, round 2): `RunStore::rank` counts the values below
+-- `p` run by run, and `RunStore::and_len_runs` adds, for each run of one
+-- store, the other's values below the run's end less those below its start.
+from RattleGenerated.Prelude use ThisTarget
+mod RunCount ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, ltb, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-rank-loop-k-preserved-goal, run-impl-RunStore-rank-returns-goal,
+    run-impl-RunStore-and_len_runs-overflow_sub-total-goal, run-impl-RunStore-and_len_runs-overflow_add-total-goal,
+    run-impl-RunStore-and_len_runs-loop-i-preserved-goal, run-impl-RunStore-and_len_runs-returns-goal
+from Rattle.roarproof.crate.proofs.AndLen use runs_next
+from Rattle.roarproof.specs.Containers use interval, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use runs_ascending
+from Rattle.roarproof.specs.Lemmas.FastPaths use filter_append
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, not_contains_below
+from Rattle.roarproof.specs.Lemmas.Runs use count_bound, length_interval
+from Rattle.roarproof.specs.Model use All, Ascending, and, contains, filter
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?, length-append, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Counting below `q`
+
+-- How many members of `t` are below `q`.
+abbrev pub below_count : ℕ → List ℕ → ℕ
+below_count q t = length (filter (λ y. ltb y q) t)
+
+pub tri : (a b : ℕ) → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))
+tri a b =
+    elim (ltb a b) as (λ c. ltb a b ≡ c → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))) [
+      true ↦ λ h. inl ((ltb-eq-true_iff a b).0 h)
+    | false ↦ λ h.
+        let ge = (ltb-eq-false_iff a b).0 h in
+        elim (ltb b a) as (λ c. ltb b a ≡ c → (a < b) ⊎ ((a ≡ b) ⊎ (b < a))) [
+          true ↦ λ h2. inr (inr ((ltb-eq-true_iff b a).0 h2))
+        | false ↦ λ h2. let le = (ltb-eq-false_iff b a).0 h2 in inr (inl (omega only (ge, le)))
+        ] refl
+    ] refl
+
+-- Nothing at or above `q` counts.
+pub none_below : (q : ℕ) (r : List ℕ) → All (λ z. q ≤ z) r → below_count q r ≡ 0
+none_below q [] h = refl
+none_below q (y ∷ r) h =
+    let f : ltb y q ≡ false = (ltb-eq-false_iff y q).1 (omega only (h.0)) in
+    ap (λ c. length (cond c (y ∷ filter (λ z. ltb z q) r) (filter (λ z. ltb z q) r))) f ∙ none_below q r h.1
+
+-- One more place below which to count: it adds `x` if `t` holds it.
+pub below_next : (x : ℕ) (t : List ℕ) → Ascending t
+    → below_count (x + 1) t ≡ below_count x t + length (and [ x ] t)
+below_next x [] asc = refl
+below_next x (y ∷ r) asc =
+    let IH = below_next x r asc.1 in
+    let Lq = λ (q : ℕ) (c : Bool). length (cond c (y ∷ filter (λ z. ltb z q) r) (filter (λ z. ltb z q) r)) in
+    elim (tri y x) [
+      inl lt ↦
+        let a : ltb y (x + 1) ≡ true = (ltb-eq-true_iff y (x + 1)).1 (omega only (lt)) in
+        let b : ltb y x ≡ true = (ltb-eq-true_iff y x).1 lt in
+        let c : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. absurd (omega only (e, lt))) in
+        let L : below_count (x + 1) (y ∷ r) ≡ suc (below_count (x + 1) r) = ap (Lq (x + 1)) a in
+        let M : below_count x (y ∷ r) ≡ suc (below_count x r) = ap (Lq x) b in
+        let C : length (and [ x ] (y ∷ r)) ≡ length (and [ x ] r) =
+            ap (λ d. length (cond (d || contains r x) [ x ] [])) c in
+        omega only (L, M, C, IH)
+    | inr rest ↦ elim rest [
+        inl same ↦
+          let all : All (λ z. x + 1 ≤ z) r = all_mono (λ z. y < z) (λ z. x + 1 ≤ z) (λ z h. omega only (h, same)) r asc.0 in
+          let all2 : All (λ z. x ≤ z) r = all_mono (λ z. y < z) (λ z. x ≤ z) (λ z h. omega only (h, same)) r asc.0 in
+          let a : ltb y (x + 1) ≡ true = (ltb-eq-true_iff y (x + 1)).1 (omega only (same)) in
+          let b : ltb y x ≡ false = (ltb-eq-false_iff y x).1 (omega only (same)) in
+          let c : eqb x y ≡ true = (eqb-eq-true_iff x y).1 (sym same) in
+          let L : below_count (x + 1) (y ∷ r) ≡ suc (below_count (x + 1) r) = ap (Lq (x + 1)) a in
+          let M : below_count x (y ∷ r) ≡ below_count x r = ap (Lq x) b in
+          let C : length (and [ x ] (y ∷ r)) ≡ 1 = ap (λ d. length (cond (d || contains r x) [ x ] [])) c in
+          let Z1 = none_below (x + 1) r all in
+          let Z2 = none_below x r all2 in
+          omega only (L, M, C, Z1, Z2)
+      | inr gt ↦
+          let all : All (λ z. x + 1 ≤ z) r = all_mono (λ z. y < z) (λ z. x + 1 ≤ z) (λ z h. omega only (h, gt)) r asc.0 in
+          let all2 : All (λ z. x ≤ z) r = all_mono (λ z. y < z) (λ z. x ≤ z) (λ z h. omega only (h, gt)) r asc.0 in
+          let above : All (λ z. x < z) (y ∷ r) = (gt, all_mono (λ z. y < z) (λ z. x < z) (λ z h. omega only (h, gt)) r asc.0) in
+          let a : ltb y (x + 1) ≡ false = (ltb-eq-false_iff y (x + 1)).1 (omega only (gt)) in
+          let b : ltb y x ≡ false = (ltb-eq-false_iff y x).1 (omega only (gt)) in
+          let nc : contains (y ∷ r) x ≡ false = not_contains_below x (y ∷ r) above in
+          let L : below_count (x + 1) (y ∷ r) ≡ below_count (x + 1) r = ap (Lq (x + 1)) a in
+          let M : below_count x (y ∷ r) ≡ below_count x r = ap (Lq x) b in
+          let C : length (and [ x ] (y ∷ r)) ≡ 0 = ap (λ d. length (cond d [ x ] [])) nc in
+          let Z1 = none_below (x + 1) r all in
+          let Z2 = none_below x r all2 in
+          omega only (L, M, C, Z1, Z2)
+      ]
+    ]
+
+-- The members of an ascending `t` in `[s, s + n)`: those below `s + n`, less
+-- those below `s`.
+pub below_span : (s n : ℕ) (t : List ℕ) → Ascending t
+    → below_count (s + n) t ≡ below_count s t + length (and (interval s n) t)
+below_span s zero t asc =
+    let e : s + 0 ≡ s = omega in
+    let w : below_count (s + 0) t ≡ below_count s t = ap (λ q. below_count q t) e in
+    let z : length (and (interval s zero) t) ≡ 0 = refl in
+    omega only (w, z)
+below_span s (suc n) t asc =
+    let IH = below_span s n t asc in
+    let step = below_next (s + n) t asc in
+    let e : s + suc n ≡ s + n + 1 = omega in
+    let w : below_count (s + suc n) t ≡ below_count (s + n + 1) t = ap (λ q. below_count q t) e in
+    let iv : interval s (suc n) ≡ interval s n ++ [ s + n ] = interval_snoc s n in
+    let parts : length (and (interval s (suc n)) t) ≡ length (and (interval s n) t) + length (and [ s + n ] t) =
+        ap (λ l. length (and l t)) iv ∙ ap length (filter_append (λ y. contains t y) (interval s n) [ s + n ])
+        ∙ length-append (and (interval s n) t) (and [ s + n ] t) in
+    omega only (IH, step, w, parts)
+  where
+    interval_snoc : (s n : ℕ) → interval s (suc n) ≡ interval s n ++ [ s + n ]
+    interval_snoc s zero = let e : s ≡ s + 0 = omega in ap (λ q. [ q ]) e
+    interval_snoc s (suc n) =
+        let e : suc s + n ≡ s + suc n = omega in
+        ap (λ l. s ∷ l) (interval_snoc (suc s) n ∙ ap (λ q. interval (suc s) n ++ [ q ]) e)
+
+-- How many of a run's values are below `p`.
+
+pub span_none : (p a m : ℕ) → p ≤ a → below_count p (interval a m) ≡ 0
+span_none p a zero h = refl
+span_none p a (suc m) h =
+    let f : ltb a p ≡ false = (ltb-eq-false_iff a p).1 (omega only (h)) in
+    ap (λ c. length (cond c (a ∷ filter (λ z. ltb z p) (interval (suc a) m)) (filter (λ z. ltb z p) (interval (suc a) m)))) f
+    ∙ span_none p (suc a) m (omega only (h))
+
+pub span_all : (p a m : ℕ) → a + m ≤ p → below_count p (interval a m) ≡ m
+span_all p a zero h = refl
+span_all p a (suc m) h =
+    let f : ltb a p ≡ true = (ltb-eq-true_iff a p).1 (omega only (h)) in
+    ap (λ c. length (cond c (a ∷ filter (λ z. ltb z p) (interval (suc a) m)) (filter (λ z. ltb z p) (interval (suc a) m)))) f
+    ∙ ap suc (span_all p (suc a) m (omega only (h)))
+
+pub span_part : (p a m : ℕ) → a ≤ p → p ≤ a + m → below_count p (interval a m) ≡ p - a
+span_part p a zero h1 h2 =
+    let z : below_count p (interval a zero) ≡ 0 = refl in
+    omega only (z, h1, h2)
+span_part p a (suc m) h1 h2 = elim (tri a p) [
+    inl lt ↦
+      let f : ltb a p ≡ true = (ltb-eq-true_iff a p).1 lt in
+      let s : below_count p (interval a (suc m)) ≡ suc (below_count p (interval (suc a) m)) =
+          ap (λ c. length (cond c (a ∷ filter (λ z. ltb z p) (interval (suc a) m)) (filter (λ z. ltb z p) (interval (suc a) m)))) f in
+      let r = span_part p (suc a) m (omega only (lt)) (omega only (h2)) in
+      omega only (s, r, lt)
+  | inr rest ↦
+      let z = span_none p a (suc m) (omega only (h1, rest)) in
+      omega only (z, h1, rest)
+  ]
+
+-- One more run.
+pub filter_runs_next : (P : ℕ → Bool) (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → get_elem? rs k ≡ Some r
+    → length (filter P (runs_values (take (k + 1) rs)))
+      ≡ length (filter P (runs_values (take k rs))) + length (filter P (interval r.0 (suc r.1)))
+filter_runs_next P rs k r found =
+    ap (λ l. length (filter P l)) (runs_next rs k r found)
+    ∙ ap length (filter_append P (runs_values (take k rs)) (interval r.0 (suc r.1)))
+    ∙ length-append (filter P (runs_values (take k rs))) (filter P (interval r.0 (suc r.1)))
+
+pub length_runs_next : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → get_elem? rs k ≡ Some r
+    → length (runs_values (take (k + 1) rs)) ≡ length (runs_values (take k rs)) + suc r.1
+length_runs_next rs k r found =
+    ap length (runs_next rs k r found) ∙ length-append (runs_values (take k rs)) (interval r.0 (suc r.1))
+    ∙ ap (λ n. length (runs_values (take k rs)) + n) (length_interval r.0 (suc r.1))
+
+filter_short : (P : ℕ → Bool) (s : List ℕ) → length (filter P s) ≤ length s
+filter_short P [] = omega
+filter_short P (x ∷ rest) =
+    let ih = filter_short P rest in
+    elim (P x) as (λ c. P x ≡ c → length (cond c (x ∷ filter P rest) (filter P rest)) ≤ suc (length rest)) [
+      true ↦ λ _. omega only (ih)
+    | false ↦ λ _. omega only (ih)
+    ] refl
+
+-- RunStore::rank
+
+pub run-impl-RunStore-rank-loop-k-preserved {𝓁} : run-impl-RunStore-rank-loop-k-preserved-goal {𝓁}
+run-impl-RunStore-rank-loop-k-preserved known =
+    let rs = known.fields_of-self.runs in
+    let p = known.args.p in
+    let k = known.loop-k.k in
+    let r = known.element-value.value in
+    let inv = known.loop-k.invariant in
+    let P = λ (y : ℕ). ltb y p in
+    let found : get_elem? rs k ≡ Some r = grind only (known.element-value.is, known.deref-a.ensures.value) in
+    let st = filter_runs_next P rs k r found in
+    let sl = length_runs_next rs k r found in
+    let ub : below_count p (interval r.0 (suc r.1)) ≤ suc r.1 =
+        let f = filter_short P (interval r.0 (suc r.1)) in
+        let li = length_interval r.0 (suc r.1) in
+        omega only (f, li) in
+    let bound : k + 1 ≤ length rs = omega only (known.loop-k-test.is, known.len.ensures.value) in
+    let ha = known.a.is in
+    let he = known.e.is in
+    elim known.if-a-p.branch [
+      inl way ↦ elim way.if-e-p.branch [
+          inl w2 ↦
+            let cnt = span_all p r.0 (suc r.1) (omega only (ha, he, w2.if-e-p.is)) in
+            rw known.k.is
+              (bound,
+               omega only (way.r-is, w2.r-is, w2.r.is, ha, he, st, cnt, inv.1),
+               omega only (way.r-is, w2.r-is, w2.r.is, ha, he, sl, inv.2))
+        | inr w2 ↦
+            let cnt = span_part p r.0 (suc r.1) (omega only (ha, way.if-a-p.is)) (omega only (ha, he, w2.if-e-p.is)) in
+            rw known.k.is
+              (bound,
+               omega only (way.r-is, w2.r-is, w2.r.is, ha, st, cnt, inv.1),
+               omega only (way.r-is, w2.r-is, w2.r.is, ha, he, w2.if-e-p.is, sl, inv.2))
+        ]
+    | inr way ↦
+        let cnt = span_none p r.0 (suc r.1) (omega only (ha, way.if-a-p.is)) in
+        rw known.k.is
+          (bound,
+           omega only (way.r-is, st, cnt, inv.1),
+           omega only (way.r-is, sl, inv.2))
+    ]
+
+pub run-impl-RunStore-rank-returns {𝓁} : run-impl-RunStore-rank-returns-goal {𝓁}
+run-impl-RunStore-rank-returns known =
+    let rs = known.fields_of-self.runs in
+    let p = known.args.p in
+    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    let ta : take known.loop-k.k rs ≡ rs =
+        take_of_length-le rs (omega only (known.loop-k-test.is, known.len.ensures.value)) in
+    known.loop-k.invariant.1 ∙ ap (λ l. below_count p (runs_values l)) ta ∙ ap (λ l. below_count p l) (sym same)
+
+-- RunStore::and_len_runs
+
+-- The count below a run's end, less the count below its start, is the
+-- number of the other's values in the run.
+span_key : (vb : List ℕ) (s l lo hi : ℕ) → Ascending vb → lo ≡ below_count s vb
+    → hi ≡ below_count (s + l + 1) vb → hi ≡ lo + length (and (interval s (suc l)) vb)
+span_key vb s l lo hi asc hl hh =
+    let e : s + l + 1 ≡ s + suc l = omega in
+    let w : below_count (s + l + 1) vb ≡ below_count (s + suc l) vb = ap (λ q. below_count q vb) e in
+    let b = below_span s (suc l) vb asc in
+    omega only (hl, hh, w, b)
+
+span_short : (vb : List ℕ) (s l : ℕ) → length (and (interval s (suc l)) vb) ≤ suc l
+span_short vb s l =
+    let f = filter_short (λ y. contains vb y) (interval s (suc l)) in
+    let li = length_interval s (suc l) in
+    omega only (f, li)
+
+pub run-impl-RunStore-and_len_runs-overflow_sub-total {𝓁} : run-impl-RunStore-and_len_runs-overflow_sub-total-goal {𝓁}
+run-impl-RunStore-and_len_runs-overflow_sub-total known =
+    let vb = values known.args.other.now in
+    let asc : Ascending vb = subst Ascending (sym (ap values known.fields_of-other.is))
+        (runs_ascending known.fields_of-other.runs known.invariant_of-other.ok) in
+    let r = known.element-value.value in
+    let key = span_key vb r.0 r.1 known.rank-lo.result known.rank-hi.result asc
+        known.rank-lo.ensures.value known.rank-hi.ensures.value in
+    omega only (key)
+
+pub run-impl-RunStore-and_len_runs-overflow_add-total {𝓁} : run-impl-RunStore-and_len_runs-overflow_add-total-goal {𝓁}
+run-impl-RunStore-and_len_runs-overflow_add-total known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let vb = values known.args.other.now in
+    let asc : Ascending vb = subst Ascending (sym (ap values known.fields_of-other.is))
+        (runs_ascending known.fields_of-other.runs known.invariant_of-other.ok) in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let key = span_key vb r.0 r.1 known.rank-lo.result known.rank-hi.result asc
+        known.rank-lo.ensures.value known.rank-hi.ensures.value in
+    let sh = span_short vb r.0 r.1 in
+    let sl = length_runs_next rs i r found in
+    let cb = count_bound rs (i + 1) known.invariant_of-self.ok in
+    omega only (key, sh, sl, cb, known.loop-i.invariant.2, known.wide_words.address_space)
+
+pub run-impl-RunStore-and_len_runs-loop-i-preserved {𝓁} : run-impl-RunStore-and_len_runs-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-and_len_runs-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let vb = values known.args.other.now in
+    let inv = known.loop-i.invariant in
+    let asc : Ascending vb = subst Ascending (sym (ap values known.fields_of-other.is))
+        (runs_ascending known.fields_of-other.runs known.invariant_of-other.ok) in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let key = span_key vb r.0 r.1 known.rank-lo.result known.rank-hi.result asc
+        known.rank-lo.ensures.value known.rank-hi.ensures.value in
+    let sh = span_short vb r.0 r.1 in
+    let sl = length_runs_next rs i r found in
+    let st : length (and (runs_values (take (i + 1) rs)) vb)
+           ≡ length (and (runs_values (take i rs)) vb) + length (and (interval r.0 (suc r.1)) vb) =
+        filter_runs_next (λ y. contains vb y) rs i r found in
+    rw known.i.is
+      (omega only (known.loop-i-test.is, known.len-2.ensures.value),
+       omega only (known.total.is, key, st, inv.1),
+       omega only (known.total.is, key, sh, sl, inv.2))
+
+pub run-impl-RunStore-and_len_runs-returns {𝓁} : run-impl-RunStore-and_len_runs-returns-goal {𝓁}
+run-impl-RunStore-and_len_runs-returns known =
+    let rs = known.fields_of-self.runs in
+    let vb = values known.args.other.now in
+    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    let ta : take known.loop-i.i rs ≡ rs =
+        take_of_length-le rs (omega only (known.loop-i-test.is, known.len-2.ensures.value)) in
+    known.loop-i.invariant.1 ∙ ap (λ l. length (and (runs_values l) vb)) ta ∙ ap (λ l. length (and l vb)) (sym same)
+

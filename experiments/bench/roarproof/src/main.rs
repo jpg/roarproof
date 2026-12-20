@@ -1,0 +1,524 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The roarproof harness (docs/bench/PROTOCOL.md), in the Rust dialect: its
+//! own arithmetic and indexing are checked at run time, and everything it
+//! measures is roarproof's verified code. Same commands and output as
+//! `../c/croaring_harness.c`:
+//!
+//!   H dense A.bin B.bin | successive SET.bin | write SET.bin | build SET.bin
+//!   H run SCRIPTS OUT | read IN OUT
+//!
+//! Each timed line is
+//!   RESULT impl workload input op per bytes allocs check rss_kb t1 .. t7
+//! with each pass's time in nanoseconds; `report.py` divides by `per`.
+
+use roarproof::bitmap::RoaringBitmap;
+use std::time::Instant;
+use std::vec::Vec;
+
+const IMPL: &str = "roarproof";
+
+fn words(bytes: &[u8]) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 4 <= bytes.len() {
+        out.push(
+            (bytes[i] as u32)
+                | ((bytes[i + 1] as u32) << 8)
+                | ((bytes[i + 2] as u32) << 16)
+                | ((bytes[i + 3] as u32) << 24),
+        );
+        i += 4;
+    }
+    out
+}
+
+fn read_words(path: &str) -> Vec<u32> {
+    let bytes = std::fs::read(path).unwrap();
+    words(&bytes)
+}
+
+/// The bitmaps of a set file: each one's IDs.
+fn load_sets(path: &str) -> Vec<Vec<u32>> {
+    let w = read_words(path);
+    let count = w[0] as usize;
+    let mut out = Vec::new();
+    let mut p = 1;
+    let mut i = 0;
+    while i < count {
+        let n = w[p] as usize;
+        let mut v = Vec::new();
+        let mut k = 0;
+        while k < n {
+            v.push(w[p + 1 + k]);
+            k += 1;
+        }
+        out.push(v);
+        p += 1 + n;
+        i += 1;
+    }
+    out
+}
+
+fn base_name(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut start = 0;
+    let mut end = bytes.len();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'/' {
+            start = i + 1;
+            end = bytes.len();
+        }
+        if bytes[i] == b'.' {
+            end = i;
+        }
+        i += 1;
+    }
+    let mut s = String::new();
+    let mut k = start;
+    while k < end {
+        s.push(bytes[k] as char);
+        k += 1;
+    }
+    s
+}
+
+/// Peak resident memory, from /proc/self/status (VmHWM, in kB).
+fn peak_rss_kb() -> u64 {
+    let bytes = match std::fs::read("/proc/self/status") {
+        Ok(b) => b,
+        Err(_) => return 0,
+    };
+    let key = b"VmHWM:";
+    let mut i = 0;
+    while i + key.len() <= bytes.len() {
+        let mut same = true;
+        let mut k = 0;
+        while k < key.len() {
+            if bytes[i + k] != key[k] {
+                same = false;
+                break;
+            }
+            k += 1;
+        }
+        if same {
+            let mut j = i + key.len();
+            let mut v: u64 = 0;
+            while j < bytes.len() && bytes[j] != b'\n' {
+                if bytes[j] >= b'0' && bytes[j] <= b'9' {
+                    v = v * 10 + (bytes[j] - b'0') as u64;
+                }
+                j += 1;
+            }
+            return v;
+        }
+        i += 1;
+    }
+    0
+}
+
+fn nanos(t0: &Instant) -> u64 {
+    let d = Instant::now().duration_since(*t0);
+    d.as_secs() * 1000000000 + d.subsec_nanos() as u64
+}
+
+fn report(workload: &str, input: &str, op: &str, per: u64, bytes: u64, check: u64, t: &[u64]) {
+    let mut line = String::new();
+    let mut i = 0;
+    while i < t.len() {
+        line.push_str(&format!(" {}", t[i]));
+        i += 1;
+    }
+    // Rattle's allocator has no counting hook: allocations are "n/a".
+    println!(
+        "RESULT {} {} {} {} {} {} n/a {} {}{}",
+        IMPL,
+        workload,
+        input,
+        op,
+        per,
+        bytes,
+        check,
+        peak_rss_kb(),
+        line
+    );
+}
+
+fn build_all(sets: &Vec<Vec<u32>>) -> Vec<RoaringBitmap> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < sets.len() {
+        let mut b = RoaringBitmap::from_slice(&sets[i]);
+        b.run_optimize();
+        out.push(b);
+        i += 1;
+    }
+    out
+}
+
+const OPS: [&str; 5] = ["and", "and_count", "or", "xor", "andnot"];
+
+fn apply(o: usize, a: &RoaringBitmap, b: &RoaringBitmap) -> RoaringBitmap {
+    if o == 0 {
+        a.and(b)
+    } else if o == 2 {
+        a.or(b)
+    } else if o == 3 {
+        a.xor(b)
+    } else {
+        a.andnot(b)
+    }
+}
+
+fn dense(pa: &str, pb: &str, reps: usize) {
+    let sa = load_sets(pa);
+    let a = build_all(&sa);
+    let b = build_all(&load_sets(pb));
+    // Container pairs: the keys of A. Each pass makes 25,600 pairs.
+    let mut pairs: u64 = 0;
+    let mut i = 0;
+    while i < sa[0].len() {
+        if i == 0 || sa[0][i] >> 16 != sa[0][i - 1] >> 16 {
+            pairs += 1;
+        }
+        i += 1;
+    }
+    let inner: u64 = 25600 / pairs;
+    let name = base_name(pa);
+    let nb = name.as_bytes();
+    let hot = nb.len() >= 3 && nb[nb.len() - 3] == b'h' && nb[nb.len() - 2] == b'o' && nb[nb.len() - 1] == b't';
+    let input = if hot { "hot" } else { "synthetic" };
+    let mut o = 0;
+    while o < 5 {
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut k = 0;
+            while k < inner {
+                if o == 1 {
+                    c += a[0].and_len(&b[0]);
+                } else {
+                    let x = apply(o, &a[0], &b[0]);
+                    c += x.len();
+                }
+                k += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c / inner;
+            r += 1;
+        }
+        report("dense", input, OPS[o], inner * pairs, 0, check, &t);
+        o += 1;
+    }
+}
+
+fn successive(path: &str, reps: usize) {
+    let b = build_all(&load_sets(path));
+    let mut o = 0;
+    while o < 5 {
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut i = 0;
+            while i + 1 < b.len() {
+                if o == 1 {
+                    c += b[i].and_len(&b[i + 1]);
+                } else {
+                    let x = apply(o, &b[i], &b[i + 1]);
+                    c += x.len();
+                }
+                i += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        report("successive", &base_name(path), OPS[o], 1000, 0, check, &t);
+        o += 1;
+    }
+}
+
+fn write_wl(path: &str, reps: usize) {
+    let b = build_all(&load_sets(path));
+    let mut t = Vec::new();
+    let mut bytes: u64 = 0;
+    let mut check: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            let _n = b[i].serialized_size();
+            out.push(b[i].serialize());
+            i += 1;
+        }
+        let dt = nanos(&t0);
+        let mut total: u64 = 0;
+        check = 0;
+        let mut i = 0;
+        while i < out.len() {
+            total += out[i].len() as u64;
+            check += out[i][0] as u64;
+            i += 1;
+        }
+        bytes = total;
+        if r > 0 {
+            t.push(dt);
+        }
+        r += 1;
+    }
+    report("write", &base_name(path), "serialize", 1, bytes, check, &t);
+}
+
+fn build(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut ids: u64 = 0;
+    let mut i = 0;
+    while i < sets.len() {
+        ids += sets[i].len() as u64;
+        i += 1;
+    }
+    let mut t = Vec::new();
+    let mut bytes: u64 = 0;
+    let mut check: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < sets.len() {
+            let mut b = RoaringBitmap::from_slice(&sets[i]);
+            b.run_optimize();
+            out.push(b.serialize());
+            i += 1;
+        }
+        let dt = nanos(&t0);
+        let mut total: u64 = 0;
+        check = 0;
+        let mut i = 0;
+        while i < out.len() {
+            total += out[i].len() as u64;
+            check += out[i][0] as u64;
+            i += 1;
+        }
+        bytes = total;
+        if r > 0 {
+            t.push(dt);
+        }
+        r += 1;
+    }
+    report("build", &base_name(path), "from_slice+run_optimize+serialize", ids, bytes, check, &t);
+}
+
+fn put_u32(out: &mut Vec<u8>, v: u32) {
+    out.push((v & 255) as u8);
+    out.push(((v >> 8) & 255) as u8);
+    out.push(((v >> 16) & 255) as u8);
+    out.push(((v >> 24) & 255) as u8);
+}
+
+fn run_scripts(inp: &str, outp: &str) {
+    let w = read_words(inp);
+    let mut out: Vec<u8> = Vec::new();
+    let count = w[0] as usize;
+    let mut p = 1;
+    let mut t = 0;
+    while t < count {
+        let mut pool: Vec<RoaringBitmap> = Vec::new();
+        let mut k = 0;
+        while k < 4 {
+            pool.push(RoaringBitmap::new());
+            k += 1;
+        }
+        let m = w[p] as usize;
+        p += 1;
+        let mut k = 0;
+        while k < m {
+            let code = w[p] & 255;
+            let a = ((w[p] >> 8) & 255) as usize;
+            let q = ((w[p] >> 16) & 255) as usize;
+            let x = w[p + 1];
+            let y = w[p + 2];
+            if code == 1 {
+                pool[a].insert(x);
+            } else if code == 2 {
+                pool[a].remove(x);
+            } else if code == 3 {
+                let mut v = x as u64;
+                while v < (x as u64) + (y as u64) {
+                    pool[a].insert(v as u32);
+                    v += 1;
+                }
+            } else if code >= 4 && code <= 7 {
+                let r = if code == 4 {
+                    pool[q].and(&pool[x as usize])
+                } else if code == 5 {
+                    pool[q].or(&pool[x as usize])
+                } else if code == 6 {
+                    pool[q].xor(&pool[x as usize])
+                } else {
+                    pool[q].andnot(&pool[x as usize])
+                };
+                pool[a] = r;
+            } else if code == 8 {
+                let v = pool[a].to_vec();
+                let mut i = 0;
+                while i < v.len() && i < x as usize {
+                    pool[a].remove(v[i]);
+                    i += 1;
+                }
+            } else if code == 9 {
+                pool[a].run_optimize();
+            } else {
+                panic!("bad op");
+            }
+            p += 3;
+            k += 1;
+        }
+        let mut k = 0;
+        while k < 4 {
+            let bytes = pool[k].serialize();
+            put_u32(&mut out, bytes.len() as u32);
+            out.extend_from_slice(&bytes);
+            k += 1;
+        }
+        t += 1;
+    }
+    std::fs::write(outp, out).unwrap();
+}
+
+fn read_blobs(inp: &str, outp: &str) {
+    let bytes = std::fs::read(inp).unwrap();
+    let mut out: Vec<u8> = Vec::new();
+    let mut p = 0;
+    while p + 4 <= bytes.len() {
+        let len = (bytes[p] as usize)
+            | ((bytes[p + 1] as usize) << 8)
+            | ((bytes[p + 2] as usize) << 16)
+            | ((bytes[p + 3] as usize) << 24);
+        p += 4;
+        let blob = &bytes[p..p + len];
+        match RoaringBitmap::deserialize(blob) {
+            None => put_u32(&mut out, 0xffffffff),
+            Some(b) => {
+                let v = b.to_vec();
+                put_u32(&mut out, v.len() as u32);
+                let mut i = 0;
+                while i < v.len() {
+                    put_u32(&mut out, v[i]);
+                    i += 1;
+                }
+            }
+        }
+        p += len;
+    }
+    std::fs::write(outp, out).unwrap();
+}
+
+const REAL: [&str; 12] = [
+    "census-income",
+    "census-income_srt",
+    "census1881",
+    "census1881_srt",
+    "dimension_003",
+    "dimension_008",
+    "dimension_033",
+    "uscensus2000",
+    "weather_sept_85",
+    "weather_sept_85_srt",
+    "wikileaks-noquotes",
+    "wikileaks-noquotes_srt",
+];
+const SYNTH: [&str; 3] = ["sparse", "dense1", "runs"];
+
+/// Every workload on every input of `dir`, in one process. `what` is all,
+/// dense, successive, write or build.
+fn suite(dir: &str, what: &str, reps: usize) {
+    let all = what == "all";
+    if all || what == "dense" {
+        dense(&format!("{}/dense1.bin", dir), &format!("{}/dense2.bin", dir), reps);
+        dense(&format!("{}/dense1_hot.bin", dir), &format!("{}/dense2_hot.bin", dir), reps);
+    }
+    if all || what == "successive" {
+        let mut i = 0;
+        while i < REAL.len() {
+            successive(&format!("{}/{}.bin", dir, REAL[i]), reps);
+            i += 1;
+        }
+    }
+    let mut w = 0;
+    while w < 2 {
+        let name = if w == 1 { "build" } else { "write" };
+        if all || what == name {
+            let mut i = 0;
+            while i < SYNTH.len() + REAL.len() {
+                let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
+                let path = format!("{}/{}.bin", dir, input);
+                if w == 1 {
+                    build(&path, reps);
+                } else {
+                    write_wl(&path, reps);
+                }
+                i += 1;
+            }
+        }
+        w += 1;
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut n = args.len();
+    // A last argument of digits is the number of timed passes (default 7).
+    let mut reps: usize = 7;
+    if n >= 3 && args[1] != "run" && args[1] != "read" {
+        let last = args[n - 1].as_bytes();
+        let mut all_digits = last.len() > 0;
+        let mut v: usize = 0;
+        let mut i = 0;
+        while i < last.len() {
+            if last[i] < b'0' || last[i] > b'9' {
+                all_digits = false;
+                break;
+            }
+            v = v * 10 + (last[i] - b'0') as usize;
+            i += 1;
+        }
+        if all_digits && v >= 1 && v <= 64 {
+            reps = v;
+            n -= 1;
+        }
+    }
+    if n == 4 && args[1] == "suite" {
+        suite(&args[2], &args[3], reps);
+    } else if n == 4 && args[1] == "dense" {
+        dense(&args[2], &args[3], reps);
+    } else if n == 3 && args[1] == "successive" {
+        successive(&args[2], reps);
+    } else if n == 3 && args[1] == "write" {
+        write_wl(&args[2], reps);
+    } else if n == 3 && args[1] == "build" {
+        build(&args[2], reps);
+    } else if n == 4 && args[1] == "run" {
+        run_scripts(&args[2], &args[3]);
+    } else if n == 4 && args[1] == "read" {
+        read_blobs(&args[2], &args[3]);
+    } else {
+        println!("usage: see the head of main.rs");
+        std::process::exit(2);
+    }
+}

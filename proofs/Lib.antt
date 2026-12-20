@@ -15,15 +15,10 @@ from Rattle.roarproof.specs.Lemmas.Model use all_mono, by_cond, wf_add, wf_remov
 
 pub mod Array
 pub from Rattle.roarproof.crate.proofs.Array use
-    array-impl-ArrayStore-insert-returns-clause-values, array-impl-ArrayStore-remove-invariant_of-self,
-    array-impl-ArrayStore-search-loop-i-preserved
+    array-impl-ArrayStore-insert-returns-clause-values, array-impl-ArrayStore-remove-invariant_of-self
 pub mod Run
 pub from Rattle.roarproof.crate.proofs.Run use
-    run-impl-RunStore-len-returns, run-impl-RunStore-runs_len-returns-clause-count,
-    run-impl-RunStore-search-loop-i-preserved,
-    run-impl-RunStore-search-returns-clause-member, run-impl-RunStore-search-returns-clause-missing,
-    run-impl-RunStore-search-returns-then-x-l-clause-member, run-impl-RunStore-search-returns-clause-sorted,
-    run-impl-RunStore-search-returns-then-x-l-clause-sorted, run-impl-RunStore-search-returns-then-x-s-clause-sorted
+    run-impl-RunStore-len-returns, run-impl-RunStore-runs_len-returns-clause-count
 pub mod RunEdit
 pub from Rattle.roarproof.crate.proofs.RunEdit use
     run-impl-RunStore-insert_at-invariant_of-self, run-impl-RunStore-insert_at-invariant_of-self-2,
@@ -46,15 +41,12 @@ pub from Rattle.roarproof.crate.proofs.Bitset use
 pub mod Convert
 pub from Rattle.roarproof.crate.proofs.Convert use
     array-impl-ArrayStore-to_bitset-loop-i-preserved, array-impl-ArrayStore-to_bitset-returns,
-    array-impl-ArrayStore-to_runs-loop-i-preserved, array-impl-ArrayStore-to_runs-returns,
-    bitset-impl-BitsetStore-to_array-loop-j-preserved, bitset-impl-BitsetStore-to_array-returns,
-    bitset-impl-BitsetStore-to_runs-loop-j-preserved, bitset-impl-BitsetStore-to_runs-returns,
-    run-impl-RunStore-to_array-loop-j-preserved, run-impl-RunStore-to_array-returns,
-    run-impl-RunStore-to_bitset-loop-j-preserved, run-impl-RunStore-to_bitset-returns
+    array-impl-ArrayStore-to_runs-loop-i-preserved, array-impl-ArrayStore-to_runs-returns
 
 pub mod Merge
 pub from Rattle.roarproof.crate.proofs.Merge use
     merge-and-loop-i-preserved, merge-and-returns-clause-values, merge-and-returns-clause-sorted,
+    merge-and_len-overflow_add-count, merge-and_len-loop-i-preserved, merge-and_len-returns,
     merge-andnot-loop-i-preserved, merge-andnot-left-preserved, merge-andnot-returns-clause-values,
     merge-andnot-returns-clause-sorted,
     merge-or-loop-i-preserved, merge-or-left-preserved, merge-or-right-preserved,
@@ -67,17 +59,12 @@ pub from Rattle.roarproof.crate.proofs.Values use
     array-impl-ArrayStore-from_sorted-invariant_of-result,
     array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
-    container-impl-Container-scan-loop-j-preserved, container-impl-Container-scan-returns,
     container-impl-Container-and-and-2-requires, container-impl-Container-andnot-andnot-2-requires,
     container-impl-Container-or-or-2-requires, container-impl-Container-xor-xor-2-requires,
     container-impl-Container-copy-from_sorted-requires
 
 pub mod Bitmap
 pub from Rattle.roarproof.crate.proofs.Bitmap use
-    bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found,
-    bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing,
-    bitmap-impl-RoaringBitmap-search-loop-i-preserved,
-    bitmap-impl-RoaringBitmap-search-returns-clause-missing,
     bitmap-impl-RoaringBitmap-contains-returns,
     bitmap-impl-RoaringBitmap-len-overflow_add-total,
     bitmap-impl-RoaringBitmap-len-loop-i-preserved,
@@ -106,9 +93,23 @@ pub from Rattle.roarproof.crate.proofs.Words use
 
 pub mod FastPaths
 pub from Rattle.roarproof.crate.proofs.FastPaths use
-    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-requires,
+    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-2-requires,
     container-impl-Container-keep_in-returns-clause-values,
-    container-impl-Container-and-returns-then-not-self_array-clause-values
+    container-impl-Container-and-returns-then-not-self_array-clause-values,
+    container-impl-Container-keep_out-loop-i-preserved, container-impl-Container-keep_out-from_sorted-2-requires,
+    container-impl-Container-keep_out-returns-clause-values,
+    array-impl-ArrayStore-and_bits-loop-i-preserved, array-impl-ArrayStore-and_bits-returns-clause-values,
+    array-impl-ArrayStore-and_bits-returns-clause-sorted,
+    array-impl-ArrayStore-andnot_bits-loop-i-preserved, array-impl-ArrayStore-andnot_bits-returns-clause-values,
+    array-impl-ArrayStore-andnot_bits-returns-clause-sorted,
+    array-impl-ArrayStore-or_into-loop-i-init, array-impl-ArrayStore-or_into-loop-i-preserved,
+    array-impl-ArrayStore-or_into-returns-clause-right, array-impl-ArrayStore-or_into-returns-clause-left,
+    array-impl-ArrayStore-clear_from-loop-i-init, array-impl-ArrayStore-clear_from-loop-i-preserved,
+    array-impl-ArrayStore-clear_from-returns,
+    array-impl-ArrayStore-and_search-loop-i-preserved, array-impl-ArrayStore-and_search-returns-clause-values,
+    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted,
+    array-impl-ArrayStore-flip_into-loop-i-init, array-impl-ArrayStore-flip_into-loop-i-preserved,
+    array-impl-ArrayStore-flip_into-returns-clause-right, array-impl-ArrayStore-flip_into-returns-clause-left
 
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
@@ -219,6 +220,91 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-impl-View-a-walk_contains-returns,
     view-find_key-loop-i-preserved, view-find_key-returns,
     view-jump_has-container_has-requires, view-jump_has-returns
+
+pub mod AndLen
+pub from Rattle.roarproof.crate.proofs.AndLen use
+    bitset-impl-BitsetStore-and_len-loop-i-preserved, bitset-impl-BitsetStore-and_len-returns,
+    array-impl-ArrayStore-count_in-loop-i-preserved, array-impl-ArrayStore-count_in-returns,
+    run-impl-RunStore-count_in-loop-k-init, run-impl-RunStore-count_in-cast-s-2,
+    run-impl-RunStore-count_in-overflow_add-count, run-impl-RunStore-count_in-loop-k-preserved,
+    run-impl-RunStore-count_in-loop-i-preserved, run-impl-RunStore-count_in-returns,
+    container-impl-Container-and_len-returns-clause-values, container-impl-Container-and_len-returns-clause-bound,
+    bitmap-impl-RoaringBitmap-and_len-loop-i-preserved, bitmap-impl-RoaringBitmap-and_len-returns
+
+pub mod Speed
+pub from Rattle.roarproof.crate.proofs.Speed use
+    array-impl-ArrayStore-push_last-invariant_of-self, array-impl-ArrayStore-push_last-returns-clause-values,
+    array-impl-ArrayStore-run_count-loop-i-preserved,
+    array-impl-ArrayStore-to_runs-push_last-requires,
+    bitset-impl-BitsetStore-run_count-loop-j-preserved, bitset-impl-BitsetStore-run_count-returns,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-run_size,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-array_size,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-bitset_size,
+    container-impl-Container-optimize-returns-then-n-other-clause-run_size,
+    container-impl-Container-optimize-returns-then-n-other-clause-array_size,
+    run-impl-RunStore-push_last-insert_at-requires
+
+pub mod Search
+pub from Rattle.roarproof.crate.proofs.Search use
+    bitmap-impl-RoaringBitmap-search-loop-lo-init, bitmap-impl-RoaringBitmap-search-loop-lo-preserved,
+    bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found,
+    bitmap-impl-RoaringBitmap-search-returns-clause-missing,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-missing,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-member,
+    array-impl-ArrayStore-search-returns-then-last-x-2-clause-found,
+    array-impl-ArrayStore-search-loop-lo-init,array-impl-ArrayStore-search-loop-lo-preserved,
+    array-impl-ArrayStore-search-returns-else-x-v-clause-found,
+    array-impl-ArrayStore-search-returns-clause-missing, array-impl-ArrayStore-search-returns-clause-member,
+    run-impl-RunStore-search-loop-lo-init, run-impl-RunStore-search-loop-lo-preserved,
+    run-impl-RunStore-search-returns-then-x-l-clause-member,
+    run-impl-RunStore-search-returns-then-x-l-clause-sorted, run-impl-RunStore-search-returns-clause-sorted
+
+pub mod Expand
+pub from Rattle.roarproof.crate.proofs.Expand use
+    run-impl-RunStore-to_vec-loop-k-init, run-impl-RunStore-to_vec-cast-s-2,
+    run-impl-RunStore-to_vec-loop-k-preserved, run-impl-RunStore-to_vec-loop-i-preserved,
+    run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted,
+    bitset-impl-BitsetStore-to_vec-loop-b-init, bitset-impl-BitsetStore-to_vec-loop-b-preserved,
+    bitset-impl-BitsetStore-to_vec-loop-i-preserved, bitset-impl-BitsetStore-to_vec-returns,
+    bitset-impl-BitsetStore-copy-loop-i-preserved, bitset-impl-BitsetStore-copy-invariant_of-result,
+    bitset-impl-BitsetStore-copy-returns,
+    run-impl-RunStore-copy-loop-i-preserved, run-impl-RunStore-copy-invariant_of-result,
+    run-impl-RunStore-copy-returns
+
+pub mod RunMerge
+pub from Rattle.roarproof.crate.proofs.RunMerge use
+    run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a, run-impl-RunStore-and_len_merge-loop-i-preserved,
+    run-impl-RunStore-and_len_merge-returns,
+    run-impl-RunStore-push_run-invariant_of-self, run-impl-RunStore-push_run-returns-clause-values,
+    run-impl-RunStore-and_runs-push_run-requires, run-impl-RunStore-and_runs-loop-i-preserved,
+    run-impl-RunStore-and_runs-returns,
+    run-impl-RunStore-count_sorted-overflow_add-count, run-impl-RunStore-count_sorted-loop-i-preserved,
+    run-impl-RunStore-count_sorted-returns,
+    run-impl-RunStore-or_runs-loop-i-init, run-impl-RunStore-or_runs-loop-i-preserved,
+    run-impl-RunStore-or_runs-returns,
+    run-impl-RunStore-complement-loop-i-init, run-impl-RunStore-complement-loop-i-preserved,
+    run-impl-RunStore-complement-returns, run-impl-RunStore-andnot_runs-returns
+pub mod RunCount
+pub from Rattle.roarproof.crate.proofs.RunCount use
+    run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,
+    run-impl-RunStore-and_len_runs-overflow_sub-total, run-impl-RunStore-and_len_runs-overflow_add-total,
+    run-impl-RunStore-and_len_runs-loop-i-preserved, run-impl-RunStore-and_len_runs-returns
+
+pub mod Fill
+pub from Rattle.roarproof.crate.proofs.Fill use
+    bitset-impl-BitsetStore-fill_word-overflow_add-count, bitset-impl-BitsetStore-fill_word-invariant_of-self,
+    bitset-impl-BitsetStore-fill_word-returns-clause-values,
+    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-fill_word-requires,
+    run-impl-RunStore-to_bitset-cast-x-else-x-eq0, run-impl-RunStore-to_bitset-loop-x-preserved,
+    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns,
+    bitset-impl-BitsetStore-word_count-returns-clause-values,
+    run-impl-RunStore-count_in_bits-loop-x-init, run-impl-RunStore-count_in_bits-word_count-requires,
+    run-impl-RunStore-count_in_bits-overflow_add-count, run-impl-RunStore-count_in_bits-cast-x-else-x-eq0,
+    run-impl-RunStore-count_in_bits-overflow_add-count-then-contains,
+    run-impl-RunStore-count_in_bits-loop-x-preserved, run-impl-RunStore-count_in_bits-loop-i-preserved,
+    run-impl-RunStore-count_in_bits-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

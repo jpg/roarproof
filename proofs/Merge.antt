@@ -16,8 +16,10 @@ from Rattle.roarproof.crate.needs use
     merge-or-loop-i-preserved-goal, merge-or-left-preserved-goal, merge-or-right-preserved-goal,
     merge-or-returns-clause-values-goal, merge-or-returns-clause-sorted-goal,
     merge-xor-loop-i-preserved-goal, merge-xor-left-preserved-goal, merge-xor-right-preserved-goal,
-    merge-xor-returns-clause-values-goal, merge-xor-returns-clause-sorted-goal
-from Rattle.roarproof.specs.Model use Ascending, and, andnot, or, xor
+    merge-xor-returns-clause-values-goal, merge-xor-returns-clause-sorted-goal,
+    merge-and_len-overflow_add-count-goal, merge-and_len-loop-i-preserved-goal, merge-and_len-returns-goal
+from Rattle.roarproof.crate.proofs.AndLen use length_filter
+from Rattle.roarproof.specs.Model use Ascending, and, andnot, contains, or, xor
 from Rattle.roarproof.specs.Lemmas.Merge use asc_and, asc_andnot, asc_or, asc_xor
 from Rattle.roarproof.specs.Lemmas.MergeAt use
     and_done_at, and_eq_at, and_gt_at, and_lt_at,
@@ -50,8 +52,8 @@ merge-and-loop-i-preserved known =
     let x = known.element-a.value in
     let y = known.element-b.value in
     let inv = known.loop-i.invariant in
-    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
-    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let la : i < length a = grind only (known.if-i-n.is, known.len-n.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-m.is, known.len-m.ensures.value) in
     let ha = known.requires.0 in
     let hb = known.requires.1 in
     let fx = known.element-a.is in
@@ -77,9 +79,9 @@ merge-and-returns-clause-values known =
     let a = known.args.a.now in
     let b = known.args.b.now in
     let inv = known.loop-i.invariant in
-    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
-          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
-        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
         ] in
     ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over)
 
@@ -88,9 +90,9 @@ merge-and-returns-clause-sorted known =
     let a = known.args.a.now in
     let b = known.args.b.now in
     let inv = known.loop-i.invariant in
-    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
-          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
-        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
         ] in
     let e = ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over) in
     subst Ascending (sym e) (asc_and a b known.requires.0 known.requires.1)
@@ -309,3 +311,61 @@ merge-xor-returns-clause-sorted known =
     let le : length b ≤ known.right.j = grind only (known.right-test.is, known.len-3.ensures.value) in
     let e = ended known.right.out _ (xor a b) inv.2 (xor_done_at a b known.left.i known.right.j inv.0 le) in
     subst Ascending (sym e) (asc_xor a b known.requires.0 known.requires.1)
+
+-- and_len: the same walk, counting.
+
+pub merge-and_len-overflow_add-count {𝓁} : merge-and_len-overflow_add-count-goal {𝓁}
+merge-and_len-overflow_add-count known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let inv = known.loop-i.invariant in
+    let x = known.element-a.value in
+    let e = and_eq_at a b i j x known.element-b.value known.requires.0 known.requires.1 known.element-a.is
+        known.element-b.is known.if-x-y.is known.if-y-x.is in
+    let l = ap length e in
+    let f = length_filter (λ y. contains b y) a in
+    omega only (inv.2, l, f, known.ranges.a-length, known.wide_words.address_space)
+
+pub merge-and_len-loop-i-preserved {𝓁} : merge-and_len-loop-i-preserved-goal {𝓁}
+merge-and_len-loop-i-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.loop-i.invariant in
+    let la : i < length a = grind only (known.if-i-n.is, known.len-n.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-m.is, known.len-m.ensures.value) in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = ap length (and_lt_at a b i j x y ha hb fx fy way.if-x-y.is) in
+        rw (way.count-is, way.i-is, way.i.is, way.j-is) (omega, omega, omega only (inv.2, e))
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = ap length (and_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) in
+            rw (way.count-is, way.i-is, way.j-is, w2.count-is, w2.i-is, w2.j-is, w2.j.is) (omega, omega, omega only (inv.2, e))
+        | inr w2 ↦
+            let e = ap length (and_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) in
+            rw (way.count-is, way.i-is, way.j-is, w2.count-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is, w2.count.is)
+              (omega, omega, omega only (inv.2, e))
+        ]
+    ]
+
+pub merge-and_len-returns {𝓁} : merge-and_len-returns-goal {𝓁}
+merge-and_len-returns known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
+        ] in
+    let e = ap length (and_done_at a b known.loop-i.i known.loop-i.j over) in
+    omega only (inv.2, e)

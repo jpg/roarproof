@@ -6,11 +6,13 @@ use core::marker::Model;
 use std::vec::Vec;
 
 use crate::bitset::BitsetStore;
+use crate::container::Container;
 use crate::run::RunStore;
 
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
 ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsArray };
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
 
 #[derive(Drop)]
 pub struct ArrayStore {
@@ -68,7 +70,8 @@ impl ArrayStore {
         self.vals.len()
     }
 
-    /// Where `x` is (`Ok`), or where it would go (`Err`), by a linear scan.
+    /// Where `x` is (`Ok`), or where it would go (`Err`), by a binary search:
+    /// the values before `lo` are below `x`, and those from `hi` on are above it.
     #[total]
     fn search(&self, x: u16) -> Result<usize, usize>
         ensures found {
@@ -86,18 +89,32 @@ impl ArrayStore {
             ]
         }
     {
-        let mut i = 0;
-        while i < self.vals.len() {
-            let v = self.vals[i];
-            if v == x {
-                return Ok(i);
+        let n = self.vals.len();
+        // Values that come in order go at or after the last value: check it
+        // first.
+        if n > 0 {
+            let last = self.vals[n - 1];
+            if last < x {
+                return Err(n);
             }
-            if x < v {
-                return Err(i);
+            if last == x {
+                return Ok(n - 1);
             }
-            i += 1;
         }
-        Err(i)
+        let mut lo = 0;
+        let mut hi = n;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let v = self.vals[mid];
+            if v < x {
+                lo = mid + 1;
+            } else if x < v {
+                hi = mid;
+            } else {
+                return Ok(mid);
+            }
+        }
+        Err(lo)
     }
 
     #[total]
@@ -123,6 +140,34 @@ impl ArrayStore {
         }
     }
 
+    /// Adds `x`, which is above every value, at the end without a search.
+    #[total]
+    pub(crate) fn push_last(&mut self, x: u16)
+        requires { specs.All (λ y. y < x) (specs.values self.old) }
+        ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+    {
+        self.vals.push(x);
+    }
+
+    /// The number of runs that the values make, from the last value down:
+    /// a value ends a run unless the next value follows it straight on.
+    pub(crate) fn run_count(&self) -> usize
+        ensures { result ≡ run_count (specs.values self.now) }
+    {
+        let n = self.vals.len();
+        let mut count: usize = 0;
+        let mut i = n;
+        while i > 0 {
+            i -= 1;
+            if i + 1 == n {
+                count += 1;
+            } else if self.vals[i] as u32 + 1 != self.vals[i + 1] as u32 {
+                count += 1;
+            }
+        }
+        count
+    }
+
     #[total]
     pub fn remove(&mut self, x: u16) -> bool
         ensures values { specs.values self.new ≡ specs.remove x (specs.values self.old) }
@@ -135,6 +180,195 @@ impl ArrayStore {
             }
             Err(_) => false,
         }
+    }
+
+    /// The values in both arrays, merged straight from the two stores.
+    pub(crate) fn and_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.and (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        let n = self.vals.len();
+        let m = other.vals.len();
+        if n < m / 64 {
+            return self.and_search(other);
+        }
+        if m < n / 64 {
+            return other.and_search(self);
+        }
+        crate::merge::and(&self.vals, &other.vals)
+    }
+
+    /// The values in this array and not in `other`, merged straight from the
+    /// two stores.
+    pub(crate) fn andnot_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::andnot(&self.vals, &other.vals)
+    }
+
+    /// The values in either array, merged straight from the two stores.
+    pub(crate) fn or_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.or (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::or(&self.vals, &other.vals)
+    }
+
+    /// The values in exactly one array, merged straight from the two stores.
+    pub(crate) fn xor_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::xor(&self.vals, &other.vals)
+    }
+
+    /// How many values both arrays hold: one walk over both, allocating
+    /// nothing.
+    pub(crate) fn and_len(&self, other: &ArrayStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        crate::merge::and_len(&self.vals, &other.vals)
+    }
+
+    /// The values a much larger array also holds, by a binary search in it
+    /// for each value of this one; the output is reserved once, to this
+    /// array's length.
+    pub(crate) fn and_search(&self, b: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.and (specs.values self.now) (specs.values b.now) }
+        ensures flipped { result ≡ specs.and (specs.values b.now) (specs.values self.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        let n = self.vals.len();
+        let mut out: Vec<u16> = Vec::new();
+        out.reserve_exact(n);
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if b.contains(x) {
+                out.push(x);
+            }
+            i += 1;
+        }
+        // Reading a field lets the proof see the other array's invariant.
+        let _ = b.vals.len();
+        out
+    }
+
+    /// The values the bitset also holds, by one test of a bit per value;
+    /// the output is reserved once, to the array's length.
+    pub(crate) fn and_bits(&self, b: &BitsetStore) -> Vec<u16>
+        ensures values { result ≡ specs.and (specs.values self.now) (specs.values b.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        let n = self.vals.len();
+        let mut out: Vec<u16> = Vec::new();
+        out.reserve_exact(n);
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if b.contains(x) {
+                out.push(x);
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The values the bitset lacks, by one test of a bit per value; the
+    /// output is reserved once, to the array's length.
+    pub(crate) fn andnot_bits(&self, b: &BitsetStore) -> Vec<u16>
+        ensures values { result ≡ specs.andnot (specs.values self.now) (specs.values b.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        let n = self.vals.len();
+        let mut out: Vec<u16> = Vec::new();
+        out.reserve_exact(n);
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if !b.contains(x) {
+                out.push(x);
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The bitset's values and these: a copy of the bitset with each value's
+    /// bit set.
+    pub(crate) fn or_into(&self, b: &BitsetStore) -> BitsetStore
+        ensures left { specs.values result ≡ specs.or (specs.values b.now) (specs.values self.now) }
+        ensures right { specs.values result ≡ specs.or (specs.values self.now) (specs.values b.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// The values exactly one of the bitset and this array holds: a copy of
+    /// the bitset with each value's bit flipped.
+    pub(crate) fn flip_into(&self, b: &BitsetStore) -> BitsetStore
+        ensures left { specs.values result ≡ specs.xor (specs.values b.now) (specs.values self.now) }
+        ensures right { specs.values result ≡ specs.xor (specs.values self.now) (specs.values b.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if !out.insert(x) {
+                out.remove(x);
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The bitset's values that are not here: a copy of the bitset with each
+    /// value's bit cleared.
+    pub(crate) fn clear_from(&self, b: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.andnot (specs.values b.now) (specs.values self.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            out.remove(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// How many of the values a run store holds: one walk over the values
+    /// and the runs, allocating nothing.
+    pub(crate) fn count_in_runs(&self, other: &RunStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        other.count_sorted(&self.vals)
+    }
+
+    /// How many of the values `other` holds, allocating nothing.
+    pub(crate) fn count_in(&self, other: &Container) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < self.vals.len() {
+            if other.contains(self.vals[i]) {
+                count += 1;
+            }
+            i += 1;
+        }
+        count
     }
 
     /// Appends the values, two bytes each (`specs.container_bytes`).
@@ -161,14 +395,14 @@ impl ArrayStore {
         out
     }
 
-    /// The same values as a run store, added one at a time.
+    /// The same values as a run store, added one at a time at the end.
     pub fn to_runs(&self) -> RunStore
         ensures { specs.values result ≡ specs.values self.now }
     {
         let mut out = RunStore::new();
         let mut i = 0;
         while i < self.vals.len() {
-            out.insert(self.vals[i]);
+            out.push_last(self.vals[i]);
             i += 1;
         }
         out

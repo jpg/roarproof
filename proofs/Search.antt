@@ -1,0 +1,393 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the binary searches of milestone 6 (task 06a, part 4): the keys
+-- before `lo` are below the key searched for, those from `hi` on are above it.
+from RattleGenerated.Prelude use ThisTarget
+mod Search ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-search-loop-lo-init-goal, bitmap-impl-RoaringBitmap-search-loop-lo-preserved-goal,
+    bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found-goal,
+    bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-missing-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-member-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-2-clause-found-goal,
+    array-impl-ArrayStore-search-loop-lo-init-goal, array-impl-ArrayStore-search-loop-lo-preserved-goal,
+    array-impl-ArrayStore-search-returns-else-x-v-clause-found-goal,
+    array-impl-ArrayStore-search-returns-clause-missing-goal, array-impl-ArrayStore-search-returns-clause-member-goal
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-search-loop-lo-init-goal, run-impl-RunStore-search-loop-lo-preserved-goal,
+    run-impl-RunStore-search-returns-then-x-l-clause-member-goal,
+    run-impl-RunStore-search-returns-then-x-l-clause-sorted-goal, run-impl-RunStore-search-returns-clause-sorted-goal
+from Rattle.roarproof.specs.Containers use RunsOk, StartsAfter, keys, values
+from Rattle.roarproof.specs.Lemmas.Containers use runs_ascending
+from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow, HitRuns, MissRuns, hit_contains, miss_absent, runs_of
+from Rattle.roarproof.specs.Model use contains
+from Rattle.roarproof.specs.Lemmas.Arrays use After, Below, after_absent
+from Rattle.roarproof.specs.Lemmas.Bitmap use keys_at, length_keys
+from Rattle.roarproof.specs.Lemmas.Convert use above_get
+from Rattle.roarproof.specs.Model use All, Ascending
+from native.List use get_elem?, get_elem?-eq-none
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Searching an ascending list
+
+-- Every member of `s` from position `h` on is above `x`.
+abbrev pub Above : ℕ → ℕ → List ℕ → Type 0
+Above x h s = (j v : ℕ) → h ≤ j → get_elem? s j ≡ Some v → x < v
+
+pub lo_step : (x : ℕ) (s : List ℕ) (m v : ℕ) → Ascending s → get_elem? s m ≡ Some v → v < x
+    → Below x (m + 1) s
+lo_step x [] m v asc e lt = absurd (grind only (e))
+lo_step x (y ∷ rest) zero v asc e lt = (grind only (e, lt), tt)
+lo_step x (y ∷ rest) (suc m) v asc e lt =
+    let yv : y < v = above_get y rest m v asc.0 e in
+    let step : All (λ z. z < x) (take (m + 1) rest) = lo_step x rest m v asc.1 e lt in
+    let same : take (suc m + 1) (y ∷ rest) ≡ y ∷ take (m + 1) rest = grind in
+    subst (λ l. All (λ z. z < x) l) (sym same) (omega only (yv, lt), step)
+
+pub asc_le : (s : List ℕ) (m j v w : ℕ) → Ascending s → m ≤ j → get_elem? s m ≡ Some v → get_elem? s j ≡ Some w
+    → v ≤ w
+asc_le [] m j v w asc h e1 e2 = absurd (grind only (e1))
+asc_le (y ∷ rest) zero zero v w asc h e1 e2 =
+    let a : y ≡ v = grind only (e1) in
+    let b : y ≡ w = grind only (e2) in
+    omega only (a, b)
+asc_le (y ∷ rest) zero (suc j) v w asc h e1 e2 =
+    let a : y ≡ v = grind only (e1) in
+    let b : y < w = above_get y rest j w asc.0 e2 in
+    omega only (a, b)
+asc_le (y ∷ rest) (suc m) zero v w asc h e1 e2 = absurd (omega only (h))
+asc_le (y ∷ rest) (suc m) (suc j) v w asc h e1 e2 = asc_le rest m j v w asc.1 (omega only (h)) e1 e2
+
+pub hi_step : (x : ℕ) (s : List ℕ) (m v : ℕ) → Ascending s → get_elem? s m ≡ Some v → x < v → Above x m s
+hi_step x s m v asc e lt = λ j w h e2. let le = asc_le s m j v w asc h e e2 in omega only (le, lt)
+
+pub found_below : (x : ℕ) (s : List ℕ) (m : ℕ) → Ascending s → get_elem? s m ≡ Some x → Below x m s
+found_below x [] m asc e = absurd (grind only (e))
+found_below x (y ∷ rest) zero asc e = tt
+found_below x (y ∷ rest) (suc m) asc e = (above_get y rest m x asc.0 e, found_below x rest m asc.1 e)
+
+pub past : (x : ℕ) (s : List ℕ) (h : ℕ) → length s ≤ h → Above x h s
+past x s h l = λ j v hj e. absurd (grind only (e, get_elem?-eq-none s {n = j} (omega only (l, hj))))
+
+pub after_of : (x : ℕ) (s : List ℕ) (lo : ℕ) → lo ≤ length s → Above x lo s → After x lo s
+after_of x [] lo h a = inl (omega only (h))
+after_of x (y ∷ rest) zero h a = inr (y, refl, a 0 y (omega) refl)
+after_of x (y ∷ rest) (suc lo) h a =
+    let r : After x lo rest = after_of x rest lo (omega only (h)) (λ j v hj e. a (suc j) v (omega only (hj)) e) in
+    elim r [
+      inl len ↦ inl (ap suc len)
+    | inr p ↦ inr p
+    ]
+
+-- RoaringBitmap::search
+
+pub bitmap-impl-RoaringBitmap-search-loop-lo-init {𝓁} : bitmap-impl-RoaringBitmap-search-loop-lo-init-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-loop-lo-init known =
+    let es = known.fields_of-self.entries in
+    let hl : known.len-n.result ≡ length es = known.len-n.ensures.value in
+    (omega, omega only (hl), tt,
+     past known.args.key (keys es) known.len-n.result (omega only (hl, length_keys es)))
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let n = known.len-n.result in
+    let hl : n ≡ length es = known.len-n.ensures.value in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es (n - 1) ≡ Some ev = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fk : get_elem? (keys es) (n - 1) ≡ Some ev.0 = keys_at es (n - 1) ev fe in
+    let b : Below x (n - 1 + 1) (keys es) = lo_step x (keys es) (n - 1) ev.0 asc fk known.if-last-key.is in
+    let ni : n ≡ i = grind only (e) in
+    let at : n - 1 + 1 ≡ i = omega only (known.if-n-gt0.is, ni) in
+    let len : length (keys es) ≡ i = length_keys es ∙ omega only (hl, ni) in
+    rw ks (subst (λ k. Below x k (keys es)) at b, inl len)
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let n = known.len-n.result in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es (n - 1) ≡ Some ev = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fk : get_elem? (keys es) (n - 1) ≡ Some x =
+        keys_at es (n - 1) ev fe ∙ ap Some known.if-last-key-then-n-gt0.is in
+    let same : n - 1 ≡ i = grind only (e) in
+    rw (ks, sym same) (found_below x (keys es) (n - 1) asc fk, fk)
+
+pub bitmap-impl-RoaringBitmap-search-loop-lo-preserved {𝓁} : bitmap-impl-RoaringBitmap-search-loop-lo-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-loop-lo-preserved known =
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let lo = known.loop-lo.lo in
+    let hi = known.loop-lo.hi in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : lo ≤ m × m < hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let ev = known.element-value.value in
+    let fe : get_elem? es m ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
+    let fk : get_elem? (keys es) m ≡ Some ev.0 = keys_at es m ev fe in
+    elim known.if-k-key.branch [
+      inl way ↦
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), lo_step x (keys es) m ev.0 asc fk way.if-k-key.is, inv.3)
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2, hi_step x (keys es) m ev.0 asc fk way.if-key-k.is)
+    ]
+
+pub bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let m = known.mid.result in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es m ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
+    let kx : ev.0 ≡ x = omega only (known.if-k-key.is, known.if-key-k.is) in
+    let fk : get_elem? (keys es) m ≡ Some x = keys_at es m ev fe ∙ ap Some kx in
+    let same : m ≡ i = grind only (e) in
+    rw (ks, sym same) (found_below x (keys es) m asc fk, fk)
+
+pub bitmap-impl-RoaringBitmap-search-returns-clause-missing {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-clause-missing known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let lo = known.loop-lo.lo in
+    let inv = known.loop-lo.invariant in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let same : lo ≡ i = grind only (e) in
+    let eq : lo ≡ known.loop-lo.hi = omega only (inv.0, known.loop-lo-test.is) in
+    let a : Above x lo (keys es) = rw eq inv.3 in
+    let len : lo ≤ length (keys es) = omega only (inv.0, inv.1, length_keys es) in
+    rw (ks, sym same) (inv.2, after_of x (keys es) lo len a)
+
+-- RunStore::search: the runs start, and end, in order.
+
+pub starts_le : (e : ℕ) (rs : List (ℕ × ℕ)) (j : ℕ) (q : ℕ × ℕ) → RunsOk rs → StartsAfter e rs
+    → get_elem? rs j ≡ Some q → e < q.0
+starts_le e [] j q ok sa f = absurd (grind only (f))
+starts_le e (h ∷ t) zero q ok sa f =
+    let same : h ≡ q = grind only (f) in
+    subst (λ p. e < p.0) same (omega only (sa))
+starts_le e (h ∷ t) (suc j) q ok sa f =
+    let r : h.0 + h.1 < q.0 = starts_le (h.0 + h.1) t j q ok.2 ok.1 f in
+    omega only (sa, r)
+
+pub start_mono : (rs : List (ℕ × ℕ)) (m j : ℕ) (r q : ℕ × ℕ) → RunsOk rs → m ≤ j
+    → get_elem? rs m ≡ Some r → get_elem? rs j ≡ Some q → r.0 ≤ q.0
+start_mono [] m j r q ok h e1 e2 = absurd (grind only (e1))
+start_mono (p ∷ t) zero zero r q ok h e1 e2 =
+    let same : r ≡ q = grind only (e1, e2) in
+    subst (λ z. r.0 ≤ z.0) same (omega)
+start_mono (p ∷ t) zero (suc j) r q ok h e1 e2 =
+    let a : p ≡ r = grind only (e1) in
+    let lt : p.0 + p.1 < q.0 = starts_le (p.0 + p.1) t j q ok.2 ok.1 e2 in
+    let lt2 : r.0 + r.1 < q.0 = subst (λ z. z.0 + z.1 < q.0) a lt in
+    omega only (lt2)
+start_mono (p ∷ t) (suc m) zero r q ok h e1 e2 = absurd (omega only (h))
+start_mono (p ∷ t) (suc m) (suc j) r q ok h e1 e2 = start_mono t m j r q ok.2 (omega only (h)) e1 e2
+
+pub ends_upto : (x : ℕ) (rs : List (ℕ × ℕ)) (m : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs m ≡ Some r
+    → r.0 + r.1 < x → EndsBelow x (take (m + 1) rs)
+ends_upto x [] m r ok f lt = absurd (grind only (f))
+ends_upto x (p ∷ t) zero r ok f lt =
+    let same : p ≡ r = grind only (f) in
+    (subst (λ z. z.0 + z.1 < x) (sym same) lt, tt)
+ends_upto x (p ∷ t) (suc m) r ok f lt =
+    let a : p.0 + p.1 < r.0 = starts_le (p.0 + p.1) t m r ok.2 ok.1 f in
+    let step : EndsBelow x (take (m + 1) t) = ends_upto x t m r ok.2 f lt in
+    let same : take (suc m + 1) (p ∷ t) ≡ p ∷ take (m + 1) t = grind in
+    subst (λ l. EndsBelow x l) (sym same) (omega only (a, lt), step)
+
+pub run-impl-RunStore-search-loop-lo-init {𝓁} : run-impl-RunStore-search-loop-lo-init-goal {𝓁}
+run-impl-RunStore-search-loop-lo-init known =
+    let rs = known.fields_of-self.runs in
+    let hl : known.len-hi.result ≡ length rs = known.len-hi.ensures.value in
+    (omega, omega only (hl), tt,
+     λ j r h e. absurd (grind only (e, get_elem?-eq-none rs {n = j} (omega only (hl, h)))))
+
+pub run-impl-RunStore-search-loop-lo-preserved {𝓁} : run-impl-RunStore-search-loop-lo-preserved-goal {𝓁}
+run-impl-RunStore-search-loop-lo-preserved known =
+    let rs = known.fields_of-self.runs in
+    let x = known.args.x in
+    let ok : RunsOk rs = known.invariant_of-self.ok in
+    let lo = known.loop-lo.lo in
+    let hi = known.loop-lo.hi in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : lo ≤ m × m < hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let r = known.element-value.value in
+    let found : get_elem? rs m ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    elim known.if-x-s.branch [
+      inl way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2,
+           λ j q h e. let le = start_mono rs m j r q ok h found e in omega only (le, way.if-x-s.is))
+    | inr way ↦
+        let lt : r.0 + r.1 < x = omega only (way.if-x-s.is, way.if-x-l.is) in
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), ends_upto x rs m r ok found lt, inv.3)
+    ]
+
+pub run-impl-RunStore-search-returns-then-x-l-clause-member {𝓁}
+    : run-impl-RunStore-search-returns-then-x-l-clause-member-goal {𝓁}
+run-impl-RunStore-search-returns-then-x-l-clause-member known =
+    let rs = known.fields_of-self.runs in
+    let x = known.args.x in
+    let m = known.mid.result in
+    let r = known.element-value.value in
+    let found : get_elem? rs m ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hm : m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let hit : HitRuns x m rs =
+        ( omega only (hm, known.loop-lo.invariant.1)
+        , λ q got. let e : r ≡ q = grind only (found, got) in
+            subst (λ p. (p.0 ≤ x) × (x ≤ p.0 + p.1)) e
+              (omega only (known.if-x-s.is), omega only (known.if-x-s.is, known.if-x-l.is)) ) in
+    ap (λ c. contains (values c) x) known.fields_of-self.is ∙ hit_contains x m rs hit
+
+pub run-impl-RunStore-search-returns-then-x-l-clause-sorted {𝓁}
+    : run-impl-RunStore-search-returns-then-x-l-clause-sorted-goal {𝓁}
+run-impl-RunStore-search-returns-then-x-l-clause-sorted known =
+    subst (λ c. Ascending (values c)) (sym known.fields_of-self.is)
+      (runs_ascending known.fields_of-self.runs known.invariant_of-self.ok)
+
+pub run-impl-RunStore-search-returns-clause-sorted {𝓁} : run-impl-RunStore-search-returns-clause-sorted-goal {𝓁}
+run-impl-RunStore-search-returns-clause-sorted known =
+    subst (λ c. Ascending (values c)) (sym known.fields_of-self.is)
+      (runs_ascending known.fields_of-self.runs known.invariant_of-self.ok)
+
+-- ArrayStore::search
+
+pub array-impl-ArrayStore-search-loop-lo-init {𝓁} : array-impl-ArrayStore-search-loop-lo-init-goal {𝓁}
+array-impl-ArrayStore-search-loop-lo-init known =
+    let vals = known.fields_of-self.vals in
+    let hl : known.len-n.result ≡ length vals = known.len-n.ensures.value in
+    (omega, omega only (hl), tt, past known.args.x vals known.len-n.result (omega only (hl)))
+
+-- Past the last value of an ascending list.
+pub past_last : (x : ℕ) (s : List ℕ) (n v : ℕ) → Ascending s → n ≡ length s → 0 < n
+    → get_elem? s (n - 1) ≡ Some v → v < x → Below x n s × After x n s
+past_last x s n v asc hl pos fv lt =
+    let b : Below x (n - 1 + 1) s = lo_step x s (n - 1) v asc fv lt in
+    let at : n - 1 + 1 ≡ n = omega only (pos) in
+    (subst (λ k. Below x k s) at b, inl (sym hl))
+
+pub array-impl-ArrayStore-search-returns-then-last-x-clause-missing {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-clause-missing-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-clause-missing known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let n = known.len-n.result in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let ni : n ≡ i = grind only (e) in
+    rw (vs, sym ni)
+      (past_last known.args.x vals n known.element-value.value known.invariant_of-self.sorted.0
+        known.len-n.ensures.value known.if-n-gt0.is fv known.if-last-x.is)
+
+pub array-impl-ArrayStore-search-returns-then-last-x-clause-member {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-clause-member-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-clause-member known =
+    let vals = known.fields_of-self.vals in
+    let n = known.len-n.result in
+    let asc : Ascending vals = known.invariant_of-self.sorted.0 in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let p = past_last known.args.x vals n known.element-value.value asc
+        known.len-n.ensures.value known.if-n-gt0.is fv known.if-last-x.is in
+    rw vs (after_absent known.args.x vals n asc p.0 p.1)
+
+pub array-impl-ArrayStore-search-returns-then-last-x-2-clause-found {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-2-clause-found-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-2-clause-found known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let n = known.len-n.result in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fx : get_elem? vals (n - 1) ≡ Some x = fv ∙ ap Some known.if-last-x-then-n-gt0.is in
+    let same : n - 1 ≡ i = grind only (e) in
+    rw (vs, sym same) (found_below x vals (n - 1) known.invariant_of-self.sorted.0 fx, fx)
+
+pub array-impl-ArrayStore-search-loop-lo-preserved {𝓁} : array-impl-ArrayStore-search-loop-lo-preserved-goal {𝓁}
+array-impl-ArrayStore-search-loop-lo-preserved known =
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let asc : Ascending vals = known.invariant_of-self.sorted.0 in
+    let lo = known.loop-lo.lo in
+    let hi = known.loop-lo.hi in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : lo ≤ m × m < hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let v = known.element-value.value in
+    let fv : get_elem? vals m ≡ Some v = grind only (known.element-value.is, known.deref-v.ensures.value) in
+    elim known.if-v-x.branch [
+      inl way ↦
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), lo_step x vals m v asc fv way.if-v-x.is, inv.3)
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2, hi_step x vals m v asc fv way.if-x-v.is)
+    ]
+
+pub array-impl-ArrayStore-search-returns-else-x-v-clause-found {𝓁}
+    : array-impl-ArrayStore-search-returns-else-x-v-clause-found-goal {𝓁}
+array-impl-ArrayStore-search-returns-else-x-v-clause-found known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let asc : Ascending vals = known.invariant_of-self.sorted.0 in
+    let m = known.mid.result in
+    let v = known.element-value.value in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals m ≡ Some v = grind only (known.element-value.is, known.deref-v.ensures.value) in
+    let vx : v ≡ x = omega only (known.if-v-x.is, known.if-x-v.is) in
+    let fx : get_elem? vals m ≡ Some x = fv ∙ ap Some vx in
+    let same : m ≡ i = grind only (e) in
+    rw (vs, sym same) (found_below x vals m asc fx, fx)
+
+pub array-impl-ArrayStore-search-returns-clause-missing {𝓁}
+    : array-impl-ArrayStore-search-returns-clause-missing-goal {𝓁}
+array-impl-ArrayStore-search-returns-clause-missing known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let lo = known.loop-lo.lo in
+    let inv = known.loop-lo.invariant in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let same : lo ≡ i = grind only (e) in
+    let eq : lo ≡ known.loop-lo.hi = omega only (inv.0, known.loop-lo-test.is) in
+    let a : Above x lo vals = rw eq inv.3 in
+    rw (vs, sym same) (inv.2, after_of x vals lo (omega only (inv.0, inv.1)) a)
+
+pub array-impl-ArrayStore-search-returns-clause-member {𝓁}
+    : array-impl-ArrayStore-search-returns-clause-member-goal {𝓁}
+array-impl-ArrayStore-search-returns-clause-member known =
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let asc : Ascending vals = known.invariant_of-self.sorted.0 in
+    let lo = known.loop-lo.lo in
+    let inv = known.loop-lo.invariant in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let eq : lo ≡ known.loop-lo.hi = omega only (inv.0, known.loop-lo-test.is) in
+    let a : Above x lo vals = rw eq inv.3 in
+    rw vs (after_absent x vals lo asc inv.2 (after_of x vals lo (omega only (inv.0, inv.1)) a))
