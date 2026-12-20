@@ -10,19 +10,27 @@ from RattleGenerated.Prelude use
     ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.roarproof.crate.needs use
-    run-impl-RunStore-len-returns-goal, run-impl-RunStore-search-loop-i-preserved-goal,
+    run-impl-RunStore-len-returns-goal, run-impl-RunStore-runs_len-returns-clause-count-goal,
+    run-impl-RunStore-search-loop-i-preserved-goal,
     run-impl-RunStore-search-returns-clause-member-goal, run-impl-RunStore-search-returns-clause-missing-goal,
     run-impl-RunStore-search-returns-then-x-l-clause-member-goal,
     run-impl-RunStore-search-returns-clause-sorted-goal, run-impl-RunStore-search-returns-then-x-l-clause-sorted-goal,
     run-impl-RunStore-search-returns-then-x-s-clause-sorted-goal
 from Rattle.roarproof.specs.Containers use RunsOk, runs_values, values
 from Rattle.roarproof.specs.Lemmas.Containers use runs_ascending
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, run_count_runs
 from Rattle.roarproof.specs.Model use Ascending
 from Rattle.roarproof.specs.Lemmas.Runs use
     EndsBelow, HitRuns, MissRuns, ends_next, hit_contains, miss_absent, runs_of
 from Rattle.roarproof.specs.Model use contains
 from native.List use get_elem?, take-length
 from std.Path use ap, subst, sym, ◌∙◌
+
+pub run-impl-RunStore-runs_len-returns-clause-count {𝓁} : run-impl-RunStore-runs_len-returns-clause-count-goal {𝓁}
+run-impl-RunStore-runs_len-returns-clause-count known =
+    let runs = known.fields_of-self.runs in
+    let same : values known.args.self.now ≡ runs_values runs = ap values known.fields_of-self.is in
+    known.len.ensures.value ∙ sym (run_count_runs runs known.invariant_of-self.ok) ∙ ap run_count (sym same)
 
 -- Two reads of one place give one value.
 same_read : {A : Type 0} {l : List A} {i : ℕ} {a b : A} → get_elem? l i ≡ Some a → get_elem? l i ≡ Some b → a ≡ b

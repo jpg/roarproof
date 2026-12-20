@@ -19,7 +19,8 @@ pub from Rattle.roarproof.crate.proofs.Array use
     array-impl-ArrayStore-search-loop-i-preserved
 pub mod Run
 pub from Rattle.roarproof.crate.proofs.Run use
-    run-impl-RunStore-len-returns, run-impl-RunStore-search-loop-i-preserved,
+    run-impl-RunStore-len-returns, run-impl-RunStore-runs_len-returns-clause-count,
+    run-impl-RunStore-search-loop-i-preserved,
     run-impl-RunStore-search-returns-clause-member, run-impl-RunStore-search-returns-clause-missing,
     run-impl-RunStore-search-returns-then-x-l-clause-member, run-impl-RunStore-search-returns-clause-sorted,
     run-impl-RunStore-search-returns-then-x-l-clause-sorted, run-impl-RunStore-search-returns-then-x-s-clause-sorted
