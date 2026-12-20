@@ -79,7 +79,8 @@ if [ "$status" != Success ]; then
     --query StandardErrorContent --output text
   exit 1
 fi
-echo "Started $task on $id, in $(aws ssm get-command-invocation --command-id "$command_id" \
-  --instance-id "$id" --query StandardOutputContent --output text | tail -1)."
+run_dir="$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$id" \
+  --query StandardOutputContent --output text | grep . | tail -1)"
+echo "Started $task on $id, in $run_dir."
 echo "If the box already has its limit of runs, the runner refuses it: see infra/scripts/runs.sh."
 echo "The agent's branch appears on GitHub as agent/$(basename "$task" .md)-<time> when it finishes."
