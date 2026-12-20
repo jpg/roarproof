@@ -29,7 +29,7 @@ from Rattle.roarproof.crate.given use
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
     inplace-flag_in-given, inplace-walk_in-given,
     view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given,
-    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-and_search-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
+    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-and_search-given, array-impl-ArrayStore-flip_into-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
     bitmap-impl-RoaringBitmap-and_len-given, array-impl-ArrayStore-run_count-given, bitset-impl-BitsetStore-run_count-given
 from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
 from native.List use get_elem?
@@ -54,7 +54,7 @@ from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
 from Rattle.roarproof.specs.Containers use
     BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
 from Rattle.roarproof.specs.Format use WriterForm
-from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter, or, xor
+from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter, or, xor, xorb
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
@@ -96,6 +96,14 @@ array-impl-ArrayStore-or_into = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
       × ((y : ℕ) → contains (values now.out) y
           ≡ (contains (take now.i now.fields_of-self.vals) y || contains (values now.b.now) y))
+      × Ascending (values now.out);
+}
+
+abbrev pub array-impl-ArrayStore-flip_into {𝓁} : array-impl-ArrayStore-flip_into-given {𝓁, _}
+array-impl-ArrayStore-flip_into = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ xorb (contains (take now.i now.fields_of-self.vals) y) (contains (values now.b.now) y))
       × Ascending (values now.out);
 }
 

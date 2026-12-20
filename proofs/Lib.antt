@@ -107,7 +107,9 @@ pub from Rattle.roarproof.crate.proofs.FastPaths use
     array-impl-ArrayStore-clear_from-loop-i-init, array-impl-ArrayStore-clear_from-loop-i-preserved,
     array-impl-ArrayStore-clear_from-returns,
     array-impl-ArrayStore-and_search-loop-i-preserved, array-impl-ArrayStore-and_search-returns-clause-values,
-    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted
+    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted,
+    array-impl-ArrayStore-flip_into-loop-i-init, array-impl-ArrayStore-flip_into-loop-i-preserved,
+    array-impl-ArrayStore-flip_into-returns-clause-right, array-impl-ArrayStore-flip_into-returns-clause-left
 
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use

@@ -312,6 +312,26 @@ impl ArrayStore {
         out
     }
 
+    /// The values exactly one of the bitset and this array holds: a copy of
+    /// the bitset with each value's bit flipped.
+    pub(crate) fn flip_into(&self, b: &BitsetStore) -> BitsetStore
+        ensures left { specs.values result ≡ specs.xor (specs.values b.now) (specs.values self.now) }
+        ensures right { specs.values result ≡ specs.xor (specs.values self.now) (specs.values b.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            let x = self.vals[i];
+            if !out.insert(x) {
+                out.remove(x);
+            }
+            i += 1;
+        }
+        out
+    }
+
     /// The bitset's values that are not here: a copy of the bitset with each
     /// value's bit cleared.
     pub(crate) fn clear_from(&self, b: &BitsetStore) -> BitsetStore
