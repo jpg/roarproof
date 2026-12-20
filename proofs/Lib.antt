@@ -322,7 +322,12 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_offsets-overflow_add-pos, encoder-write_offsets-loop-i-preserved,
     encoder-write_offsets-returns,
     encoder-totals-picks-pick-requires, encoder-totals-overflow_add-plain,
-    encoder-totals-overflow_add-best-2, encoder-totals-loop-i-preserved
+    encoder-totals-overflow_add-best-2, encoder-totals-loop-i-preserved,
+    encoder-write_block-loop-t-init, encoder-write_block-loop-e-init,
+    encoder-write_block-loop-e-preserved, encoder-write_block-cast-e,
+    encoder-write_block-loop-t-preserved, encoder-write_block-loop-t-then-c-le4096-init,
+    encoder-write_block-loop-t-then-c-le4096-preserved, encoder-write_block-loop-t-else-c-le4096-preserved,
+    encoder-write_block-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

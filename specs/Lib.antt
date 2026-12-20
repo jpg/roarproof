@@ -11,6 +11,7 @@ pub mod PlanSizes
 pub mod PlanTheorems
 pub mod Encoder
 pub mod EncoderFacts
+pub mod EncoderRuns
 pub from Containers use *
 pub from Format use *
 pub from Model use *

@@ -32,6 +32,26 @@ from Rattle.roarproof.specs.EncoderFacts use best_le, plain_le, sums_le
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
 from native.List use length-drop
 from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from Rattle.roarproof.crate.needs use
+    encoder-write_block-loop-t-init-goal, encoder-write_block-loop-e-init-goal,
+    encoder-write_block-loop-e-preserved-goal, encoder-write_block-cast-e-goal,
+    encoder-write_block-loop-t-preserved-goal, encoder-write_block-loop-t-then-c-le4096-init-goal,
+    encoder-write_block-loop-t-then-c-le4096-preserved-goal, encoder-write_block-loop-t-else-c-le4096-preserved-goal,
+    encoder-write_block-returns-goal
+from Rattle.roarproof.specs.Containers use array, bitset, interval, run
+from Rattle.roarproof.specs.Format use all_le_bytes, runs_bytes, to_bitset
+from Rattle.roarproof.specs.Model use add
+from Rattle.roarproof.specs.Lemmas.Model use cardinality_below
+from Rattle.roarproof.specs.Lemmas.Optimize use starts_with
+from Rattle.roarproof.specs.Lemmas.Convert use take_add
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_step
+from Rattle.roarproof.specs.Plan use low_parts, maximal_runs, plain_container
+from Rattle.roarproof.specs.PlanLemmas use mr_length
+from Rattle.roarproof.specs.EncoderFacts use at_drop_at, low_at, low_length
+from Rattle.roarproof.specs.EncoderRuns use bitset_words, interval_snoc_at, le2_mod, mr_interval, run_last
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop-drop, drop_of_length-le, take-append-drop
+from native.Bool use eqb-eq-false_iff
 from Rattle.roarproof.specs.Containers use values
 from Rattle.roarproof.specs.Format use
     container_bytes, containers_bytes, descriptive_bytes, flag_bytes, flags_byte, is_run, le_bytes, offset_bytes,
@@ -524,3 +544,185 @@ encoder-totals-loop-i-preserved known =
         step ∙ ap (λ o. better (icandidate i1 t) o) (inv.4 ∙ ap (λ k. icheapest k rest) (sym back))
         ∙ ap (icheapest i1) (sym D) in
     (omega only (known.i.is, inv.0), P, B, A, K)
+
+-- One block's container
+
+pub encoder-write_block-loop-t-init {𝓁} : encoder-write_block-loop-t-init-goal {𝓁}
+encoder-write_block-loop-t-init known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let old = known.args.out.old in
+    let RB = runs_bytes (maximal_runs L) in
+    let n : known.args.r ≡ length (maximal_runs L) = known.requires.unnamed-2 ∙ sym (mr_length L) in
+    let eq = ap (λ o. o ++ RB) known.put_u16.ensures.value
+        ∙ append_assoc old (le_bytes 2 (known.args.r % 65536)) RB
+        ∙ ap (λ x. old ++ (x ++ RB)) (le2_mod known.args.r ∙ ap (le_bytes 2) n) in
+    (omega, known.len-c.ensures.value, eq)
+
+pub encoder-write_block-loop-e-init {𝓁} : encoder-write_block-loop-e-init-goal {𝓁}
+encoder-write_block-loop-e-init known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t.t in
+    let v = known.element-block.value in
+    let lt = low_at B t v known.element-block.is in
+    let dl = drop_at L t lt in
+    let et : known.e.result - t ≡ 1 = omega only (known.e.is) in
+    ( omega only (known.e.is), omega only (known.e.is, known.loop-t-test.is)
+    , ap (λ k. take k (drop t L)) et ∙ ap (take 1) dl ∙ ap (λ x. [ x ]) (sym known.lo.is)
+      ∙ ap (λ k. interval known.lo.result k) (sym et) )
+
+pub encoder-write_block-loop-e-preserved {𝓁} : encoder-write_block-loop-e-preserved-goal {𝓁}
+encoder-write_block-loop-e-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t.t in
+    let e = known.loop-e.e in
+    let lo = known.lo.result in
+    let inv = known.loop-e.invariant in
+    let m = e - t in
+    let v2 = known.element-block-2.value in
+    let v1 = known.element-block-3.value in
+    let g2 : get_elem? (drop t L) m ≡ Some (v2 % 65536) =
+        at_drop_at L t m ∙ ap (λ k. get_elem? L k) (let q : t + m ≡ e = omega only (inv.0) in q)
+        ∙ low_at B e v2 known.element-block-2.is in
+    let last : v1 % 65536 ≡ lo + (m - 1) =
+        run_last L t m lo (v1 % 65536) (omega only (inv.0)) inv.2
+          (ap (λ k. get_elem? L k) (let q : t + m - 1 ≡ e - 1 = omega only (inv.0) in q)
+           ∙ low_at B (e - 1) v1 known.element-block-3.is) in
+    let step = known.if-block-block.is in
+    let top : v2 % 65536 ≡ lo + m = omega only (step, last, inv.0) in
+    let eq : take (known.e-2.result - t) (drop t L) ≡ interval lo (known.e-2.result - t) =
+        ap (λ k. take k (drop t L)) (let q : known.e-2.result - t ≡ m + 1 = omega only (known.e-2.is, inv.0) in q)
+        ∙ take_next (drop t L) m g2
+        ∙ ap (λ l. l ++ [ v2 % 65536 ]) inv.2
+        ∙ ap (λ x. interval lo m ++ [ x ]) top
+        ∙ sym (interval_snoc_at lo m)
+        ∙ ap (λ k. interval lo k) (let q : suc m ≡ known.e-2.result - t = omega only (known.e-2.is, inv.0) in q) in
+    (omega only (known.e-2.is, inv.0), omega only (known.e-2.is, known.if-e-c.is), eq)
+
+pub encoder-write_block-cast-e {𝓁} : encoder-write_block-cast-e-goal {𝓁}
+encoder-write_block-cast-e known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let card = cardinality_below 65536 L known.requires.unnamed-1 in
+    let a = known.loop-e.invariant.1 in
+    let c = known.len-c.ensures.value in
+    omega
+
+pub encoder-write_block-loop-t-preserved {𝓁} : encoder-write_block-loop-t-preserved-goal {𝓁}
+encoder-write_block-loop-t-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let t = known.loop-t.t in
+    let e = known.loop-e.e in
+    let lo = known.lo.result in
+    let cur = known.loop-t.out in
+    let invt = known.loop-t.invariant in
+    let inv = known.loop-e.invariant in
+    let m = e - t in
+    let l = m - 1 in
+    let de : drop m (drop t L) ≡ drop e L =
+        drop-drop m t L ∙ ap (λ k. drop k L) (let q : t + m ≡ e = omega only (inv.0) in q) in
+    let split : drop t L ≡ interval lo (suc l) ++ drop e L =
+        sym (take-append-drop m (drop t L)) ∙ ap (λ x. x ++ drop m (drop t L)) inv.2
+        ∙ ap (λ x. interval lo m ++ x) de
+        ∙ ap (λ k. interval lo k ++ drop e L) (let q : m ≡ suc l = omega only (inv.0) in q) in
+    let apart : starts_with (suc (lo + l)) (drop e L) ≡ false =
+        elim known.not-then-e-c.branch [
+          inl way ↦
+            let c = known.len-c.ensures.value in
+            ap (starts_with (suc (lo + l))) (drop_of_length-le L (omega only (way.if-e-c.is, c, ll)))
+        | inr way ↦
+            let v2 = way.element-block-2.value in
+            let v1 = way.element-block-3.value in
+            let last : v1 % 65536 ≡ lo + (m - 1) =
+                run_last L t m lo (v1 % 65536) (omega only (inv.0)) inv.2
+                  (ap (λ k. get_elem? L k) (let q : t + m - 1 ≡ e - 1 = omega only (inv.0) in q)
+                   ∙ low_at B (e - 1) v1 way.element-block-3.is) in
+            let ne = way.if-block-block.is in
+            ap (starts_with (suc (lo + l))) (drop_at L e (low_at B e v2 way.element-block-2.is))
+            ∙ (eqb-eq-false_iff (v2 % 65536) (suc (lo + l))).1 (λ p. ne (omega only (p, last, inv.0)))
+        ] in
+    let M : maximal_runs (drop t L) ≡ (lo, l) ∷ maximal_runs (drop e L) =
+        ap maximal_runs split ∙ mr_interval lo l (drop e L) apart in
+    let RB = runs_bytes (maximal_runs (drop e L)) in
+    let eq = ap (λ o. o ++ RB)
+          (known.put_u16-then-kind-2.ensures.value ∙ ap (λ o. o ++ le_bytes 2 l) known.put_u16-then-kind.ensures.value)
+        ∙ append_assoc (cur ++ le_bytes 2 lo) (le_bytes 2 l) RB
+        ∙ append_assoc cur (le_bytes 2 lo) (le_bytes 2 l ++ RB)
+        ∙ ap (λ rs. cur ++ runs_bytes rs) (sym M)
+        ∙ invt.2 in
+    (inv.1, invt.1, eq)
+
+pub encoder-write_block-loop-t-then-c-le4096-init {𝓁} : encoder-write_block-loop-t-then-c-le4096-init-goal {𝓁}
+encoder-write_block-loop-t-then-c-le4096-init known =
+    (omega, known.len-c.ensures.value, sym (append-nil known.args.out.old))
+
+pub encoder-write_block-loop-t-then-c-le4096-preserved {𝓁}
+    : encoder-write_block-loop-t-then-c-le4096-preserved-goal {𝓁}
+encoder-write_block-loop-t-then-c-le4096-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t-then-c-le4096.t in
+    let inv = known.loop-t-then-c-le4096.invariant in
+    let v = known.element-block.value in
+    let eq = known.put_u16-then-c-le4096.ensures.value
+        ∙ all_le_step 2 known.args.out.old L known.loop-t-then-c-le4096.out t (v % 65536)
+            (low_at B t v known.element-block.is) inv.2 in
+    rw known.t.is (omega only (known.loop-t-then-c-le4096-test.is), inv.1, eq)
+
+pub encoder-write_block-loop-t-else-c-le4096-preserved {𝓁}
+    : encoder-write_block-loop-t-else-c-le4096-preserved-goal {𝓁}
+encoder-write_block-loop-t-else-c-le4096-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t-else-c-le4096.t in
+    let inv = known.loop-t-else-c-le4096.invariant in
+    let v = known.element-block.value in
+    let eq = known.insert.ensures.values
+        ∙ ap (add (v % 65536)) inv.2
+        ∙ take_add L t (v % 65536) known.requires.unnamed-1.0 (low_at B t v known.element-block.is)
+        ∙ ap (λ k. take k L) (let q : suc t ≡ t + 1 = omega in q) in
+    rw known.t.is (omega only (known.loop-t-else-c-le4096-test.is), inv.1, eq)
+
+pub encoder-write_block-returns {𝓁} : encoder-write_block-returns-goal {𝓁}
+encoder-write_block-returns known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let old = known.args.out.old in
+    let c = known.len-c.ensures.value in
+    let K = λ (k : Bool). old ++ container_bytes (cond k (run (maximal_runs L)) (plain_container L)) in
+    elim known.if-kind.branch [
+      inl way ↦
+        let inv = way.loop-t.invariant in
+        let out = way.loop-t.out in
+        let dz : drop way.loop-t.t L ≡ [] = drop_of_length-le L (omega only (way.loop-t-test.is, c, ll)) in
+        way.end-out ∙ sym (append-nil out) ∙ ap (λ l. out ++ runs_bytes (maximal_runs l)) (sym dz) ∙ inv.2
+        ∙ ap K (sym way.if-kind.is)
+    | inr way ↦
+        elim way.if-c-le4096.branch [
+          inl w2 ↦
+            let inv = w2.loop-t-then-c-le4096.invariant in
+            let pc : plain_container L ≡ array L =
+                ap (λ b. cond b (array L) (bitset (to_bitset L)))
+                  ((leb-eq-true_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
+            w2.end-out ∙ inv.2
+            ∙ ap (λ l. old ++ all_le_bytes 2 l)
+                (take_all L w2.loop-t-then-c-le4096.t (omega only (w2.loop-t-then-c-le4096-test.is, c, ll)))
+            ∙ ap (λ d. old ++ container_bytes d) (sym pc) ∙ ap K (sym way.if-kind.is)
+        | inr w2 ↦
+            let inv = w2.loop-t-else-c-le4096.invariant in
+            let st = w2.loop-t-else-c-le4096.st in
+            let vs = inv.2
+                ∙ take_all L w2.loop-t-else-c-le4096.t (omega only (w2.loop-t-else-c-le4096-test.is, c, ll)) in
+            let bw = bitset_words st L w2.check.ensures.value vs known.requires.unnamed-1 in
+            let pc : plain_container L ≡ bitset (to_bitset L) =
+                ap (λ b. cond b (array L) (bitset (to_bitset L)))
+                  ((leb-eq-false_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
+            w2.write_to.ensures.value ∙ ap (λ d. old ++ container_bytes d) (bw ∙ sym pc) ∙ ap K (sym way.if-kind.is)
+        ]
+    ]
