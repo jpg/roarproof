@@ -1,0 +1,90 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The design notes' table (docs/design/direct-encoder.md), checked by `refl`:
+-- for each set of IDs, the size of the file without runs (`plain_total`), the
+-- size that the plan writes, and that the bytes of the plan are those sizes.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Some, [], false, length, refl, true, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌
+from Rattle.roarproof.specs.Containers use array, interval, run
+from Rattle.roarproof.specs.Format use write
+from Rattle.roarproof.specs.Plan use blocks, plain_total, planned, runs_total, use_runs
+
+-- One ID: 18 bytes as an array, 15 as a run container of one run.
+pub one_plain : plain_total (blocks [ 7 ]) ≡ 18
+one_plain = refl
+
+pub one_planned : planned [ 7 ] ≡ [ (0, run [ (7, 0) ]) ]
+one_planned = refl
+
+pub one_size : length (write (planned [ 7 ])) ≡ 15
+one_size = refl
+
+-- 0 and 2: two runs (10 bytes) beat the array (4), since the header shrinks by 7.
+pub two_apart_plain : plain_total (blocks [ 0, 2 ]) ≡ 20
+two_apart_plain = refl
+
+pub two_apart_size : length (write (planned [ 0, 2 ])) ≡ 19
+two_apart_size = refl
+
+-- One ID in each of two blocks: one of them becomes a run container.
+pub two_blocks_plain : plain_total (blocks [ 5, 65541 ]) ≡ 28
+two_blocks_plain = refl
+
+pub two_blocks_planned : planned [ 5, 65541 ] ≡ [ (0, run [ (5, 0) ]), (1, array [ 5 ]) ]
+two_blocks_planned = refl
+
+pub two_blocks_size : length (write (planned [ 5, 65541 ])) ≡ 21
+two_blocks_size = refl
+
+-- One ID in each of four blocks: the run cookie needs offsets, and the saving
+-- is gone.
+pub four_blocks_size : length (write (planned [ 1, 65537, 131073, 196609 ])) ≡ 48
+four_blocks_size = refl
+
+pub four_blocks_plain : use_runs (blocks [ 1, 65537, 131073, 196609 ]) ≡ false
+four_blocks_plain = refl
+
+-- No IDs: the no-run cookie and a count of 0.
+pub none_size : write (planned []) ≡ [ 58, 48, 0, 0, 0, 0, 0, 0 ]
+none_size = refl
+
+-- 65,535 and 65,536: two blocks, each one run.
+pub boundary_planned : planned [ 65535, 65536 ] ≡ [ (0, run [ (65535, 0) ]), (1, array [ 0 ]) ]
+boundary_planned = refl
+
+-- One ID at the start of each of `n` blocks, from `base` on.
+abbrev spaced : ℕ → ℕ → List ℕ
+spaced base zero = []
+spaced base (suc n) = base ∷ spaced (base + 65536) n
+
+-- The README's example: 1,023 blocks of one ID each and one block of four
+-- consecutive IDs. Runs would save 2 bytes on the last block, and cost 124 in
+-- the header: the plan keeps the 10,254-byte file without runs.
+abbrev readme_ids : List ℕ
+readme_ids = spaced 0 1023 ++ interval (1023 * 65536) 4
+
+pub readme_plain : plain_total (blocks readme_ids) ≡ 10254
+readme_plain = refl
+
+pub readme_no_runs : use_runs (blocks readme_ids) ≡ false
+readme_no_runs = refl
+
+-- With the last block as runs, the file would take 10,376 bytes.
+pub readme_runs : runs_total (blocks readme_ids) 0 ≡ 10376
+readme_runs = refl
+
+-- All of block 0: one run, 15 bytes (9 of headers and 6 of run), against 8,208
+-- as a bitset.
+pub full_block_plain : plain_total (blocks (interval 0 65536)) ≡ 8208
+full_block_plain = refl
+
+pub full_block_planned : planned (interval 0 65536) ≡ [ (0, run [ (0, 65535) ]) ]
+full_block_planned = refl
+
+pub full_block_size : length (write (planned (interval 0 65536))) ≡ 15
+full_block_size = refl
+
+-- The largest ID has key 65,535.
+pub top_planned : planned [ 4294967295 ] ≡ [ (65535, run [ (65535, 0) ]) ]
+top_planned = refl
