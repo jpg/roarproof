@@ -7,6 +7,10 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "roaring",
+    # Not part of `bazel build //...`: the spike leaves 11 functions with open
+    # goals, and its tests need proptest (docs/reports/01b-dialect-spike-rerun.md).
+    # Build it by name to see them.
+    tags = ["manual"],
     # Constants such as BITMAP_BYTES call `core::mem::size_of`.
     const_eval = True,
     crate_edition = "2021",
