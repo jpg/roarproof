@@ -65,7 +65,31 @@ instance. On the box, `~/agent-logs/` keeps each run's full transcript
 ## Trust
 
 `InstallRattleup=true` (the default) installs the unofficial prebuilt compiler
-from `mikamika06/rattleup`, pinned to `rattle-3237c1496`. That compiler is what
-checks the proofs, and nobody has reproduced it yet. Before we publish any claim
-that something is proven, bootstrap the compiler from source once, on a
-`c7i.8xlarge` or larger, and compare its hash with rattleup's.
+from `mikamika06/rattleup`, pinned to `rattle-3237c1496`, and first boot fails
+unless `bin/rattle` has this SHA-256:
+
+```text
+f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+```
+
+Independent bootstraps of upstream commit `3237c1496`, on different machines,
+report that same hash in
+[anthropics/rattle#13](https://github.com/anthropics/rattle/issues/13), so the
+binary is upstream's compiler. We don't bootstrap it ourselves: we publish the
+hash, and anyone who wants to check it builds Rattle from source at that commit
+and compares the hash of `rattle/build/rattle`.
+
+The archive also holds recorded proof results for Rattle's own libraries,
+which nobody has reported reproducing. `rattle-bazel-setup` makes builds reuse
+them (`--define checked=take`), which is fine while working. A verdict that we
+publish doesn't: it proves the libraries again, with the hash-checked
+compiler, from upstream's source in `../rattle`.
+
+```sh
+bazel build --define checked=off //...
+```
+
+That took about 6 minutes on this box in task 01b. What remains trusted is
+what upstream's
+[threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
+lists, and our spec in `specs/`.

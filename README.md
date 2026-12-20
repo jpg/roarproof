@@ -203,6 +203,29 @@ tests, and report time, allocations and output bytes.
 | `infra/` | The AWS dev box (a SAM/CloudFormation stack) and the agent runner |
 | `CLAUDE.md` | Rules for agents working in this repo |
 
+## How to check our claims
+
+Each run's report gives the `bazel` commands that check what it proved, and a
+build that exits 0 is the verdict. A verdict that we publish also proves
+Rattle's own libraries again, rather than reusing recorded results:
+
+```sh
+bazel build --define checked=off //...
+```
+
+The compiler that checks the proofs is upstream Rattle at commit `3237c1496`,
+as a prebuilt binary, and our setup refuses it unless its SHA-256 is:
+
+```text
+f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+```
+
+You don't have to trust our copy. Independent bootstraps of that commit report
+the same hash in [anthropics/rattle#13](https://github.com/anthropics/rattle/issues/13),
+and you can bootstrap it yourself and compare. Beyond that, you trust what
+Rattle's [threat model][trust] lists, and that our [specification](specs/)
+says what you need.
+
 ## Building
 
 Rattle needs x86-64 Linux with AVX2 and at least 16 GiB of memory. This repo
