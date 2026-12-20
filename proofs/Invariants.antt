@@ -10,8 +10,12 @@ from Rattle.roarproof.crate.given use
     run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
     merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
-    container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given
-from Rattle.roarproof.specs.Containers use bitmap_cardinality, interval, keys, runs_values, values
+    container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
+    bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
+    bitmap-impl-RoaringBitmap-run_optimize-given
+from Rattle.roarproof.specs.Containers use
+    BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
+from Rattle.roarproof.specs.Format use WriterForm
 from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
@@ -47,6 +51,26 @@ bitmap-impl-RoaringBitmap-len = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
       × (now.total ≡ bitmap_cardinality (take now.i now.fields_of-self.entries));
   loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-to_vec {𝓁} : bitmap-impl-RoaringBitmap-to_vec-given {𝓁, _}
+bitmap-impl-RoaringBitmap-to_vec = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
+      × (now.out ≡ bitmap_values (take now.i now.fields_of-self.entries));
+  loop-j = λ now. (now.j ≤ length now.lows)
+      × (now.out ≡ bitmap_values (take now.i now.fields_of-self.entries) ++ shift now.key (take now.j now.lows));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-from_slice {𝓁} : bitmap-impl-RoaringBitmap-from_slice-given {𝓁, _}
+bitmap-impl-RoaringBitmap-from_slice = record {
+  loop-i = λ now. (now.i ≤ length now.values.now)
+      × (or (drop now.i now.values.now) (bitmap_values now.r) ≡ or now.values.now []);
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-run_optimize {𝓁} : bitmap-impl-RoaringBitmap-run_optimize-given {𝓁, _}
+bitmap-impl-RoaringBitmap-run_optimize = record {
+  loop-i = λ now. BitmapOk now.fields_of-self.entries × WriterForm now.fields_of-self.entries
+      × (bitmap_values now.fields_of-self.entries ≡ bitmap_values now.fields_of-self-initial.entries);
 }
 
 -- The merges: what is out, followed by the operation on what is left of the

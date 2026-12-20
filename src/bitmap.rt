@@ -128,6 +128,56 @@ impl RoaringBitmap {
         }
     }
 
+    /// The values, in order: iteration.
+    pub fn to_vec(&self) -> Vec<u32>
+        ensures { result ≡ specs.bitmap_values self.now }
+    {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.entries.len() {
+            let key = self.entries[i].0 as u32;
+            let lows = self.entries[i].1.to_vec();
+            let mut j = 0;
+            while j < lows.len() {
+                out.push(key * 65536 + lows[j] as u32);
+                j += 1;
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The set of the values, in any order and with repeats, added one at a
+    /// time: `specs.or values []`.
+    pub fn from_slice(values: &[u32]) -> RoaringBitmap
+        ensures { specs.bitmap_values result ≡ specs.or values.now [] }
+    {
+        let mut r = RoaringBitmap::new();
+        let mut i = 0;
+        while i < values.len() {
+            r.check();
+            r.insert(values[i]);
+            i += 1;
+        }
+        r
+    }
+
+    /// Each container in its smallest kind (`Container::optimize`).
+    pub fn run_optimize(&mut self)
+        ensures { specs.bitmap_values self.new ≡ specs.bitmap_values self.old }
+    {
+        let _ = self.entries.len();
+        let mut i = 0;
+        while i < self.entries.len() {
+            let e = &mut self.entries[i];
+            let c = core::mem::replace(&mut e.1, Container::new());
+            let d = c.optimize();
+            d.check();
+            e.1 = d;
+            i += 1;
+        }
+    }
+
     /// Removes `x`, and drops its container if that becomes empty.
     pub fn remove(&mut self, x: u32) -> bool
         ensures values { specs.bitmap_values self.new ≡ specs.remove x (specs.bitmap_values self.old) }

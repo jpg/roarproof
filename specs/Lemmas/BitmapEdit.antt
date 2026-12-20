@@ -15,8 +15,8 @@ from Rattle.roarproof.specs.Containers use
 from Rattle.roarproof.specs.Format use ContainerWriterForm, WriterForm
 from Rattle.roarproof.specs.Lemmas.Arrays use After, Below
 from Rattle.roarproof.specs.Lemmas.Bitmap use
-    form_insert, form_remove_at, form_replace, insert_existing, insert_new, ok_insert, ok_remove_at, ok_replace,
-    remove_drop, remove_existing
+    form_insert, form_remove_at, form_replace, insert_existing, insert_new, ok_at, ok_insert, ok_remove_at, ok_replace,
+    remove_drop, remove_existing, values_replace
 from Rattle.roarproof.specs.Lemmas.Containers use bitmap_wf, key_of_below
 from Rattle.roarproof.specs.Lemmas.Model use by_cond
 from Rattle.roarproof.specs.Model use add, remove
@@ -36,6 +36,21 @@ set_split bm i e d found =
     let lt : i < length bm = at_bound bm i found in
     let nx : suc i ≡ i + 1 = omega in
     set-eq-take-append-cons-drop bm i d lt ∙ ap (λ n. take i bm ++ d ∷ drop n bm) nx
+
+-- The container of entry `i` replaced by one with the same values
+-- (`run_optimize`).
+pub edit_replace_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container)
+    → BitmapOk bm → WriterForm bm → get_elem? bm i ≡ Some e
+    → values c' ≡ values e.1 → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk (set bm i (e.0, c')) × WriterForm (set bm i (e.0, c'))
+      × (bitmap_values (set bm i (e.0, c')) ≡ bitmap_values bm)
+edit_replace_at bm i e c' ok form found vc oc wc =
+    let sp = set_split bm i e (e.0, c') found in
+    let ne : 0 < length (values c') = subst (λ l. 0 < length l) (sym vc) (ok_at bm i e ok.2 found).1 in
+    let found' : get_elem? bm i ≡ Some (e.0, e.1) = found in
+    ( subst BitmapOk (sym sp) (ok_replace bm i e.0 e.1 c' ok found' oc ne)
+    , subst WriterForm (sym sp) (form_replace bm i e.0 c' form wc)
+    , ap bitmap_values sp ∙ values_replace bm i e.0 e.1 c' found' vc )
 
 -- `insert` into the container of entry `i`.
 pub edit_insert_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container) (x : ℕ)
