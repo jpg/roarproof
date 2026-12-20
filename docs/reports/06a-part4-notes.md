@@ -261,34 +261,43 @@ no contract on an existing pub item changed, everything proved, and
 | `536154c` | `and_len` on run × run: through `runs_cheap`/`and_len_runs` (a search in the other side per run, or the bitset path) | one two-pointer walk over both run lists, summing `hi - lo + 1` for each overlap, with no allocation (`RunStore::and_len_merge`); used for every run × run pair |
 | `94cc0fa` | `and` on run × run: through the generic path (bitsets or value lists) | one two-pointer walk pushing each overlap as a run (`RunStore::and_runs`, using the new `push_run`), then `Container::from_runs`, which picks the smallest kind |
 | `bf9864f` | `and_len` on array × run and run × array: a binary search over the runs for each array value | one walk over the sorted values and the runs, one pointer each (`RunStore::count_sorted`, wrapped by `ArrayStore::count_in_runs`) |
+| `01eb66e` | `or` on run × run: through the generic path (bitsets, or two value lists merged) | one walk over both run lists in order of start (`RunStore::or_runs`). A pending run grows while the next run overlaps or touches it, and is pushed when the next run starts past it. Then `from_runs` |
+| `e589135` | `andnot` on run × run: through the generic path | `RunStore::complement` walks the second store's runs once and pushes its gaps as runs; `RunStore::andnot_runs` is `and_runs` of the first store with that complement. Then `from_runs` |
+| `6751742` | `xor` on run × run: through the generic path | `RunStore::xor_runs` is `or_runs` of the two `andnot_runs`, which is how `specs.xor` is defined. Then `from_runs` |
 
 ### Proof cost
 
-- Proof runs: about 22 (`.dev` runs plus five `bazel build //...` runs).
+- Proof runs: about 35 (`.dev` runs plus eight `bazel build //...` runs).
 - Typical times: a `.dev` run takes 5–10 s and `bazel build //...` about 10 s.
 - New proof:
-  - `proofs/RunMerge.antt` (new, about 800 lines): about 40 lemmas on run
+  - `proofs/RunMerge.antt` (new, about 1,280 lines): about 55 lemmas on run
     lists, intervals and filters, plus the answers for `and_len_merge`,
-    `push_run`, `and_runs` and `count_sorted`;
-  - about 30 lines of loop invariants in `proofs/Invariants.antt`;
+    `push_run`, `and_runs`, `count_sorted`, `or_runs`, `complement` and
+    `andnot_runs`. `or_runs` (about 300 lines) and `complement` (about 150)
+    are stated pointwise (`contains`) and closed with `ext`, because
+    `specs.or` is built by insertion and has no append form. Each of them
+    passed on its first or second `.dev` run;
+  - about 60 lines of loop invariants in `proofs/Invariants.antt`;
   - about 90 changed lines in `proofs/AndLen.antt`. Each new arm in
     `Container::and_len` renamed facts (`in-Run-store` became `-2`/`-3`,
     `in-Bitset-store-2` became `-3`), so the answers were renamed to match.
-- `Container::and` needed no new answer. `from_runs` has no `ContainerOk`
-  ensures, so the new branch calls `c.check()` before it returns.
+- `Container::and`, `or`, `andnot` and `xor` needed no new answer, and
+  neither did `xor_runs`. `from_runs` has no `ContainerOk` ensures, so each
+  new branch calls `c.check()` before it returns.
 - `runs_cheap`, `and_len_runs` and `rank` are no longer called. They are still
   in the code and still proved.
 
 ### Not done, and why
 
-- Run × run `or`, `andnot` and `xor` straight to runs: not started. Each needs
-  an extra loop invariant that `and` does not:
-  - `or` has to merge runs that touch or overlap into the last output run, so
-    its invariant must cover a pending run that can still grow;
-  - `andnot` keeps a cursor partway through a run of the first side;
-  - `xor` needs both.
-  At the cost of `and_runs` (about 400 lines of lemmas), these did not fit in
-  this round. They still go through the generic path.
+- Run × run `andnot` and `xor` are not single walks. `andnot` makes one extra
+  pass to build the complement, and `xor` makes four passes (two
+  complements, two `and_runs`, then `or_runs`). Each pass is linear in the
+  runs, so both are O(runs) with a few temporary run stores. A one-pass
+  `andnot` would need a cursor partway through a run of the first side,
+  which is a new invariant; it was not worth it next to the generic path
+  these replace.
+- Run × array `or`/`xor`/`andnot` (other than array andnot run, which already
+  uses `keep_out`) still go through the generic path.
 
 ### Open goals
 
@@ -296,9 +305,9 @@ None.
 
 ### Time
 
-- Round 4 ran from about 14:57 to 15:17 UTC (about 20 minutes), with about 22
+- Round 4 ran from about 14:57 to 15:31 UTC (about 35 minutes), with about 35
   proof runs.
-- All four rounds together: about 120 minutes and about 118 proof runs.
+- All four rounds together: about 135 minutes and about 131 proof runs.
 
 ## What the next run should do first
 
