@@ -1,0 +1,296 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each operation of the set model means, and that each keeps a set well
+-- formed. The `contains_*` lemmas hold for any list; the others need the
+-- arguments to be well formed.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, inl, inr, length, ltb, not, refl, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.roarproof.specs.Model use
+    All, Ascending, Set32, WellFormed, add, and, andnot, cardinality, contains, filter, iterate, or,
+    remove, xor, xorb
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Booleans
+
+pub by_cond : {A : Type 0} (P : A → Type 0) (b : Bool) (a c : A)
+    → (b ≡ true → P a) → (b ≡ false → P c) → P (cond b a c)
+by_cond P true a c t f = t refl
+by_cond P false a c t f = f refl
+
+pub or_true : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or_true true b _ = inl refl
+or_true false b h = inr h
+
+pub or_true_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_true_left a b h = ap (λ c. c || b) h
+
+pub or_true_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_true_right true b _ = refl
+or_true_right false b h = h
+
+pub and_true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+and_true true b h = (refl, h)
+and_true false b h = absurd (false≢true h)
+
+pub true_and : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+true_and a b ha hb = ap (λ c. c && b) ha ∙ hb
+
+pub eqb_self : (x : ℕ) → eqb x x ≡ true
+eqb_self x = (eqb-eq-true_iff x x).1 refl
+
+-- All
+
+pub all_mono : (P Q : ℕ → Type 0) → ((x : ℕ) → P x → Q x) → (s : List ℕ) → All P s → All Q s
+all_mono P Q f [] _ = tt
+all_mono P Q f (x ∷ rest) h = (f x h.0, all_mono P Q f rest h.1)
+
+pub all_append : (P : ℕ → Type 0) (s t : List ℕ) → All P s → All P t → All P (s ++ t)
+all_append P [] t _ ht = ht
+all_append P (x ∷ rest) t hs ht = (hs.0, all_append P rest t hs.1 ht)
+
+pub all_contains : (P : ℕ → Type 0) (s : List ℕ) (y : ℕ) → All P s → contains s y ≡ true → P y
+all_contains P [] y _ h = absurd (false≢true h)
+all_contains P (x ∷ rest) y hs h = elim (or_true (eqb y x) (contains rest y) h) [
+    inl e ↦ subst P (sym ((eqb-eq-true_iff y x).0 e)) hs.0
+  | inr e ↦ all_contains P rest y hs.1 e
+  ]
+
+pub all_of_contains : (P : ℕ → Type 0) (s : List ℕ) → ((y : ℕ) → contains s y ≡ true → P y) → All P s
+all_of_contains P [] _ = tt
+all_of_contains P (x ∷ rest) f =
+    ( f x (or_true_left (eqb x x) (contains rest x) (eqb_self x))
+    , all_of_contains P rest (λ y h. f y (or_true_right (eqb y x) (contains rest y) h)) )
+
+-- A member below all of a list is not in it.
+pub not_contains_below : (x : ℕ) (s : List ℕ) → All (λ y. x < y) s → contains s x ≡ false
+not_contains_below x [] _ = refl
+not_contains_below x (y ∷ rest) h =
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. let lt = h.0 in omega) in
+    ap (λ c. c || contains rest x) ne ∙ not_contains_below x rest h.1
+
+-- add
+
+pub contains_add : (x : ℕ) (s : List ℕ) (y : ℕ) → contains (add x s) y ≡ (eqb y x || contains s y)
+contains_add x [] y = refl
+contains_add x (z ∷ rest) y = grind (contains_add x rest y, eqb-eq-true_iff)
+
+pub all_add : (P : ℕ → Type 0) (x : ℕ) (s : List ℕ) → P x → All P s → All P (add x s)
+all_add P x s px hs = all_of_contains P (add x s) (λ y h.
+    elim (or_true (eqb y x) (contains s y) (sym (contains_add x s y) ∙ h)) [
+      inl e ↦ subst P (sym ((eqb-eq-true_iff y x).0 e)) px
+    | inr e ↦ all_contains P s y hs e
+    ])
+
+pub ascending_add : (x : ℕ) (s : List ℕ) → Ascending s → Ascending (add x s)
+ascending_add x [] _ = (tt, tt)
+ascending_add x (z ∷ rest) h =
+    by_cond Ascending (ltb x z) (x ∷ z ∷ rest) (cond (eqb x z) (z ∷ rest) (z ∷ add x rest))
+      (λ e. let lt = (ltb-eq-true_iff x z).0 e in
+          ((lt, all_mono (λ y. z < y) (λ y. x < y) (λ y p. omega) rest h.0), h))
+      (λ e. let ge = (ltb-eq-false_iff x z).0 e in
+          by_cond Ascending (eqb x z) (z ∷ rest) (z ∷ add x rest)
+            (λ _. h)
+            (λ e2. let ne = (eqb-eq-false_iff x z).0 e2 in
+                ( all_add (λ y. z < y) x rest (omega) h.0
+                , ascending_add x rest h.1 )))
+
+pub wf_add : (bound x : ℕ) (s : List ℕ) → x < bound → WellFormed bound s → WellFormed bound (add x s)
+wf_add bound x s lt h = (ascending_add x s h.0, all_add (λ y. y < bound) x s lt h.1)
+
+-- filter, and remove, and, andnot by it
+
+pub contains_filter : (keep : ℕ → Bool) (s : List ℕ) (y : ℕ)
+    → contains (filter keep s) y ≡ (keep y && contains s y)
+contains_filter keep [] y = grind
+contains_filter keep (x ∷ rest) y =
+    by_cond (λ l. contains l y ≡ (keep y && (eqb y x || contains rest y))) (keep x)
+      (x ∷ filter keep rest) (filter keep rest)
+      (λ e. grind (contains_filter keep rest y, eqb-eq-true_iff))
+      (λ e. grind (contains_filter keep rest y, eqb-eq-true_iff))
+
+pub all_filter : (P : ℕ → Type 0) (keep : ℕ → Bool) (s : List ℕ) → All P s → All P (filter keep s)
+all_filter P keep [] _ = tt
+all_filter P keep (x ∷ rest) h =
+    by_cond (All P) (keep x) (x ∷ filter keep rest) (filter keep rest)
+      (λ _. (h.0, all_filter P keep rest h.1)) (λ _. all_filter P keep rest h.1)
+
+pub ascending_filter : (keep : ℕ → Bool) (s : List ℕ) → Ascending s → Ascending (filter keep s)
+ascending_filter keep [] _ = tt
+ascending_filter keep (x ∷ rest) h =
+    by_cond Ascending (keep x) (x ∷ filter keep rest) (filter keep rest)
+      (λ _. (all_filter (λ y. x < y) keep rest h.0, ascending_filter keep rest h.1))
+      (λ _. ascending_filter keep rest h.1)
+
+pub wf_filter : (bound : ℕ) (keep : ℕ → Bool) (s : List ℕ) → WellFormed bound s
+    → WellFormed bound (filter keep s)
+wf_filter bound keep s h = (ascending_filter keep s h.0, all_filter (λ y. y < bound) keep s h.1)
+
+pub contains_remove : (x : ℕ) (s : List ℕ) (y : ℕ)
+    → contains (remove x s) y ≡ (not (eqb y x) && contains s y)
+contains_remove x s y = contains_filter (λ z. not (eqb z x)) s y
+
+pub wf_remove : (bound x : ℕ) (s : List ℕ) → WellFormed bound s → WellFormed bound (remove x s)
+wf_remove bound x s h = wf_filter bound (λ z. not (eqb z x)) s h
+
+pub contains_and : (s t : List ℕ) (y : ℕ) → contains (and s t) y ≡ (contains s y && contains t y)
+contains_and s t y = grind (contains_filter (λ z. contains t z) s y)
+
+pub wf_and : (bound : ℕ) (s t : List ℕ) → WellFormed bound s → WellFormed bound (and s t)
+wf_and bound s t h = wf_filter bound (λ z. contains t z) s h
+
+pub contains_andnot : (s t : List ℕ) (y : ℕ)
+    → contains (andnot s t) y ≡ (contains s y && not (contains t y))
+contains_andnot s t y = grind (contains_filter (λ z. not (contains t z)) s y)
+
+pub wf_andnot : (bound : ℕ) (s t : List ℕ) → WellFormed bound s → WellFormed bound (andnot s t)
+wf_andnot bound s t h = wf_filter bound (λ z. not (contains t z)) s h
+
+-- or and xor
+
+pub contains_or : (s t : List ℕ) (y : ℕ) → contains (or s t) y ≡ (contains s y || contains t y)
+contains_or [] t y = refl
+contains_or (x ∷ rest) t y = grind (contains_add x (or rest t) y, contains_or rest t y)
+
+pub all_or : (P : ℕ → Type 0) (s t : List ℕ) → All P s → All P t → All P (or s t)
+all_or P [] t _ ht = ht
+all_or P (x ∷ rest) t hs ht = all_add P x (or rest t) hs.0 (all_or P rest t hs.1 ht)
+
+pub ascending_or : (s t : List ℕ) → Ascending t → Ascending (or s t)
+ascending_or [] t h = h
+ascending_or (x ∷ rest) t h = ascending_add x (or rest t) (ascending_or rest t h)
+
+pub wf_or : (bound : ℕ) (s t : List ℕ) → WellFormed bound s → WellFormed bound t
+    → WellFormed bound (or s t)
+wf_or bound s t hs ht = (ascending_or s t ht.0, all_or (λ y. y < bound) s t hs.1 ht.1)
+
+pub contains_xor : (s t : List ℕ) (y : ℕ) → contains (xor s t) y ≡ xorb (contains s y) (contains t y)
+contains_xor s t y =
+    grind (contains_or (andnot s t) (andnot t s) y, contains_andnot s t y, contains_andnot t s y)
+
+pub wf_xor : (bound : ℕ) (s t : List ℕ) → WellFormed bound s → WellFormed bound t
+    → WellFormed bound (xor s t)
+wf_xor bound s t hs ht =
+    wf_or bound (andnot s t) (andnot t s) (wf_andnot bound s t hs) (wf_andnot bound t s ht)
+
+-- Extensionality: two well-formed sets with the same members are the same
+-- list. So equality of sets is equality of lists.
+
+pub ext : (s t : List ℕ) → Ascending s → Ascending t → ((y : ℕ) → contains s y ≡ contains t y) → s ≡ t
+ext [] [] _ _ _ = refl
+ext [] (z ∷ q) _ _ same =
+    absurd (false≢true (same z ∙ or_true_left (eqb z z) (contains q z) (eqb_self z)))
+ext (x ∷ r) [] _ _ same =
+    absurd (false≢true (sym (same x) ∙ or_true_left (eqb x x) (contains r x) (eqb_self x)))
+ext (x ∷ r) (z ∷ q) hs ht same =
+    let x_in : contains (x ∷ r) x ≡ true = or_true_left (eqb x x) (contains r x) (eqb_self x) in
+    let z_in : contains (z ∷ q) z ≡ true = or_true_left (eqb z z) (contains q z) (eqb_self z) in
+    let not_lt : x < z → ⊥ = λ lt.
+          let out = not_contains_below x (z ∷ q)
+                (lt, all_mono (λ y. z < y) (λ y. x < y) (λ y p. omega) q ht.0) in
+          false≢true (sym out ∙ sym (same x) ∙ x_in) in
+    let not_gt : z < x → ⊥ = λ gt.
+          let out = not_contains_below z (x ∷ r)
+                (gt, all_mono (λ y. x < y) (λ y. z < y) (λ y p. omega) r hs.0) in
+          false≢true (sym out ∙ same z ∙ z_in) in
+    let heads : x ≡ z = let a = not_lt in let b = not_gt in omega in
+    let out_r = not_contains_below x r hs.0 in
+    let out_q = not_contains_below z q ht.0 in
+    let tails : r ≡ q = ext r q hs.1 ht.1 (λ y. grind (same y, eqb-eq-true_iff, heads, out_r, out_q)) in
+    ap (λ a. a ∷ r) heads ∙ ap (λ l. z ∷ l) tails
+
+-- The same meanings as propositions: `contains s y ≡ true` is "y is in s".
+
+pub not_true : (b : Bool) → not b ≡ true → b ≡ false
+not_true true h = absurd (false≢true h)
+not_true false _ = refl
+
+pub false_not : (b : Bool) → b ≡ false → not b ≡ true
+false_not b h = ap not h
+
+pub add_iff : (x : ℕ) (s : List ℕ) (y : ℕ)
+    → (contains (add x s) y ≡ true) ↔ ((y ≡ x) ⊎ (contains s y ≡ true))
+add_iff x s y =
+  ( λ h. elim (or_true (eqb y x) (contains s y) (sym (contains_add x s y) ∙ h)) [
+        inl e ↦ inl ((eqb-eq-true_iff y x).0 e)
+      | inr e ↦ inr e
+      ]
+  , λ h. contains_add x s y ∙ elim h [
+        inl e ↦ or_true_left (eqb y x) (contains s y) ((eqb-eq-true_iff y x).1 e)
+      | inr e ↦ or_true_right (eqb y x) (contains s y) e
+      ] )
+
+pub remove_iff : (x : ℕ) (s : List ℕ) (y : ℕ)
+    → (contains (remove x s) y ≡ true) ↔ ((y ≢ x) × (contains s y ≡ true))
+remove_iff x s y =
+  ( λ h. let both = and_true (not (eqb y x)) (contains s y) (sym (contains_remove x s y) ∙ h) in
+        ((eqb-eq-false_iff y x).0 (not_true (eqb y x) both.0), both.1)
+  , λ h. contains_remove x s y
+        ∙ true_and (not (eqb y x)) (contains s y)
+            (false_not (eqb y x) ((eqb-eq-false_iff y x).1 h.0)) h.1 )
+
+pub and_iff : (s t : List ℕ) (y : ℕ)
+    → (contains (and s t) y ≡ true) ↔ ((contains s y ≡ true) × (contains t y ≡ true))
+and_iff s t y =
+  ( λ h. and_true (contains s y) (contains t y) (sym (contains_and s t y) ∙ h)
+  , λ h. contains_and s t y ∙ true_and (contains s y) (contains t y) h.0 h.1 )
+
+pub andnot_iff : (s t : List ℕ) (y : ℕ)
+    → (contains (andnot s t) y ≡ true) ↔ ((contains s y ≡ true) × (contains t y ≡ false))
+andnot_iff s t y =
+  ( λ h. let both = and_true (contains s y) (not (contains t y)) (sym (contains_andnot s t y) ∙ h) in
+        (both.0, not_true (contains t y) both.1)
+  , λ h. contains_andnot s t y
+        ∙ true_and (contains s y) (not (contains t y)) h.0 (false_not (contains t y) h.1) )
+
+pub or_iff : (s t : List ℕ) (y : ℕ)
+    → (contains (or s t) y ≡ true) ↔ ((contains s y ≡ true) ⊎ (contains t y ≡ true))
+or_iff s t y =
+  ( λ h. or_true (contains s y) (contains t y) (sym (contains_or s t y) ∙ h)
+  , λ h. contains_or s t y ∙ elim h [
+        inl e ↦ or_true_left (contains s y) (contains t y) e
+      | inr e ↦ or_true_right (contains s y) (contains t y) e
+      ] )
+
+xorb_true : (a b : Bool) → xorb a b ≡ true → ((a ≡ true) × (b ≡ false)) ⊎ ((a ≡ false) × (b ≡ true))
+xorb_true true true h = absurd (false≢true h)
+xorb_true true false _ = inl (refl, refl)
+xorb_true false true _ = inr (refl, refl)
+xorb_true false false h = absurd (false≢true h)
+
+true_xorb : (a b : Bool) → ((a ≡ true) × (b ≡ false)) ⊎ ((a ≡ false) × (b ≡ true)) → xorb a b ≡ true
+true_xorb a b h = elim h [
+    inl p ↦ ap (λ c. xorb c b) p.0 ∙ ap not p.1
+  | inr p ↦ ap (λ c. xorb c b) p.0 ∙ p.1
+  ]
+
+pub xor_iff : (s t : List ℕ) (y : ℕ)
+    → (contains (xor s t) y ≡ true)
+      ↔ (((contains s y ≡ true) × (contains t y ≡ false)) ⊎ ((contains s y ≡ false) × (contains t y ≡ true)))
+xor_iff s t y =
+  ( λ h. xorb_true (contains s y) (contains t y) (sym (contains_xor s t y) ∙ h)
+  , λ h. contains_xor s t y ∙ true_xorb (contains s y) (contains t y) h )
+
+-- Cardinality and iteration
+
+pub cardinality_add : (x : ℕ) (s : List ℕ) → Ascending s
+    → cardinality (add x s) ≡ cond (contains s x) (cardinality s) (suc (cardinality s))
+cardinality_add x [] _ = refl
+cardinality_add x (z ∷ rest) h =
+    by_cond (λ l. length l ≡ cond (eqb x z || contains rest x) (length (z ∷ rest)) (suc (length (z ∷ rest))))
+      (ltb x z) (x ∷ z ∷ rest) (cond (eqb x z) (z ∷ rest) (z ∷ add x rest))
+      (λ e. let lt = (ltb-eq-true_iff x z).0 e in
+          let out = not_contains_below x (z ∷ rest)
+                (lt, all_mono (λ y. z < y) (λ y. x < y) (λ y p. omega) rest h.0) in
+          ap (λ c. cond c (length (z ∷ rest)) (suc (length (z ∷ rest)))) (sym out))
+      (λ e. by_cond (λ l. length l ≡ cond (eqb x z || contains rest x) (length (z ∷ rest)) (suc (length (z ∷ rest))))
+            (eqb x z) (z ∷ rest) (z ∷ add x rest)
+            (λ e2. ap (λ c. cond (c || contains rest x) (length (z ∷ rest)) (suc (length (z ∷ rest)))) (sym e2))
+            (λ e2. grind (cardinality_add x rest h.1, e2)))
+
+pub iterate_ascending : (s : List ℕ) → Ascending s → Ascending (iterate s)
+iterate_ascending s h = h
