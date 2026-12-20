@@ -1,0 +1,200 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading the format at a position of the buffer, the way the code does: a
+-- reader's result is a value and the position after it, and loops read one
+-- piece at a time.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.roarproof.specs.Containers use Bitmap, Container
+from Rattle.roarproof.specs.Format use
+    Reader, container, containers, entries, first_flag, many, normalize, normalize_container,
+    positions, then, u16, u32, u64, u8, pair16
+from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj, then_some
+from Rattle.roarproof.specs.Lemmas.Readers use then_eq, u8_byte
+from native.List use drop-drop, drop_of_length-le, get_elem?, length-append, length-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A code reader's result, as the spec's: the value, and the bytes from the
+-- position after it.
+abbrev pub at : {A : Type 0} → List ℕ → Option (A × ℕ) → Option (A × List ℕ)
+at bytes None = None
+at bytes (Some r) = Some (r.0, drop r.1 bytes)
+
+-- The position after a value is in the buffer.
+abbrev pub Fits : {A : Type 0} → List ℕ → Option (A × ℕ) → Type 0
+Fits bytes None = ⊤
+Fits bytes (Some r) = r.1 ≤ length bytes
+
+pub at_some : {A : Type 0} (bytes : List ℕ) (r : Option (A × ℕ)) (o : Option (A × List ℕ)) (v : A) (q : ℕ)
+    → at bytes r ≡ o → r ≡ Some (v, q) → o ≡ Some (v, drop q bytes)
+at_some bytes r o v q h e = sym h ∙ ap (at bytes) e
+
+pub at_none : {A : Type 0} (bytes : List ℕ) (r : Option (A × ℕ)) (o : Option (A × List ℕ))
+    → at bytes r ≡ o → r ≡ None → o ≡ None
+at_none bytes r o h e = sym h ∙ ap (at bytes) e
+
+pub fits_some : {A : Type 0} (bytes : List ℕ) (r : Option (A × ℕ)) (v : A) (q : ℕ)
+    → Fits bytes r → r ≡ Some (v, q) → q ≤ length bytes
+fits_some bytes r v q h e = subst (Fits bytes) e h
+
+-- Bytes
+
+pub u8_at : (bytes : List ℕ) (p b : ℕ) → get_elem? bytes p ≡ Some b → b < 256
+    → u8 (drop p bytes) ≡ Some (b, drop (p + 1) bytes)
+u8_at bytes p b found lt = ap u8 (drop_next bytes p found) ∙ u8_byte b (drop (p + 1) bytes) lt
+
+pub u8_end : (bytes : List ℕ) (p : ℕ) → length bytes ≤ p → u8 (drop p bytes) ≡ None
+u8_end bytes p le = ap u8 (drop_of_length-le bytes {i = p} le)
+
+-- Two readers, one after the other.
+abbrev pub seq : {A B C : Type 0} → Reader A → Reader B → (A → B → C) → Reader C
+seq r1 r2 f bytes = then (r1 bytes) (λ a. then (r2 a.1) (λ b. Some (f a.0 b.0, b.1)))
+
+pub seq_none1 : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (f : A → B → C) (x : List ℕ)
+    → r1 x ≡ None → seq r1 r2 f x ≡ None
+seq_none1 r1 r2 f x h = ap (λ o. then o (λ a. then (r2 a.1) (λ b. Some (f a.0 b.0, b.1)))) h
+
+pub seq_none2 : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (f : A → B → C) (x y : List ℕ) (a : A)
+    → r1 x ≡ Some (a, y) → r2 y ≡ None → seq r1 r2 f x ≡ None
+seq_none2 r1 r2 f x y a h1 h2 =
+    then_eq (r1 x) (a, y) (λ a. then (r2 a.1) (λ b. Some (f a.0 b.0, b.1))) h1
+    ∙ ap (λ o. then o (λ b. Some (f a b.0, b.1))) h2
+
+pub seq_some : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (f : A → B → C) (x y z : List ℕ) (a : A) (b : B)
+    → r1 x ≡ Some (a, y) → r2 y ≡ Some (b, z) → seq r1 r2 f x ≡ Some (f a b, z)
+seq_some r1 r2 f x y z a b h1 h2 =
+    then_eq (r1 x) (a, y) (λ a. then (r2 a.1) (λ b. Some (f a.0 b.0, b.1))) h1
+    ∙ then_eq (r2 y) (b, z) (λ b. Some (f a b.0, b.1)) h2
+
+pub u16_seq : (x : List ℕ) → u16 x ≡ seq u8 u8 (λ a b. a + 256 * b) x
+u16_seq x = refl
+
+pub u32_seq : (x : List ℕ) → u32 x ≡ seq u16 u16 (λ a b. a + 65536 * b) x
+u32_seq x = refl
+
+pub u64_seq : (x : List ℕ) → u64 x ≡ seq u32 u32 (λ a b. a + 4294967296 * b) x
+u64_seq x = refl
+
+pub pair16_seq : (x : List ℕ) → pair16 x ≡ seq u16 u16 (λ a b. (a, b)) x
+pair16_seq x = refl
+
+-- `many`, one value at a time
+
+many_suc_snoc : {A : Type 0} (R : Reader A) (k : ℕ) (x y z : List ℕ) (out : List A) (v : A)
+    → many k R x ≡ Some (out, y) → R y ≡ Some (v, z) → many (suc k) R x ≡ Some (out ++ [ v ], z)
+many_suc_snoc R zero x y z out v h h2 =
+    let e = some_inj ([], x) (out, y) h in
+    subst (λ q. R q.1 ≡ Some (v, z) → many (suc zero) R x ≡ Some (q.0 ++ [ v ], z)) e
+      (λ h3. then_eq (R x) (v, z) (λ a. then (many zero R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) h3) h2
+many_suc_snoc R (suc k) x y z out v h h2 =
+    let t1 = then_some (R x) (λ a. then (many k R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) (out, y) h in
+    let a = t1.0 in
+    let t2 = then_some (many k R a.1) (λ r. Some (a.0 ∷ r.0, r.1)) (out, y) t1.2 in
+    let r = t2.0 in
+    let e = some_inj (a.0 ∷ r.0, r.1) (out, y) t2.2 in
+    let h3 : R r.1 ≡ Some (v, z) = subst (λ w. R w ≡ Some (v, z)) (sym (ap (λ q. q.1) e)) h2 in
+    let ih = many_suc_snoc R k a.1 r.1 z r.0 v t2.1 h3 in
+    then_eq (R x) a (λ a. then (many (suc k) R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) t1.1
+    ∙ then_eq (many (suc k) R a.1) (r.0 ++ [ v ], z) (λ r. Some (a.0 ∷ r.0, r.1)) ih
+    ∙ ap (λ q. Some (q.0 ++ [ v ], z)) e
+
+pub many_snoc : {A : Type 0} (R : Reader A) (k : ℕ) (x y z : List ℕ) (out : List A) (v : A)
+    → many k R x ≡ Some (out, y) → R y ≡ Some (v, z) → many (k + 1) R x ≡ Some (out ++ [ v ], z)
+many_snoc R k x y z out v h h2 =
+    ap (λ n. many n R x) (let q : k + 1 ≡ suc k = omega in q) ∙ many_suc_snoc R k x y z out v h h2
+
+many_suc_none : {A : Type 0} (R : Reader A) (k : ℕ) (x y : List ℕ) (out : List A)
+    → many k R x ≡ Some (out, y) → R y ≡ None → many (suc k) R x ≡ None
+many_suc_none R zero x y out h h2 =
+    let e = some_inj ([], x) (out, y) h in
+    subst (λ q. R q.1 ≡ None → many (suc zero) R x ≡ None) e
+      (λ h3. ap (λ o. then o (λ a. then (many zero R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))) h3) h2
+many_suc_none R (suc k) x y out h h2 =
+    let t1 = then_some (R x) (λ a. then (many k R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) (out, y) h in
+    let a = t1.0 in
+    let t2 = then_some (many k R a.1) (λ r. Some (a.0 ∷ r.0, r.1)) (out, y) t1.2 in
+    let r = t2.0 in
+    let e = some_inj (a.0 ∷ r.0, r.1) (out, y) t2.2 in
+    let h3 : R r.1 ≡ None = subst (λ w. R w ≡ None) (sym (ap (λ q. q.1) e)) h2 in
+    let ih = many_suc_none R k a.1 r.1 r.0 t2.1 h3 in
+    then_eq (R x) a (λ a. then (many (suc k) R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) t1.1
+    ∙ ap (λ o. then o (λ r. Some (a.0 ∷ r.0, r.1))) ih
+
+inner_none : {A : Type 0} (o : Option (List A × List ℕ)) (a0 : A)
+    → then {B = List A × List ℕ} o (λ r. Some (a0 ∷ r.0, r.1)) ≡ None → o ≡ None
+inner_none None a0 h = refl
+inner_none (Some r) a0 h = absurd (none_some (a0 ∷ r.0, r.1) (sym h))
+
+more_step : {A : Type 0} (R : Reader A) (n m : ℕ) (o : Option (A × List ℕ))
+    → ((y : List ℕ) → many n R y ≡ None → many (n + m) R y ≡ None)
+    → then {B = List A × List ℕ} o
+        (λ a. then {B = List A × List ℕ} (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) ≡ None
+    → then {B = List A × List ℕ} o
+        (λ a. then {B = List A × List ℕ} (many (n + m) R a.1) (λ r. Some (a.0 ∷ r.0, r.1))) ≡ None
+more_step R n m None ih h = refl
+more_step R n m (Some a) ih h =
+    ap (λ o. then o (λ r. Some (a.0 ∷ r.0, r.1))) (ih a.1 (inner_none (many n R a.1) a.0 h))
+
+many_more_none : {A : Type 0} (R : Reader A) (n m : ℕ) (x : List ℕ)
+    → many n R x ≡ None → many (n + m) R x ≡ None
+many_more_none R zero m x h = absurd (none_some ([], x) (sym h))
+many_more_none R (suc n) m x h =
+    let e : suc n + m ≡ suc (n + m) = omega in
+    ap (λ k. many k R x) e ∙ more_step R n m (R x) (λ y hy. many_more_none R n m y hy) h
+
+-- `many` stops at the first value that its reader can't read.
+pub many_stop : {A : Type 0} (R : Reader A) (k n : ℕ) (x y : List ℕ) (out : List A)
+    → many k R x ≡ Some (out, y) → R y ≡ None → k < n → many n R x ≡ None
+many_stop R k n x y out h h2 lt =
+    ap (λ j. many j R x) (let q : n ≡ suc k + (n - suc k) = omega in q)
+    ∙ many_more_none R (suc k) (n - suc k) x (many_suc_none R k x y out h h2)
+
+pub many_zero : {A : Type 0} (R : Reader A) (x : List ℕ) → many 0 R x ≡ Some ([], x)
+many_zero R x = refl
+
+-- `containers`, one container at a time
+
+drop_flags_cons : (e0 : ℕ × ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool)
+    → drop (length (e0 ∷ ds)) fl ≡ drop (length ds) (drop 1 fl)
+drop_flags_cons e0 ds fl =
+    ap (λ k. drop k fl) (let q : suc (length ds) ≡ 1 + length ds = omega in q)
+    ∙ sym (drop-drop (length ds) 1 fl)
+
+containers_snoc_some : (total : ℕ) (ds : List (ℕ × ℕ)) (d : ℕ × ℕ) (fl : List Bool) (x y z : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (c : Container)
+    → containers total ds fl x ≡ Some (cs, y)
+    → container (first_flag (drop (length ds) fl)) (suc d.1) y ≡ Some (c, z)
+    → containers total (ds ++ [ d ]) fl x ≡ Some (cs ++ [ ((d.0, c), total - length y) ], z)
+containers_snoc_some total [] d fl x y z cs c h h2 =
+    let e = some_inj ([], x) (cs, y) h in
+    subst (λ q. container (first_flag fl) (suc d.1) q.1 ≡ Some (c, z)
+          → containers total [ d ] fl x ≡ Some (q.0 ++ [ ((d.0, c), total - length q.1) ], z)) e
+      (λ h3. then_eq (container (first_flag fl) (suc d.1) x) (c, z)
+          (λ c. then (containers total [] (drop 1 fl) c.1)
+              (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1))) h3) h2
+containers_snoc_some total (e0 ∷ ds) d fl x y z cs c h h2 =
+    let t1 = then_some (container (first_flag fl) (suc e0.1) x)
+        (λ c. then (containers total ds (drop 1 fl) c.1)
+            (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) (cs, y) h in
+    let a = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 fl) a.1)
+        (λ r. Some (((e0.0, a.0), total - length x) ∷ r.0, r.1)) (cs, y) t1.2 in
+    let r = t2.0 in
+    let e = some_inj (((e0.0, a.0), total - length x) ∷ r.0, r.1) (cs, y) t2.2 in
+    let h3 : container (first_flag (drop (length ds) (drop 1 fl))) (suc d.1) r.1 ≡ Some (c, z) =
+        subst {A = List Bool × List ℕ} (λ w. container (first_flag w.0) (suc d.1) w.1 ≡ Some (c, z))
+          (let p : (drop (length (e0 ∷ ds)) fl, y) ≡ (drop (length ds) (drop 1 fl), r.1) =
+              ap (λ w. (w, y)) (drop_flags_cons e0 ds fl) ∙ ap (λ w. (drop (length ds) (drop 1 fl), w)) (sym (ap (λ q. q.1) e)) in p)
+          h2 in
+    let ih = containers_snoc_some total ds d (drop 1 fl) a.1 r.1 z r.0 c t2.1 h3 in
+    then_eq (container (first_flag fl) (suc e0.1) x) a
+      (λ c. then (containers total (ds ++ [ d ]) (drop 1 fl) c.1)
+          (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) t1.1
+    ∙ then_eq (containers total (ds ++ [ d ]) (drop 1 fl) a.1) (r.0 ++ [ ((d.0, c), total - length r.1) ], z)
+        (λ s. Some (((e0.0, a.0), total - length x) ∷ s.0, s.1)) ih
+    ∙ ap (λ q. Some (q.0 ++ [ ((d.0, c), total - length q.1) ], z)) e

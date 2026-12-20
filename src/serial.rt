@@ -5,6 +5,8 @@
 
 use std::vec::Vec;
 
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits };
+
 /// Appends `v` in two bytes.
 #[total]
 pub fn put_u16(out: &mut Vec<u8>, v: u16)
@@ -30,4 +32,81 @@ pub fn put_u64(out: &mut Vec<u8>, v: u64)
 {
     put_u32(out, (v % 4294967296) as u32);
     put_u32(out, (v / 4294967296) as u32);
+}
+
+// Readers. Each reads at position `p` of `bytes` what the spec's reader of
+// the same name reads from `drop p bytes`, and returns the value and the
+// position after it.
+
+/// `specs.u8`.
+#[total]
+pub fn read_u8(bytes: &[u8], p: usize) -> Option<(u8, usize)>
+    ensures value { at bytes.now result ≡ specs.u8 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    if p < bytes.len() {
+        Some((bytes[p], p + 1))
+    } else {
+        None
+    }
+}
+
+/// `specs.u16`: two bytes, low first.
+#[total]
+pub fn read_u16(bytes: &[u8], p: usize) -> Option<(u16, usize)>
+    ensures value { at bytes.now result ≡ specs.u16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u8(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u8(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u16) + 256 * (hi as u16), r)),
+        },
+    }
+}
+
+/// `specs.u32`: two `u16`s, low first.
+#[total]
+pub fn read_u32(bytes: &[u8], p: usize) -> Option<(u32, usize)>
+    ensures value { at bytes.now result ≡ specs.u32 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u16(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u16(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u32) + 65536 * (hi as u32), r)),
+        },
+    }
+}
+
+/// `specs.u64`: two `u32`s, low first.
+#[total]
+pub fn read_u64(bytes: &[u8], p: usize) -> Option<(u64, usize)>
+    ensures value { at bytes.now result ≡ specs.u64 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u32(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u32(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u64) + 4294967296 * (hi as u64), r)),
+        },
+    }
+}
+
+/// `specs.pair16`: two `u16`s.
+#[total]
+pub fn read_pair16(bytes: &[u8], p: usize) -> Option<((u16, u16), usize)>
+    ensures value { at bytes.now result ≡ specs.pair16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u16(bytes, p) {
+        None => None,
+        Some((a, q)) => match read_u16(bytes, q) {
+            None => None,
+            Some((b, r)) => Some(((a, b), r)),
+        },
+    }
 }

@@ -1,0 +1,32 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The readers of the portable format (src/serial.rt), and `RoaringBitmap`'s
+-- deserialization.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reading ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use serial-read_u8-returns-goal
+from Rattle.roarproof.specs.Format use u8
+from Rattle.roarproof.specs.Lemmas.Reading use at, u8_at, u8_end
+from native.List use get_elem?
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub serial-read_u8-returns {𝓁} : serial-read_u8-returns-goal {𝓁}
+serial-read_u8-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let l = known.len.ensures.value in
+    elim known.if-p-len.branch [
+      inl way ↦
+        ap (at {A = ℕ} bs) way.value-is
+        ∙ sym (u8_at bs p way.element-bytes.value way.element-bytes.is way.ranges-bytes.value)
+    | inr way ↦
+        let t = way.if-p-len.is in
+        ap (at {A = ℕ} bs) way.value-is ∙ sym (u8_end bs p (omega))
+    ]
