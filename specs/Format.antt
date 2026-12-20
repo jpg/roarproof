@@ -234,12 +234,12 @@ offset_header true count bytes = many count u32 bytes
 offset_header false _ bytes = Some ([], bytes)
 
 -- A bitmap at the start of `bytes`, and the bytes after it.
--- READING: an offset must be where its container starts, so a buffer with an
--- offset header and a container that starts at 2 ^ 32 or later is invalid.
--- Keys must be
--- strictly increasing: the spec does not say so for the 32-bit format, but a
--- bitmap has one container per key, and the 64-bit extension iterates "through
--- buckets ordered by increasing keys".
+-- READING: an offset must be where its container starts, counted from the
+-- cookie, so a buffer with an offset header and a container that starts at
+-- 2 ^ 32 or later is invalid. Keys must be strictly increasing: the spec does
+-- not say so for the 32-bit format, but a bitmap has one container per key,
+-- and the 64-bit extension iterates "through buckets ordered by increasing
+-- keys".
 abbrev pub parse : Reader Bitmap
 parse bytes =
     then (header bytes) (λ h.

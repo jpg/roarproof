@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- What each operation of the set model means, and that each keeps a set well
--- formed. The `contains_*` lemmas hold for any list; the others need the
--- arguments to be well formed.
+-- formed. The `contains_*` and `*_iff` lemmas hold for any list; the others
+-- need the arguments to be well formed (or just ascending).
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
