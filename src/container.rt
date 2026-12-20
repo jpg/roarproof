@@ -347,6 +347,12 @@ impl Container {
         a.runs_len() / 8 <= a.len() / nb
     }
 
+    /// Is either side big enough that going through two bitsets, word by
+    /// word, beats listing and merging the values?
+    fn dense(a: &Container, b: &Container) -> bool {
+        a.len() > 2048 || b.len() > 2048
+    }
+
     /// The values as a bitset store.
     fn to_bitset_store(&self) -> BitsetStore
         ensures { specs.values result ≡ specs.values self.now }
@@ -413,6 +419,11 @@ impl Container {
         }
         self.check();
         other.check();
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.and(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::and(&a, &b))
@@ -475,6 +486,11 @@ impl Container {
         }
         self.check();
         other.check();
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.andnot(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::andnot(&a, &b))
@@ -506,6 +522,11 @@ impl Container {
         }
         self.check();
         other.check();
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.or(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::or(&a, &b))
@@ -537,6 +558,11 @@ impl Container {
         }
         self.check();
         other.check();
+        if Container::dense(self, other) {
+            let x = self.to_bitset_store();
+            let y = other.to_bitset_store();
+            return Container::from_bitset(x.xor(&y));
+        }
         let a = self.to_vec();
         let b = other.to_vec();
         Container::from_sorted(crate::merge::xor(&a, &b))
