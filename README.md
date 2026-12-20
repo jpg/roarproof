@@ -2,9 +2,12 @@
 
 Formally verified Roaring bitmaps in [Rattle](https://github.com/anthropics/rattle).
 
-> **Status:** early and private. We have [machine-checked proofs][containers]
-> for all three containers and the six conversions between them. Whole-bitmap
-> operations and the portable format are still ahead. Rattle is an unmaintained
+> **Status:** early and private. We have machine-checked proofs for all three
+> [containers][containers] and the conversions between them, and for the
+> [whole bitmap][bitmap]: `insert`, `remove`, `contains`, `len`, iteration, and
+> `and`, `or`, `andnot` and `xor` across all nine pairings of container types.
+> The [portable format](specs/Format.antt) is specified and its round-trip
+> theorems are stated; proving them is under way. Rattle is an unmaintained
 > research preview for x86-64 Linux. Do not use this library in production.
 
 ## What is a Roaring bitmap?
@@ -82,8 +85,8 @@ A search engine can be memory-safe and still show a closed job. One wrong
 bit in the subtraction above would put listing 65543 back in the results.
 
 With three container types on each side, intersection has nine possible
-pairings. We want to prove once that all nine return exactly the IDs in
-both inputs. A search engine written in Rattle could combine that fact with
+pairings. We have [proved][bitmap] that all nine return exactly the IDs in
+both inputs, and the same for union, difference and symmetric difference. A search engine written in Rattle could combine that fact with
 the rules for reading sets from disk and subtracting them to prove a simple
 statement about the entire query.
 
@@ -172,6 +175,7 @@ settings, check that each library can read the others' output in randomized
 tests, and report time, allocations and output bytes.
 
 [containers]: docs/reports/03-containers.md
+[bitmap]: docs/reports/04-bitmap-ops.md
 [test]: docs/reports/03-containers.md#how-to-check-it
 [format]: https://github.com/RoaringBitmap/RoaringFormatSpec#general-layout
 [antt]: https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt
@@ -184,12 +188,21 @@ tests, and report time, allocations and output bytes.
 ## Milestones
 
 1. **Spike:** toolchain on the dev box, and roaring-rs through Rattle's Rust
-   dialect (`docs/tasks/01-dialect-spike.md`).
+   dialect. *Done* ([report](docs/reports/01b-dialect-spike-rerun.md)).
 2. **Spec:** the set model, container invariants and byte format, in `specs/`.
+   *Done*, with fixes from an [independent review](docs/reports/02b-spec-review-fixes.md)
+   ([report](docs/reports/02-spec.md)).
 3. **Containers:** array, bitset, run, and the conversions between them.
-4. **Bitmap operations** across every pair of container types.
+   *Done* ([report][containers]).
+4. **Bitmap operations** across every pair of container types. *Done*
+   ([report][bitmap]).
 5. **Portable format:** validation and round-trip proofs. Go public here.
-6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons, benchmarks.
+   *In progress* ([brief](docs/tasks/05-portable-format.md)).
+6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
+   benchmarks. *Planned* as three tasks:
+   [benchmarks](docs/tasks/06a-benchmarks.md),
+   [the direct encoder](docs/tasks/06b-direct-encoder.md) and
+   [dense kernels](docs/tasks/06c-dense-kernels.md).
 
 ## Layout
 
