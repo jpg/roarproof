@@ -408,6 +408,16 @@ impl RunStore {
         self.and_runs(&c)
     }
 
+    /// The values exactly one of the two stores holds, as runs: what each
+    /// holds and the other does not, together.
+    pub(crate) fn xor_runs(&self, other: &RunStore) -> RunStore
+        ensures { specs.values result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
+    {
+        let x = self.andnot_runs(other);
+        let y = other.andnot_runs(self);
+        x.or_runs(&y)
+    }
+
     /// Appends the number of runs, then each run's start and length minus one,
     /// two bytes each (`specs.container_bytes`).
     pub fn write_to(&self, out: &mut Vec<u8>)
