@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The bitmap: entries `(key, container)` by ascending key, none of them
+//! empty (`specs.BitmapOk`), each container in the form that `encode` writes
+//! unchanged (`specs.WriterForm`). Its model is the spec's `Bitmap`, so
+//! contracts read it through `specs.bitmap_values`: a set of 32-bit values.
+
+use core::marker::Model;
+use std::vec::Vec;
+
+use crate::container::Container;
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
+
+#[derive(Drop)]
+pub struct RoaringBitmap {
+    entries: Vec<(u16, Container)>,
+    ghost ok: { specs.BitmapOk entries },
+    ghost writer: { specs.WriterForm entries },
+}
+
+impl Model for RoaringBitmap {
+    ghost Value = { specs.Bitmap };
+    ghost RoaringBitmap = { λ entries. entries };
+}
+
+impl RoaringBitmap {
+    #[total]
+    pub fn new() -> RoaringBitmap
+        ensures { specs.bitmap_values result ≡ [] }
+    {
+        RoaringBitmap { entries: Vec::new() }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures ok { specs.BitmapOk self.now }
+        ensures writer { specs.WriterForm self.now }
+    {
+        let _ = self.entries.len();
+    }
+
+    /// Where the entry with this key is (`Ok`), or where it would go (`Err`),
+    /// by a linear scan.
+    #[total]
+    fn search(&self, key: u16) -> Result<usize, usize>
+        ensures found {
+            (i : ℕ) → result ≡ Ok i
+            → Below key i (specs.keys self.now) × (get_elem? (specs.keys self.now) i ≡ Some key)
+        }
+        ensures missing {
+            (i : ℕ) → result ≡ Err i
+            → Below key i (specs.keys self.now) × After key i (specs.keys self.now)
+        }
+        ensures bound { elim result [ Ok i ↦ i < length self.now | Err i ↦ i ≤ length self.now ] }
+    {
+        let mut i = 0;
+        while i < self.entries.len() {
+            let k = self.entries[i].0;
+            if k == key {
+                return Ok(i);
+            }
+            if key < k {
+                return Err(i);
+            }
+            i += 1;
+        }
+        Err(i)
+    }
+
+    #[total]
+    pub fn contains(&self, x: u32) -> bool
+        ensures { result ≡ specs.contains (specs.bitmap_values self.now) x }
+    {
+        let _ = self.entries.len();
+        let key = (x / 65536) as u16;
+        let low = (x % 65536) as u16;
+        match self.search(key) {
+            Ok(i) => self.entries[i].1.contains(low),
+            Err(_) => false,
+        }
+    }
+
+    /// The number of values, container by container.
+    #[total]
+    pub fn len(&self) -> u64
+        ensures { result ≡ length (specs.bitmap_values self.now) }
+    {
+        let mut total: u64 = 0;
+        let mut i = 0;
+        while i < self.entries.len() {
+            total += self.entries[i].1.len() as u64;
+            i += 1;
+        }
+        total
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length (specs.bitmap_values self.now)) 0 }
+    {
+        self.len() == 0
+    }
+
+    pub fn insert(&mut self, x: u32) -> bool
+        ensures values { specs.bitmap_values self.new ≡ specs.add x (specs.bitmap_values self.old) }
+        ensures fresh { result ≡ not (specs.contains (specs.bitmap_values self.old) x) }
+    {
+        let _ = self.entries.len();
+        let key = (x / 65536) as u16;
+        let low = (x % 65536) as u16;
+        match self.search(key) {
+            Ok(i) => {
+                let e = &mut self.entries[i];
+                let fresh = e.1.insert(low);
+                e.1.check();
+                fresh
+            }
+            Err(i) => {
+                let mut c = Container::new();
+                c.insert(low);
+                c.check();
+                self.entries.insert(i, (key, c));
+                true
+            }
+        }
+    }
+
+    /// Removes `x`, and drops its container if that becomes empty.
+    pub fn remove(&mut self, x: u32) -> bool
+        ensures values { specs.bitmap_values self.new ≡ specs.remove x (specs.bitmap_values self.old) }
+        ensures present { result ≡ specs.contains (specs.bitmap_values self.old) x }
+    {
+        let _ = self.entries.len();
+        let key = (x / 65536) as u16;
+        let low = (x % 65536) as u16;
+        match self.search(key) {
+            Ok(i) => {
+                let e = &mut self.entries[i];
+                let present = e.1.remove(low);
+                e.1.check();
+                let empty = e.1.len() == 0;
+                if empty {
+                    let _ = self.entries.remove(i);
+                }
+                present
+            }
+            Err(_) => false,
+        }
+    }
+}

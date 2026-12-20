@@ -10,8 +10,8 @@ from Rattle.roarproof.crate.given use
     run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
     merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
-    container-impl-Container-scan-given
-from Rattle.roarproof.specs.Containers use interval, runs_values, values
+    container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given
+from Rattle.roarproof.specs.Containers use bitmap_cardinality, interval, keys, runs_values, values
 from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
@@ -34,6 +34,19 @@ abbrev pub container-impl-Container-scan {𝓁} : container-impl-Container-scan-
 container-impl-Container-scan = record {
   loop-j = λ now. (now.j ≤ 65536)
       × (now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-search {𝓁} : bitmap-impl-RoaringBitmap-search-given {𝓁, _}
+bitmap-impl-RoaringBitmap-search = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × Below now.key now.i (keys now.fields_of-self.entries);
+  loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-len {𝓁} : bitmap-impl-RoaringBitmap-len-given {𝓁, _}
+bitmap-impl-RoaringBitmap-len = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
+      × (now.total ≡ bitmap_cardinality (take now.i now.fields_of-self.entries));
+  loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
 }
 
 -- The merges: what is out, followed by the operation on what is left of the

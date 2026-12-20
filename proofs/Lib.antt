@@ -71,6 +71,23 @@ pub from Rattle.roarproof.crate.proofs.Values use
     container-impl-Container-and-and-requires, container-impl-Container-andnot-andnot-requires,
     container-impl-Container-or-or-requires, container-impl-Container-xor-xor-requires
 
+pub mod Bitmap
+pub from Rattle.roarproof.crate.proofs.Bitmap use
+    bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found,
+    bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing,
+    bitmap-impl-RoaringBitmap-search-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-search-returns-clause-missing,
+    bitmap-impl-RoaringBitmap-contains-returns,
+    bitmap-impl-RoaringBitmap-len-overflow_add-total,
+    bitmap-impl-RoaringBitmap-len-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-len-returns,
+    bitmap-impl-RoaringBitmap-insert-invariant_of-self,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-values,
+    bitmap-impl-RoaringBitmap-insert-returns-clause-fresh,
+    bitmap-impl-RoaringBitmap-remove-invariant_of-self,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-values,
+    bitmap-impl-RoaringBitmap-remove-returns-clause-present
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
