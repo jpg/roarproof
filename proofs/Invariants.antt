@@ -12,7 +12,9 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
     container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
-    bitmap-impl-RoaringBitmap-run_optimize-given
+    bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
+    bitmap-impl-RoaringBitmap-and-given
+from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
 from Rattle.roarproof.specs.Containers use
     BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
 from Rattle.roarproof.specs.Format use WriterForm
@@ -71,6 +73,25 @@ abbrev pub bitmap-impl-RoaringBitmap-run_optimize {𝓁} : bitmap-impl-RoaringBi
 bitmap-impl-RoaringBitmap-run_optimize = record {
   loop-i = λ now. BitmapOk now.fields_of-self.entries × WriterForm now.fields_of-self.entries
       × (bitmap_values now.fields_of-self.entries ≡ bitmap_values now.fields_of-self-initial.entries);
+}
+
+-- The bitmap operations: the walk over both lists of entries.
+
+abbrev pub bitmap-impl-RoaringBitmap-or {𝓁} : bitmap-impl-RoaringBitmap-or-given {𝓁, _}
+bitmap-impl-RoaringBitmap-or = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  left = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × ((length now.fields_of-self.entries ≤ now.i) ⊎ (length now.fields_of-other.entries ≤ now.j))
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  right = λ now. (length now.fields_of-self.entries ≤ now.i) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-and {𝓁} : bitmap-impl-RoaringBitmap-and-given {𝓁, _}
+bitmap-impl-RoaringBitmap-and = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt and now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
 }
 
 -- The merges: what is out, followed by the operation on what is left of the

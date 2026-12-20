@@ -11,6 +11,7 @@ from RattleGenerated.Prelude use
     ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.roarproof.crate.needs use
+    container-impl-Container-copy-from_sorted-requires-goal,
     array-impl-ArrayStore-from_sorted-invariant_of-result-goal,
     array-impl-ArrayStore-to_vec-loop-i-preserved-goal, array-impl-ArrayStore-to_vec-returns-goal,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal, bitset-impl-BitsetStore-from_sorted-returns-goal,
@@ -128,3 +129,7 @@ container-impl-Container-xor-xor-requires known =
       known.check.ensures.ok known.check-2.ensures.ok
       (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
       (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
+
+pub container-impl-Container-copy-from_sorted-requires {𝓁} : container-impl-Container-copy-from_sorted-requires-goal {𝓁}
+container-impl-Container-copy-from_sorted-requires known =
+    subst Ascending (sym known.to_vec.ensures.value) (container_wf known.args.self.now known.check.ensures.ok).0
