@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The CRoaring harness (docs/bench/PROTOCOL.md). Built twice, against
+// CRoaring with its defaults and with AVX-512 turned off.
+//
+//   H dense A.bin B.bin [R]  workload 1, synthetic: ops on the two dense sets
+//   H successive SET.bin [R] workload 1, real data: op(B[i], B[i+1])
+//   H write SET.bin [R]      workload 2: size, allocate, serialize each bitmap
+//   H build SET.bin [R]      workload 3: sorted IDs to portable bytes
+//   H suite DIR WHAT [R]     all of the above on every input in DIR (WHAT is
+//                            all, dense, successive, write or build)
+//   H run SCRIPTS OUT        cross-reading: run scripts, write each result
+//   H read IN OUT            cross-reading: read each result, write its values
+//
+// R is the number of timed passes (default 7), after one untimed warm-up.
+// Each timed line is
+//   RESULT impl workload input op per bytes allocs check rss_kb t1 .. tR
+// with each pass's time in nanoseconds; report.py divides by `per` (or, for
+// `write`, divides `bytes` by the time). `allocs` is per bitmap built (build),
+// per operation (dense), or per pass.
+
+#define _GNU_SOURCE
+#include <malloc.h>
+#include <sched.h>
+#include <sys/resource.h>
+
+#include "experiments/bench/c/common.h"
+#include "experiments/bench/croaring/roaring.h"
+
+#if CROARING_COMPILER_SUPPORTS_AVX512
+#define VARIANT "croaring-default"
+#else
+#define VARIANT "croaring-avx2"
+#endif
+
+static int repeats = 7;
+
+// Counting allocator hooks.
+static uint64_t allocs;
+static void *c_malloc(size_t n) { allocs++; return malloc(n); }
+static void *c_realloc(void *p, size_t n) { allocs++; return realloc(p, n); }
+static void *c_calloc(size_t a, size_t b) { allocs++; return calloc(a, b); }
+static void *c_aligned_malloc(size_t al, size_t n) {
+  allocs++;
+  void *p = 0;
+  if (posix_memalign(&p, al, n)) return 0;
+  return p;
+}
+static void c_free(void *p) { free(p); }
+
+static void install_hooks(void) {
+  roaring_memory_t m = {c_malloc, c_realloc, c_calloc, c_free, c_aligned_malloc, c_free};
+  roaring_init_memory_hook(m);
+}
+
+static long peak_rss_kb(void) {
+  struct rusage u;
+  getrusage(RUSAGE_SELF, &u);
+  return u.ru_maxrss;
+}
+
+static const char *base_name(const char *path) {
+  const char *s = strrchr(path, '/');
+  static char buf[256];
+  snprintf(buf, sizeof buf, "%s", s ? s + 1 : path);
+  char *dot = strrchr(buf, '.');
+  if (dot) *dot = 0;
+  return buf;
+}
+
+static void report(const char *impl, const char *workload, const char *input, const char *op,
+                   double per, uint64_t bytes, double allocs_per, uint64_t check, const double *t) {
+  printf("RESULT %s %s %s %s %.0f %llu %.3f %llu %ld", impl, workload, input, op, per,
+         (unsigned long long)bytes, allocs_per, (unsigned long long)check, peak_rss_kb());
+  for (int r = 0; r < repeats; r++) printf(" %.0f", t[r]);
+  printf("\n");
+  fflush(stdout);
+}
+
+static roaring_bitmap_t **build_all(const sets *s) {
+  roaring_bitmap_t **b = malloc(sizeof(*b) * (s->count + 1));
+  for (uint32_t i = 0; i < s->count; i++) {
+    b[i] = roaring_bitmap_of_ptr(s->len[i], s->val[i]);
+    roaring_bitmap_run_optimize(b[i]);
+  }
+  return b;
+}
+
+typedef roaring_bitmap_t *(*binop)(const roaring_bitmap_t *, const roaring_bitmap_t *);
+
+static const char *op_names[] = {"and", "and_count", "or", "xor", "andnot"};
+static binop ops[] = {roaring_bitmap_and, 0, roaring_bitmap_or, roaring_bitmap_xor,
+                      roaring_bitmap_andnot};
+
+// Workload 1, synthetic: each op on the two dense bitmaps, `inner` times per
+// timed pass; per = inner * container pairs.
+static void dense(const char *pa, const char *pb) {
+  sets sa = load_sets(pa), sb = load_sets(pb);
+  roaring_bitmap_t **a = build_all(&sa), **b = build_all(&sb);
+  roaring_statistics_t st;
+  roaring_bitmap_statistics(a[0], &st);
+  uint64_t pairs = st.n_containers;  // both sets cover the same 256 keys
+  const int inner = 100;
+  for (int o = 0; o < 5; o++) {
+    double t[64];
+    uint64_t check = 0;
+    for (int r = -1; r < repeats; r++) {
+      if (r == 0) allocs = 0;
+      uint64_t c = 0;
+      double t0 = now_ns();
+      for (int k = 0; k < inner; k++) {
+        if (o == 1) {
+          c += roaring_bitmap_and_cardinality(a[0], b[0]);
+        } else {
+          roaring_bitmap_t *x = ops[o](a[0], b[0]);
+          c += roaring_bitmap_get_cardinality(x);
+          roaring_bitmap_free(x);
+        }
+      }
+      double t1 = now_ns();
+      if (r >= 0) t[r] = t1 - t0;
+      check = c / inner;
+    }
+    report(VARIANT, "dense", "synthetic", op_names[o], (double)inner * (double)pairs, 0,
+           (double)allocs / repeats / inner, check, t);
+  }
+}
+
+// Workload 1, real data: op(B[i], B[i+1]) for every i; per = 1000 (us/pass).
+static void successive(const char *path) {
+  sets s = load_sets(path);
+  roaring_bitmap_t **b = build_all(&s);
+  for (int o = 0; o < 5; o++) {
+    double t[64];
+    uint64_t check = 0;
+    for (int r = -1; r < repeats; r++) {
+      if (r == 0) allocs = 0;
+      uint64_t c = 0;
+      double t0 = now_ns();
+      for (uint32_t i = 0; i + 1 < s.count; i++) {
+        if (o == 1) {
+          c += roaring_bitmap_and_cardinality(b[i], b[i + 1]);
+        } else {
+          roaring_bitmap_t *x = ops[o](b[i], b[i + 1]);
+          c += roaring_bitmap_get_cardinality(x);
+          roaring_bitmap_free(x);
+        }
+      }
+      double t1 = now_ns();
+      if (r >= 0) t[r] = t1 - t0;
+      check = c;
+    }
+    report(VARIANT, "successive", base_name(path), op_names[o], 1000, 0,
+           (double)allocs / repeats, check, t);
+  }
+}
+
+// Workload 2: for every bitmap, size, allocate and serialize. Then the memcpy
+// of the same bytes, with the same allocations.
+static void write_wl(const char *path) {
+  sets s = load_sets(path);
+  roaring_bitmap_t **b = build_all(&s);
+  char **out = malloc(sizeof(char *) * (s.count + 1));
+  double t[64], tm[64];
+  uint64_t bytes = 0, check = 0;
+  for (int r = -1; r < repeats; r++) {
+    if (r == 0) allocs = 0;
+    uint64_t total = 0;
+    double t0 = now_ns();
+    for (uint32_t i = 0; i < s.count; i++) {
+      size_t n = roaring_bitmap_portable_size_in_bytes(b[i]);
+      out[i] = malloc(n);
+      allocs++;
+      total += roaring_bitmap_portable_serialize(b[i], out[i]);
+    }
+    double t1 = now_ns();
+    bytes = total;
+    check = 0;
+    for (uint32_t i = 0; i < s.count; i++) {
+      check += (unsigned char)out[i][0];
+      free(out[i]);
+    }
+    if (r >= 0) t[r] = t1 - t0;
+  }
+  report(VARIANT, "write", base_name(path), "serialize", 1, bytes,
+         (double)allocs / repeats / s.count, check, t);
+
+  size_t *len = malloc(sizeof(size_t) * (s.count + 1));
+  char **src = malloc(sizeof(char *) * (s.count + 1));
+  for (uint32_t i = 0; i < s.count; i++) {
+    len[i] = roaring_bitmap_portable_size_in_bytes(b[i]);
+    src[i] = malloc(len[i]);
+    roaring_bitmap_portable_serialize(b[i], src[i]);
+  }
+  for (int r = -1; r < repeats; r++) {
+    double t0 = now_ns();
+    for (uint32_t i = 0; i < s.count; i++) {
+      out[i] = malloc(len[i]);
+      memcpy(out[i], src[i], len[i]);
+    }
+    double t1 = now_ns();
+    check = 0;
+    for (uint32_t i = 0; i < s.count; i++) {
+      check += (unsigned char)out[i][len[i] - 1];
+      free(out[i]);
+    }
+    if (r >= 0) tm[r] = t1 - t0;
+  }
+  report("memcpy", "write", base_name(path), "memcpy", 1, bytes, 1, check, tm);
+}
+
+// Workload 3: from the sorted IDs to portable bytes; per = IDs.
+static void build(const char *path) {
+  sets s = load_sets(path);
+  char **out = malloc(sizeof(char *) * (s.count + 1));
+  double t[64];
+  uint64_t bytes = 0, check = 0;
+  for (int r = -1; r < repeats; r++) {
+    if (r == 0) allocs = 0;
+    uint64_t total = 0;
+    double t0 = now_ns();
+    for (uint32_t i = 0; i < s.count; i++) {
+      roaring_bitmap_t *b = roaring_bitmap_of_ptr(s.len[i], s.val[i]);
+      roaring_bitmap_run_optimize(b);
+      size_t n = roaring_bitmap_portable_size_in_bytes(b);
+      out[i] = malloc(n);
+      allocs++;
+      total += roaring_bitmap_portable_serialize(b, out[i]);
+      roaring_bitmap_free(b);
+    }
+    double t1 = now_ns();
+    bytes = total;
+    check = 0;
+    for (uint32_t i = 0; i < s.count; i++) {
+      check += (unsigned char)out[i][0];
+      free(out[i]);
+    }
+    if (r >= 0) t[r] = t1 - t0;
+  }
+  report(VARIANT, "build", base_name(path), "of_ptr+run_optimize+serialize", (double)s.total, bytes,
+         (double)allocs / repeats / s.count, check, t);
+}
+
+// Cross-reading.
+static void run_scripts(const char *in, const char *outp) {
+  size_t n;
+  uint32_t *w = read_words(in, &n);
+  FILE *f = fopen(outp, "wb");
+  if (!f) die("cannot write", outp);
+  size_t p = 1;
+  uint32_t count = w[0];
+  for (uint32_t t = 0; t < count; t++) {
+    roaring_bitmap_t *pool[POOL];
+    for (int k = 0; k < POOL; k++) pool[k] = roaring_bitmap_create();
+    uint32_t m = w[p++];
+    for (uint32_t k = 0; k < m; k++, p += 3) {
+      uint32_t code = w[p] & 255, a = w[p] >> 8 & 255, q = w[p] >> 16 & 255;
+      uint32_t x = w[p + 1], y = w[p + 2];
+      switch (code) {
+        case OP_INSERT: roaring_bitmap_add(pool[a], x); break;
+        case OP_REMOVE: roaring_bitmap_remove(pool[a], x); break;
+        case OP_ADD_RANGE: roaring_bitmap_add_range(pool[a], x, (uint64_t)x + y); break;
+        case OP_AND: case OP_OR: case OP_XOR: case OP_ANDNOT: {
+          binop f2 = code == OP_AND ? roaring_bitmap_and
+                   : code == OP_OR ? roaring_bitmap_or
+                   : code == OP_XOR ? roaring_bitmap_xor : roaring_bitmap_andnot;
+          roaring_bitmap_t *r = f2(pool[q], pool[x]);
+          roaring_bitmap_free(pool[a]);
+          pool[a] = r;
+          break;
+        }
+        case OP_REMOVE_FIRST: {
+          uint64_t c = roaring_bitmap_get_cardinality(pool[a]);
+          uint32_t *v = malloc(sizeof(uint32_t) * (c + 1));
+          roaring_bitmap_to_uint32_array(pool[a], v);
+          for (uint64_t i = 0; i < c && i < x; i++) roaring_bitmap_remove(pool[a], v[i]);
+          free(v);
+          break;
+        }
+        case OP_OPTIMIZE: roaring_bitmap_run_optimize(pool[a]); break;
+        default: die("bad op", in);
+      }
+    }
+    for (int k = 0; k < POOL; k++) {
+      uint32_t len = (uint32_t)roaring_bitmap_portable_size_in_bytes(pool[k]);
+      char *buf = malloc(len);
+      roaring_bitmap_portable_serialize(pool[k], buf);
+      fwrite(&len, 4, 1, f);
+      fwrite(buf, 1, len, f);
+      free(buf);
+      roaring_bitmap_free(pool[k]);
+    }
+  }
+  fclose(f);
+}
+
+static void read_blobs(const char *in, const char *outp) {
+  FILE *f = fopen(in, "rb");
+  if (!f) die("cannot read", in);
+  FILE *o = fopen(outp, "wb");
+  if (!o) die("cannot write", outp);
+  uint32_t len;
+  while (fread(&len, 4, 1, f) == 1) {
+    char *buf = malloc(len + 1);
+    if (fread(buf, 1, len, f) != len) die("truncated", in);
+    roaring_bitmap_t *b = roaring_bitmap_portable_deserialize_safe(buf, len);
+    const char *reason = 0;
+    if (!b || !roaring_bitmap_internal_validate(b, &reason)) {
+      uint32_t bad = 0xffffffffu;
+      fwrite(&bad, 4, 1, o);
+    } else {
+      uint32_t c = (uint32_t)roaring_bitmap_get_cardinality(b);
+      uint32_t *v = malloc(sizeof(uint32_t) * (c + 1));
+      roaring_bitmap_to_uint32_array(b, v);
+      fwrite(&c, 4, 1, o);
+      fwrite(v, 4, c, o);
+      free(v);
+    }
+    if (b) roaring_bitmap_free(b);
+    free(buf);
+  }
+  fclose(f);
+  fclose(o);
+}
+
+static const char *REAL[] = {
+    "census-income", "census-income_srt", "census1881", "census1881_srt",
+    "dimension_003", "dimension_008", "dimension_033", "uscensus2000",
+    "weather_sept_85", "weather_sept_85_srt", "wikileaks-noquotes", "wikileaks-noquotes_srt", 0};
+static const char *SYNTH[] = {"sparse", "dense1", "runs", 0};
+
+// Every workload on every input, in one process: WHAT is all, dense,
+// successive, write or build.
+static void suite(const char *dir, const char *what) {
+  char a[4096], b[4096];
+  int all = !strcmp(what, "all");
+  if (all || !strcmp(what, "dense")) {
+    snprintf(a, sizeof a, "%s/dense1.bin", dir);
+    snprintf(b, sizeof b, "%s/dense2.bin", dir);
+    dense(a, b);
+  }
+  if (all || !strcmp(what, "successive"))
+    for (int i = 0; REAL[i]; i++) {
+      snprintf(a, sizeof a, "%s/%s.bin", dir, REAL[i]);
+      successive(a);
+    }
+  for (int w = 0; w < 2; w++) {
+    const char *name = w ? "build" : "write";
+    if (!all && strcmp(what, name)) continue;
+    for (int k = 0; k < 2; k++)
+      for (int i = 0; (k ? REAL : SYNTH)[i]; i++) {
+        snprintf(a, sizeof a, "%s/%s.bin", dir, (k ? REAL : SYNTH)[i]);
+        if (w) build(a); else write_wl(a);
+      }
+  }
+}
+
+int main(int argc, char **argv) {
+  // One core, as `taskset -c 2` would (BENCH_CPU overrides; -1 leaves it).
+  const char *cpu = getenv("BENCH_CPU");
+  int c = cpu ? atoi(cpu) : 2;
+  if (c >= 0) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(c, &set);
+    if (sched_setaffinity(0, sizeof set, &set)) die("sched_setaffinity failed", 0);
+  }
+  install_hooks();
+  fprintf(stderr, "%s: croaring_hardware_support() = %d (1 AVX2, 2 AVX-512, 3 both)\n", VARIANT,
+          croaring_hardware_support());
+  if (argc >= 3 && argc <= 5) {
+    const char *last = argv[argc - 1];
+    if (strspn(last, "0123456789") == strlen(last) && strcmp(argv[1], "run") &&
+        strcmp(argv[1], "read")) {
+      repeats = atoi(last);
+      if (repeats < 1 || repeats > 64) die("repeats must be 1 to 64", last);
+      argc--;
+    }
+  }
+  if (argc == 4 && !strcmp(argv[1], "suite")) suite(argv[2], argv[3]);
+  else if (argc == 4 && !strcmp(argv[1], "dense")) dense(argv[2], argv[3]);
+  else if (argc == 3 && !strcmp(argv[1], "successive")) successive(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "write")) write_wl(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
+  else if (argc == 4 && !strcmp(argv[1], "run")) run_scripts(argv[2], argv[3]);
+  else if (argc == 4 && !strcmp(argv[1], "read")) read_blobs(argv[2], argv[3]);
+  else {
+    fprintf(stderr, "usage: see the head of croaring_harness.c\n");
+    return 2;
+  }
+  return 0;
+}

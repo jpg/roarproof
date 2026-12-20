@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+exports_files([
+    "Cargo.toml",
+    "Cargo.lock",
+])
+
+# The roaring-rs harness: release settings (opt-level 3, as Cargo's release
+# profile), default features.
+rust_binary(
+    name = "bench_roaring_rs",
+    srcs = ["main.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
+    rustc_flags = [
+        "-Copt-level=3",
+        "-Cdebug-assertions=off",
+        "-Coverflow-checks=off",
+        "-Ccodegen-units=16",
+    ],
+    deps = [
+        "@bench_crates//:fearless_simd",
+        "@bench_crates//:roaring",
+    ],
+)

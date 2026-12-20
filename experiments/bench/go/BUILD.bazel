@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_binary")
+
+# The Roaring for Go harness: rules_go's default build.
+go_binary(
+    name = "bench_go",
+    srcs = ["main.go"],
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
+    deps = ["@com_github_roaringbitmap_roaring_v2//:roaring"],
+)

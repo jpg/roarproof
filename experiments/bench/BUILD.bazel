@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Benchmarks and cross-reading tests (task 06a, docs/bench/PROTOCOL.md).
+# README.md here says how to build and run them.
+#
+# Everything that fetches third-party code or data is tagged "manual", so that
+# `bazel build //...` (the proof verdict) needs no network. Build it all with
+#   bazel build //experiments/bench:bench
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+MANUAL = ["manual"]
+
+filegroup(
+    name = "bench",
+    srcs = [
+        ":bench_croaring_avx2",
+        ":bench_croaring_default",
+        ":data",
+        ":report",
+        ":scripts",
+        "//experiments/bench/go:bench_go",
+        "//experiments/bench/roarproof:bench_roarproof",
+        "//experiments/bench/rust:bench_roaring_rs",
+    ],
+    tags = MANUAL,
+)
+
+# CRoaring v5.7.1's amalgamation (pinned in MODULE.bazel), copied beside us so
+# that roaring.c finds roaring.h.
+genrule(
+    name = "croaring_sources",
+    srcs = [
+        "@croaring//:roaring.c",
+        "@croaring//:roaring.h",
+    ],
+    outs = [
+        "croaring/roaring.c",
+        "croaring/roaring.h",
+    ],
+    cmd = "cp $(location @croaring//:roaring.c) $(location croaring/roaring.c) && " +
+          "cp $(location @croaring//:roaring.h) $(location croaring/roaring.h)",
+    tags = MANUAL,
+)
+
+# Its defaults: on this CPU it picks AVX-512 kernels at run time.
+cc_library(
+    name = "croaring_default",
+    srcs = ["croaring/roaring.c"],
+    hdrs = ["croaring/roaring.h"],
+    copts = ["-O3"],
+    tags = MANUAL,
+)
+
+# AVX-512 turned off by its own switch, CROARING_COMPILER_SUPPORTS_AVX512
+# (roaring.h, line 818): it then picks AVX2 kernels at run time.
+cc_library(
+    name = "croaring_avx2",
+    srcs = ["croaring/roaring.c"],
+    hdrs = ["croaring/roaring.h"],
+    copts = ["-O3"],
+    defines = ["CROARING_COMPILER_SUPPORTS_AVX512=0"],
+    tags = MANUAL,
+)
+
+[cc_binary(
+    name = "bench_croaring_" + variant,
+    srcs = ["c/croaring_harness.c"],
+    copts = ["-O3"],
+    tags = MANUAL,
+    deps = [
+        ":common",
+        ":croaring_" + variant,
+    ],
+) for variant in [
+    "default",
+    "avx2",
+]]
+
+cc_library(
+    name = "common",
+    hdrs = ["c/common.h"],
+)
+
+# The seeded generator of the synthetic inputs and of the scripts.
+cc_binary(
+    name = "gen",
+    srcs = ["c/gen.c"],
+    copts = ["-O2"],
+    deps = [":common"],
+)
+
+# Makes the tables from the harnesses' RESULT lines.
+cc_binary(
+    name = "report",
+    srcs = ["c/report.c"],
+    copts = ["-O2"],
+)
+
+# The synthetic inputs (PROTOCOL.md's defaults), made once by the generator.
+genrule(
+    name = "synthetic",
+    outs = [
+        "data/sparse.bin",
+        "data/dense1.bin",
+        "data/dense2.bin",
+        "data/runs.bin",
+    ],
+    cmd = "$(location :gen) inputs $(RULEDIR)/data",
+    tags = MANUAL,
+    tools = [":gen"],
+)
+
+REAL = [
+    "census-income",
+    "census-income_srt",
+    "census1881",
+    "census1881_srt",
+    "dimension_003",
+    "dimension_008",
+    "dimension_033",
+    "uscensus2000",
+    "weather_sept_85",
+    "weather_sept_85_srt",
+    "wikileaks-noquotes",
+    "wikileaks-noquotes_srt",
+]
+
+[genrule(
+    name = "real_" + name,
+    srcs = ["@real_roaring_datasets//:" + name + ".zip"],
+    outs = ["data/" + name + ".bin"],
+    cmd = "python3 -I $(location tools/zip_to_set.py) $< $@",
+    tags = MANUAL,
+    tools = ["tools/zip_to_set.py"],
+) for name in REAL]
+
+filegroup(
+    name = "data",
+    srcs = [":synthetic"] + [":real_" + name for name in REAL],
+    tags = MANUAL,
+)
+
+# The cross-reading scripts: 10,000 of them, seed 20261220.
+genrule(
+    name = "scripts",
+    outs = ["data/scripts.bin"],
+    cmd = "$(location :gen) scripts 20261220 10000 $@",
+    tags = MANUAL,
+    tools = [":gen"],
+)
