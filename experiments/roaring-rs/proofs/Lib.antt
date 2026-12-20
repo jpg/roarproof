@@ -1,0 +1,7 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- roarproof's proofs for roaring-rs, which has no contracts. They only answer
+-- the goals that Rattle's Rust dialect leaves for safe code.
+
+pub mod Overrides
+pub mod GenericOverrides

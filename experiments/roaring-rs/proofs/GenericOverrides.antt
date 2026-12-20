@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- The same answers as Overrides.antt, for the iterators that are generic
+-- (BitmapIter<B> and RunIter<I>), whose goals don't hide a vec::IntoIter.
+
+from RattleGenerated.Prelude use ThisTarget
+mod GenericOverrides {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Skipping use skips_anyhow, counts_anyhow
+use Rattle.roaring.crate.needs {𝓁} as needs
+from std.Option use none
+
+pub bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-then-n-from : needs.bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-then-n-from-goal
+bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-then-n-from _ known =
+    skips_anyhow known.args.self.old known.args.n none known.args.self.new
+
+pub bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-in_err-first : needs.bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-in_err-first-goal
+bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-in_err-first _ known =
+    skips_anyhow known.args.self.old known.args.n none known.args.self.new
+
+pub bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns : needs.bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns-goal
+bitmap-store-interval_store-impl-Iterator-for-RunIter-I-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-store-bitmap_store-impl-Iterator-for-BitmapIter-B-count-returns : needs.bitmap-store-bitmap_store-impl-Iterator-for-BitmapIter-B-count-returns-goal
+bitmap-store-bitmap_store-impl-Iterator-for-BitmapIter-B-count-returns _ _ = counts_anyhow 0 _ _
+
+pub bitmap-store-interval_store-impl-Iterator-for-RunIter-I-count-returns : needs.bitmap-store-interval_store-impl-Iterator-for-RunIter-I-count-returns-goal
+bitmap-store-interval_store-impl-Iterator-for-RunIter-I-count-returns _ _ = counts_anyhow 0 _ _
