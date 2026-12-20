@@ -6,15 +6,17 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, [], cond, eqb, false, length, refl, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌,
-    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+    Bool, List, [], cond, eqb, false, length, refl, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from Rattle.roarproof.specs.Containers use
     ArrayOk, Bitmap, BitmapOk, BitsetOk, Container, ContainerOk, ContainersOk, RunsOk, StartsAfter,
-    array, bitmap_values, bitset, combine, interval, key_of, keys, low_of, run, runs_values, shift,
-    values, word_values, words_values
+    array, bitmap_cardinality, bitmap_contains, bitmap_values, bitset, combine, interval, key_of, keys,
+    low_of, run, runs_values, shift, values, word_values, words_values
 from Rattle.roarproof.specs.Lemmas.Model use
-    all_always, all_append, all_mono, ascending_append, by_cond
-from Rattle.roarproof.specs.Model use All, Ascending, Set32, WellFormed
+    all_always, all_append, all_mono, ascending_append, by_cond, contains_append
+from Rattle.roarproof.specs.Model use All, Ascending, Set32, WellFormed, contains
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use length-append
 from std.Bool use false≢true
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -203,3 +205,35 @@ representations_differ =
     , ((tt, tt), (omega, tt), ((omega, tt, tt), omega, tt))
     , refl
     , λ same. false≢true (sym (ap is_array same)) )
+
+-- Membership and cardinality, container by container
+
+pub eqb_combine : (x key low : ℕ) → low < 65536
+    → eqb x (combine key low) ≡ (eqb (key_of x) key && eqb (low_of x) low)
+eqb_combine x key low lt = grind (eqb-eq-true_iff, eqb-eq-false_iff)
+
+pub contains_shift : (key : ℕ) (lows : List ℕ) (x : ℕ) → All (λ low. low < 65536) lows
+    → contains (shift key lows) x ≡ (eqb (key_of x) key && contains lows (low_of x))
+contains_shift key [] x _ = grind
+contains_shift key (low ∷ rest) x h =
+    grind (eqb_combine x key low h.0, contains_shift key rest x h.1)
+
+pub bitmap_contains_values : (bm : Bitmap) (x : ℕ) → ContainersOk bm
+    → contains (bitmap_values bm) x ≡ bitmap_contains bm x
+bitmap_contains_values [] x _ = refl
+bitmap_contains_values (e ∷ rest) x h =
+    contains_append (shift e.0 (values e.1)) (bitmap_values rest) x
+    ∙ ap (λ b. b || contains (bitmap_values rest) x)
+        (contains_shift e.0 (values e.1) x (container_wf e.1 h.0).1)
+    ∙ ap (λ b. (eqb (key_of x) e.0 && contains (values e.1) (low_of x)) || b)
+        (bitmap_contains_values rest x h.2)
+
+pub length_shift : (key : ℕ) (lows : List ℕ) → length (shift key lows) ≡ length lows
+length_shift key [] = refl
+length_shift key (low ∷ rest) = ap suc (length_shift key rest)
+
+pub bitmap_cardinality_values : (bm : Bitmap) → length (bitmap_values bm) ≡ bitmap_cardinality bm
+bitmap_cardinality_values [] = refl
+bitmap_cardinality_values (e ∷ rest) =
+    grind (length-append (shift e.0 (values e.1)) (bitmap_values rest), length_shift e.0 (values e.1),
+      bitmap_cardinality_values rest)
