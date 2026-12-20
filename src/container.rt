@@ -262,8 +262,25 @@ impl Container {
         Container::from_sorted(out)
     }
 
+    /// A container of a bitset store's values: an array if there are at most
+    /// 4,096 of them, else the bitset.
+    fn from_bitset(b: BitsetStore) -> Container
+        ensures values { specs.values result ≡ specs.values b }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        b.check();
+        if b.len() <= 4096 {
+            let a = b.to_array();
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        Container { store: Store::Bitset(b) }
+    }
+
     /// The values in both containers. With an array on either side, keep
-    /// the array's values that the other side holds; else merge the values.
+    /// the array's values that the other side holds; two bitsets go word by
+    /// word; else merge the values.
     pub fn and(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
@@ -277,6 +294,13 @@ impl Container {
             other.check();
             return Container::keep_in(other, self);
         }
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.and(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         self.check();
         other.check();
         let a = self.to_vec();
@@ -284,12 +308,20 @@ impl Container {
         Container::from_sorted(crate::merge::and(&a, &b))
     }
 
-    /// The values in `self` and not in `other`.
+    /// The values in `self` and not in `other`. Two bitsets go word by word;
+    /// else merge the values.
     pub fn andnot(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.andnot(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         self.check();
         other.check();
         let a = self.to_vec();
@@ -297,12 +329,20 @@ impl Container {
         Container::from_sorted(crate::merge::andnot(&a, &b))
     }
 
-    /// The values in either container.
+    /// The values in either container. Two bitsets go word by word; else
+    /// merge the values.
     pub fn or(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.or (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.or(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         self.check();
         other.check();
         let a = self.to_vec();
@@ -310,12 +350,20 @@ impl Container {
         Container::from_sorted(crate::merge::or(&a, &b))
     }
 
-    /// The values in exactly one of the containers.
+    /// The values in exactly one of the containers. Two bitsets go word by
+    /// word; else merge the values.
     pub fn xor(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        match &self.store {
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => return Container::from_bitset(x.xor(y)),
+                _ => {}
+            },
+            _ => {}
+        }
         self.check();
         other.check();
         let a = self.to_vec();

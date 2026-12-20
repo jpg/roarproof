@@ -68,8 +68,8 @@ pub from Rattle.roarproof.crate.proofs.Values use
     array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
     container-impl-Container-scan-loop-j-preserved, container-impl-Container-scan-returns,
-    container-impl-Container-and-and-requires, container-impl-Container-andnot-andnot-requires,
-    container-impl-Container-or-or-requires, container-impl-Container-xor-xor-requires,
+    container-impl-Container-and-and-2-requires, container-impl-Container-andnot-andnot-2-requires,
+    container-impl-Container-or-or-2-requires, container-impl-Container-xor-xor-2-requires,
     container-impl-Container-copy-from_sorted-requires
 
 pub mod Bitmap
@@ -92,6 +92,17 @@ pub from Rattle.roarproof.crate.proofs.Bitmap use
     bitmap-impl-RoaringBitmap-to_vec-loop-i-preserved, bitmap-impl-RoaringBitmap-to_vec-returns,
     bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved,
     bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved
+
+pub mod Words
+pub from Rattle.roarproof.crate.proofs.Words use
+    bitset-impl-BitsetStore-and-overflow_add-count, bitset-impl-BitsetStore-and-loop-i-preserved,
+    bitset-impl-BitsetStore-and-returns,
+    bitset-impl-BitsetStore-or-overflow_add-count, bitset-impl-BitsetStore-or-loop-i-preserved,
+    bitset-impl-BitsetStore-or-returns,
+    bitset-impl-BitsetStore-xor-overflow_add-count, bitset-impl-BitsetStore-xor-loop-i-preserved,
+    bitset-impl-BitsetStore-xor-returns,
+    bitset-impl-BitsetStore-andnot-overflow_add-count, bitset-impl-BitsetStore-andnot-loop-i-preserved,
+    bitset-impl-BitsetStore-andnot-returns
 
 pub mod FastPaths
 pub from Rattle.roarproof.crate.proofs.FastPaths use

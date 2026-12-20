@@ -16,8 +16,8 @@ from Rattle.roarproof.crate.needs use
     array-impl-ArrayStore-to_vec-loop-i-preserved-goal, array-impl-ArrayStore-to_vec-returns-goal,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal, bitset-impl-BitsetStore-from_sorted-returns-goal,
     container-impl-Container-scan-loop-j-preserved-goal, container-impl-Container-scan-returns-goal,
-    container-impl-Container-and-and-requires-goal, container-impl-Container-andnot-andnot-requires-goal,
-    container-impl-Container-or-or-requires-goal, container-impl-Container-xor-xor-requires-goal
+    container-impl-Container-and-and-2-requires-goal, container-impl-Container-andnot-andnot-2-requires-goal,
+    container-impl-Container-or-or-2-requires-goal, container-impl-Container-xor-xor-2-requires-goal
 from Rattle.roarproof.specs.Containers use Container, ContainerOk, interval, values
 from Rattle.roarproof.specs.Lemmas.Containers use container_wf
 from Rattle.roarproof.specs.Lemmas.Convert use filter_next_out, take_add
@@ -102,29 +102,29 @@ both_ascending : (a b : List ℕ) (c d : Container) → ContainerOk c → Contai
 both_ascending a b c d hc hd ea eb =
     (subst Ascending (sym ea) (container_wf c hc).0, subst Ascending (sym eb) (container_wf d hd).0)
 
-pub container-impl-Container-and-and-requires {𝓁} : container-impl-Container-and-and-requires-goal {𝓁}
-container-impl-Container-and-and-requires known =
+pub container-impl-Container-and-and-2-requires {𝓁} : container-impl-Container-and-and-2-requires-goal {𝓁}
+container-impl-Container-and-and-2-requires known =
     both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
       known.check-2.ensures.ok known.check-3.ensures.ok
       (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
       (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
 
-pub container-impl-Container-andnot-andnot-requires {𝓁} : container-impl-Container-andnot-andnot-requires-goal {𝓁}
-container-impl-Container-andnot-andnot-requires known =
+pub container-impl-Container-andnot-andnot-2-requires {𝓁} : container-impl-Container-andnot-andnot-2-requires-goal {𝓁}
+container-impl-Container-andnot-andnot-2-requires known =
     both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
       known.check.ensures.ok known.check-2.ensures.ok
       (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
       (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
 
-pub container-impl-Container-or-or-requires {𝓁} : container-impl-Container-or-or-requires-goal {𝓁}
-container-impl-Container-or-or-requires known =
+pub container-impl-Container-or-or-2-requires {𝓁} : container-impl-Container-or-or-2-requires-goal {𝓁}
+container-impl-Container-or-or-2-requires known =
     both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
       known.check.ensures.ok known.check-2.ensures.ok
       (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
       (known.deref-2.ensures.value ∙ known.to_vec-b.ensures.value)
 
-pub container-impl-Container-xor-xor-requires {𝓁} : container-impl-Container-xor-xor-requires-goal {𝓁}
-container-impl-Container-xor-xor-requires known =
+pub container-impl-Container-xor-xor-2-requires {𝓁} : container-impl-Container-xor-xor-2-requires-goal {𝓁}
+container-impl-Container-xor-xor-2-requires known =
     both_ascending known.deref.result.now known.deref-2.result.now known.args.self.now known.args.other.now
       known.check.ensures.ok known.check-2.ensures.ok
       (known.deref.ensures.value ∙ known.to_vec-a.ensures.value)
