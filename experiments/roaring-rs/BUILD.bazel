@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# roaring-rs 0.12.0, vendored unchanged from crates.io (see ../../docs/reports/01b-dialect-spike-rerun.md).
+# Its own files keep their licence: LICENSE-APACHE and LICENSE-MIT.
+
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "roaring",
+    crate_edition = "2021",
+    # No optional features: not even the default `std`, as the task asks.
+    crate_features = [],
+    deps = ["@rattle//library/std"],
+)
