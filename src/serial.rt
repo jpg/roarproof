@@ -5,7 +5,7 @@
 
 use std::vec::Vec;
 
-ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_runs };
 
 /// Appends `v` in two bytes.
 #[total]
@@ -365,5 +365,31 @@ pub fn read_offsets(bytes: &[u8], p: usize, has: bool, count: usize) -> Option<(
         read_u32s(bytes, p, count)
     } else {
         Some((Vec::new(), p))
+    }
+}
+
+/// Whether container `i` is a run container: the first of the header's run
+/// flags from `i` on.
+#[total]
+pub fn flag_at(flags: &[bool], has: bool, count: usize, i: usize) -> bool
+    requires { i < count }
+    ensures { result ≡ specs.first_flag (drop i (hdr_runs count flags.now has)) }
+{
+    if has {
+        if i < flags.len() {
+            return flags[i];
+        }
+    }
+    false
+}
+
+/// Whether the offsets, if there are any, are where the containers start.
+pub fn offsets_ok(has: bool, offsets: &[u32], positions: &[usize]) -> bool
+    ensures { result ≡ (not has || specs.same_list offsets.now positions.now) }
+{
+    if has {
+        same_positions(offsets, positions)
+    } else {
+        true
     }
 }

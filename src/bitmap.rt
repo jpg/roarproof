@@ -13,6 +13,7 @@ use crate::container::Container;
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
 ghost { from Rattle.roarproof.specs.Lemmas.Encode use norun_bytes, run_bytes };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs, norm_walk };
 
 #[derive(Drop)]
 pub struct RoaringBitmap {
@@ -500,5 +501,49 @@ impl RoaringBitmap {
             }
             Err(_) => false,
         }
+    }
+}
+
+// Reading the portable format
+
+impl RoaringBitmap {
+    /// `specs.containers` over the descriptive header, from `p`: the entries,
+    /// normalized, their keys, and where each container starts.
+    fn read_containers(
+        bytes: &[u8],
+        p: usize,
+        descs: &[(u16, u16)],
+        count: usize,
+        flags: &[bool],
+        has_runs: bool,
+    ) -> Option<((Vec<(u16, Container)>, Vec<u16>, Vec<usize>), usize)>
+        requires { p ≤ length bytes.now }
+        requires { length descs.now ≡ count }
+        ensures value {
+            at bytes.now result
+              ≡ norm_walk (specs.containers (length bytes.now) descs.now (hdr_runs count flags.now has_runs) (drop p bytes.now))
+        }
+        ensures fits { Fits bytes.now result }
+    {
+        let mut out: Vec<(u16, Container)> = Vec::new();
+        let mut ks: Vec<u16> = Vec::new();
+        let mut poss: Vec<usize> = Vec::new();
+        let mut pos = p;
+        let mut i = 0;
+        while i < descs.len() {
+            let (key, c1) = descs[i];
+            let run = crate::serial::flag_at(flags, has_runs, count, i);
+            match Container::read(bytes, pos, run, (c1 as usize) + 1) {
+                None => return None,
+                Some((c, q)) => {
+                    out.push((key, c));
+                    ks.push(key);
+                    poss.push(pos);
+                    pos = q;
+                }
+            }
+            i += 1;
+        }
+        Some(((out, ks, poss), pos))
     }
 }

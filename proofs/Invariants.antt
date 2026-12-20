@@ -24,7 +24,11 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-serialized_size-given,
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
     serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
-    serial-same_positions-given, serial-expand_bits-given
+    serial-same_positions-given, serial-expand_bits-given,
+    bitmap-impl-RoaringBitmap-2-read_containers-given
+from Rattle.roarproof.specs.Containers use Container
+from Rattle.roarproof.specs.Format use containers, entries, normalize, positions
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
 from Rattle.roarproof.specs.Format use all_bits, bits, same_list
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b
 from RattleGenerated.Prelude use ◌*◌
@@ -391,4 +395,14 @@ serial-expand_bits = record {
   loop-i = λ now. (now.i ≤ length now.args.bytes.now) × (now.out ≡ all_bits (take now.i now.args.bytes.now));
   loop-k = λ now. (now.k ≤ 8) × (now.i < length now.args.bytes.now)
       × (now.out ++ bits (8 - now.k) now.cur ≡ all_bits (take (now.i + 1) now.args.bytes.now));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-2-read_containers {𝓁} : bitmap-impl-RoaringBitmap-2-read_containers-given {𝓁, _}
+bitmap-impl-RoaringBitmap-2-read_containers = record {
+  loop-i = λ now. (cs : List ((ℕ × Container) × ℕ))
+      × (now.i ≤ length now.args.descs.now) × (now.pos ≤ length now.args.bytes.now)
+      × (containers (length now.args.bytes.now) (take now.i now.args.descs.now)
+           (hdr_runs now.args.count now.args.flags.now now.args.has_runs) (drop now.args.p now.args.bytes.now)
+         ≡ Some (cs, drop now.pos now.args.bytes.now))
+      × (now.out ≡ normalize (entries cs)) × (now.ks ≡ keys (entries cs)) × (now.poss ≡ positions cs);
 }

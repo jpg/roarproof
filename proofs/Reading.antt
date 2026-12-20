@@ -46,6 +46,15 @@ from Rattle.roarproof.crate.needs use
     serial-expand_bits-loop-k-init-goal, serial-expand_bits-loop-k-preserved-goal,
     serial-expand_bits-loop-i-preserved-goal, serial-expand_bits-returns-goal
 from Rattle.roarproof.specs.Format use all_bits, bits, same_list
+from Rattle.roarproof.crate.needs use
+    serial-flag_at-returns-then-i-len-goal, serial-flag_at-returns-goal,
+    bitmap-impl-RoaringBitmap-2-read_containers-returns-in-None-goal,
+    bitmap-impl-RoaringBitmap-2-read_containers-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-2-read_containers-returns-goal
+from Rattle.roarproof.specs.Format use container, first_flag
+from RattleGenerated.Prelude use refl
+from Rattle.roarproof.specs.Lemmas.Reading use
+    fits_some, flag_off, flag_out, flag_true, hdr_runs, norm_read, walk_end, walk_none, walk_step
 from Rattle.roarproof.specs.Lemmas.Reading use bits_done, bits_init, bits_next, same_list_length, same_step
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
 from Rattle.roarproof.specs.Containers use words_values
@@ -463,3 +472,69 @@ serial-expand_bits-returns known =
     let bs = known.args.bytes.now in
     known.loop-i.invariant.1
     ∙ ap all_bits (take_all bs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
+
+-- The walk over the containers
+
+pub serial-flag_at-returns-then-i-len {𝓁} : serial-flag_at-returns-then-i-len-goal {𝓁}
+serial-flag_at-returns-then-i-len known =
+    sym (flag_true known.args.flags.now known.args.i known.args.count known.args.has known.element-flags.value
+      known.if-has.is known.element-flags.is known.requires)
+
+pub serial-flag_at-returns {𝓁} : serial-flag_at-returns-goal {𝓁}
+serial-flag_at-returns known =
+    let fl = known.args.flags.now in
+    elim known.if-has.branch [
+      inl way ↦
+        sym (flag_out fl known.args.i known.args.count known.args.has way.if-has.is
+          (omega only (way.if-i-len.is, way.len.ensures.value)))
+    | inr way ↦ sym (flag_off fl known.args.i known.args.count known.args.has way.if-has.is)
+    ]
+
+pub bitmap-impl-RoaringBitmap-2-read_containers-returns-in-None {𝓁} : bitmap-impl-RoaringBitmap-2-read_containers-returns-in-None-goal {𝓁}
+bitmap-impl-RoaringBitmap-2-read_containers-returns-in-None known =
+    let bs = known.args.bytes.now in
+    let fl = hdr_runs known.args.count known.args.flags.now known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    let d = known.element-descs.value in
+    let y = drop known.loop-i.pos bs in
+    let ens = known.read.ensures.value
+        ∙ ap (λ b. norm_read (container b (d.1 + 1) y)) known.flag_at-run.ensures.value
+        ∙ ap (λ n. norm_read (container (first_flag (drop known.loop-i.i fl)) n y))
+            (let q : d.1 + 1 ≡ suc d.1 = omega in q) in
+    walk_none (length bs) bs known.args.descs.now fl known.args.p known.loop-i.i known.loop-i.pos d inv.0
+      known.read.result known.element-descs.is (omega only (known.loop-i-test.is, known.len.ensures.value))
+      inv.3 ens known.in-None.is
+
+pub bitmap-impl-RoaringBitmap-2-read_containers-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-2-read_containers-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-2-read_containers-loop-i-preserved known =
+    let bs = known.args.bytes.now in
+    let fl = hdr_runs known.args.count known.args.flags.now known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    let d = known.element-descs.value in
+    let f = known.in-Some.field-0 in
+    let y = drop known.loop-i.pos bs in
+    let ens = known.read.ensures.value
+        ∙ ap (λ b. norm_read (container b (d.1 + 1) y)) known.flag_at-run.ensures.value
+        ∙ ap (λ n. norm_read (container (first_flag (drop known.loop-i.i fl)) n y))
+            (let q : d.1 + 1 ≡ suc d.1 = omega in q) in
+    let s = walk_step (length bs) bs known.args.descs.now fl known.args.p known.loop-i.i known.loop-i.pos f.1 d inv.0
+      known.read.result f.0 known.loop-i.out known.loop-i.ks known.loop-i.poss refl known.element-descs.is
+      (omega only (known.loop-i-test.is, known.len.ensures.value)) inv.2 inv.3 ens known.in-Some.is inv.4 inv.5 inv.6 in
+    let fit = fits_some bs known.read.result f.0 f.1 known.read.ensures.fits known.in-Some.is in
+    rw known.i.is
+      ( s.0
+      , omega only (known.loop-i-test.is, known.len.ensures.value)
+      , fit
+      , s.1
+      , known.push.ensures.value ∙ s.2
+      , known.push-in-Some.ensures.value ∙ s.3
+      , known.push-in-Some-2.ensures.value ∙ s.4 )
+
+pub bitmap-impl-RoaringBitmap-2-read_containers-returns {𝓁} : bitmap-impl-RoaringBitmap-2-read_containers-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-2-read_containers-returns known =
+    let bs = known.args.bytes.now in
+    let fl = hdr_runs known.args.count known.args.flags.now known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    walk_end (length bs) bs known.args.descs.now fl known.args.p known.loop-i.i known.loop-i.pos inv.0
+      known.loop-i.out known.loop-i.ks known.loop-i.poss (omega only (known.loop-i-test.is, known.len.ensures.value))
+      inv.3 inv.4 inv.5 inv.6
