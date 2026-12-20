@@ -116,6 +116,76 @@ None. Every goal of the new and changed functions is proved.
 - Started 12:58 UTC, finished 13:41 UTC: about 45 minutes of wall-clock time.
 - About 36 proof runs (see above).
 
+## Round 2
+
+Asked for by the coordinator after the round 1 measurements. Same rules: no
+contract on an existing pub item changed (`git diff main -- src` shows only
+moved `to_array` functions and the deleted private `scan`), everything proved,
+`bazel build //...` exit 0 before every commit.
+
+### What was replaced, by commit
+
+| Commit | What it was | What it is now |
+|---|---|---|
+| `f30420a` | `Container::and/or/xor/andnot` with a bitset on one side listed and merged the values | the other side becomes a bitset (`to_bitset_store`) and the op goes word by word; array `andnot` anything filters the array (`keep_out`) |
+| `2a7b19c` | `serialize` grew its output by pushes | reserves `serialized_size()` once (`reserve_exact`) |
+| `fa20920` | `RoaringBitmap::search`, `ArrayStore::search`: binary search every time | check the last entry first, so values in order (`from_slice`, in-order `insert`) skip the search |
+| `55c5bd3` | `and_len` on run × run went value by value | when cheap (`runs_cheap`), run by run: `rank` at each run's two ends (`RunStore::and_len_runs`) |
+| `4988a38` | `RunStore::to_bitset` inserted value by value | whole words a run covers are set at once (new `BitsetStore::fill_word`), the rest by `insert` |
+| `98798fd` | `and_len` on run × bitset (either order) went value by value through `Container::contains` | `RunStore::count_in_bits`: words a run covers count by `count_ones` (new `BitsetStore::word_count`), the rest by `contains` |
+| `4c6cfa1` | `and/or/xor/andnot` of two non-bitsets (run × run, run × array, array × array) always listed and merged | if either side holds over 2,048 values (`Container::dense`), go through two bitsets word by word |
+| `87ae0a4` | `BitsetStore::run_count` tried all 65,536 values | an empty word is skipped in one step |
+
+Bitset × runs for or/xor/andnot now gets the word fill for free, because
+`to_bitset_store` on a run container is `RunStore::to_bitset`.
+
+### Proof cost
+
+- Proof runs this round: about 43 (`.dev` runs plus `bazel build //...` runs).
+- Typical times: a `.dev` run takes 5–10 s and `bazel build //...` 10–15 s,
+  both incremental.
+- New proof: `proofs/RunCount.antt` (308 lines: `rank`, `and_len_runs` and
+  their list lemmas), `proofs/Fill.antt` (440 lines: `fill_word`,
+  `RunStore::to_bitset`, `word_count`, `count_in_bits`). There were also
+  additions to `Search.antt` (+93), `FastPaths.antt` (+62), `AndLen.antt`
+  (+65), `Speed.antt` (+100, `run_count` rewritten around the new branch) and
+  `Invariants.antt` (+45). That is about 1,100 new proof lines in total.
+- `Container::dense` and the four bitset paths behind it needed no new
+  answer: the default tactic proved them.
+- Things that cost a retry:
+  - a `requires` with two clauses is answered by `record { unnamed-1 = …;
+    unnamed-2 = … }`, not by a tuple;
+  - changing which function a `match` arm calls renames its facts
+    (`count_in-in-Bitset` became `count_in_bits-in-Bitset`), so the
+    `Container::and_len` answers had to follow;
+  - to see the facts of a goal that already has an answer, remove the answer
+    and its `Lib.antt` export for one `.dev` run.
+
+### Not done, and why
+
+- `BitsetStore::from_sorted` still calls `insert` per value. `insert` is
+  already O(1), so setting bits directly would save only the membership test.
+- Run × run `and` does not intersect runs directly. A large pair now goes
+  through two bitsets (`dense`), which is about 3 × 1,024 word operations; a
+  small pair still merges at most 4,096 values.
+- `BitsetStore::run_count` is not truly per word. A count by `count_ones` of
+  `w & !(w >> 1 | carry)` would need lemmas tying `count_ones` of such
+  expressions to `run_count`, which there was no time for. Only empty words
+  are skipped; full words are not.
+- `serialize` still pushes byte by byte (`put_u64`). `Vec::extend_from_slice`
+  exists upstream, but its contract is in terms of `Clone` and it pushes
+  element by element too, so it would gain nothing.
+
+### Open goals
+
+None.
+
+### Time
+
+- Round 2 ran from about 13:45 to 14:26 UTC (about 40 minutes of wall-clock
+  time), with about 43 proof runs.
+- Both rounds together: about 85 minutes and about 79 proof runs.
+
 ## What the next run should do first
 
 - Measure again. The coordinator's "before" numbers:
