@@ -186,7 +186,9 @@ pub from Rattle.roarproof.crate.proofs.Reading use
     serial-flag_at-returns-then-i-len, serial-flag_at-returns,
     bitmap-impl-RoaringBitmap-2-read_containers-returns-in-None,
     bitmap-impl-RoaringBitmap-2-read_containers-loop-i-preserved,
-    bitmap-impl-RoaringBitmap-2-read_containers-returns
+    bitmap-impl-RoaringBitmap-2-read_containers-returns,
+    bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires,
+    bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

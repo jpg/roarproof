@@ -53,6 +53,15 @@ from Rattle.roarproof.crate.needs use
     bitmap-impl-RoaringBitmap-2-read_containers-returns-goal
 from Rattle.roarproof.specs.Format use container, first_flag
 from RattleGenerated.Prelude use refl
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires-goal,
+    bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result-goal
+from RattleGenerated.Prelude use not, ◌||◌
+from Rattle.roarproof.specs.Containers use BitmapOk, keys
+from Rattle.roarproof.specs.Format use WriterForm, containers, descriptive, entries, header, normalize, offset_header, positions
+from Rattle.roarproof.specs.Lemmas.Decode use decode_is_well_formed
+from Rattle.roarproof.specs.Lemmas.Normalize use normalize_ok, normalize_writer
+from Rattle.roarproof.specs.Lemmas.Reading use at_header, dec_ok, hdr_of, norm_walk, norm_walk_some
 from Rattle.roarproof.specs.Lemmas.Reading use
     fits_some, flag_off, flag_out, flag_true, hdr_runs, norm_read, walk_end, walk_none, walk_step
 from Rattle.roarproof.specs.Lemmas.Reading use bits_done, bits_init, bits_next, same_list_length, same_step
@@ -538,3 +547,70 @@ bitmap-impl-RoaringBitmap-2-read_containers-returns known =
     walk_end (length bs) bs known.args.descs.now fl known.args.p known.loop-i.i known.loop-i.pos inv.0
       known.loop-i.out known.loop-i.ks known.loop-i.poss (omega only (known.loop-i-test.is, known.len.ensures.value))
       inv.3 inv.4 inv.5 inv.6
+
+-- Deserialization
+
+pub bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires {𝓁} : bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires-goal {𝓁}
+bitmap-impl-RoaringBitmap-2-deserialize-read_containers-requires known =
+    let bs = known.args.bytes.now in
+    let f = known.in-Some.field-0 in
+    let g = known.in-Some-read_pairs.field-0 in
+    let o = known.in-Some-read_offsets.field-0 in
+    let h2 : many f.0.0 pair16 (drop f.1 bs) ≡ Some (g.0, drop g.1 bs) =
+        at_some bs known.read_pairs.result (many f.0.0 pair16 (drop f.1 bs)) g.0 g.1 known.read_pairs.ensures.value
+          known.in-Some-read_pairs.is in
+    record {
+      unnamed-1 = fits_some bs known.read_offsets.result o.0 o.1 known.read_offsets.ensures.fits
+        known.in-Some-read_offsets.is;
+      unnamed-2 = ap length known.deref.ensures.value ∙ many_length pair16 f.0.0 (drop f.1 bs) (drop g.1 bs) g.0 h2;
+    }
+
+pub bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result {𝓁} : bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result-goal {𝓁}
+bitmap-impl-RoaringBitmap-2-deserialize-invariant_of-result known =
+    let bs = known.args.bytes.now in
+    let f = known.in-Some.field-0 in
+    let g = known.in-Some-read_pairs.field-0 in
+    let o = known.in-Some-read_offsets.field-0 in
+    let w = known.in-Some-read_containers.field-0 in
+    let h = hdr_of f.0 in
+    let e1 : header bs ≡ Some (h, drop f.1 bs) =
+        sym known.read_header.ensures.value ∙ ap (at_header bs) known.in-Some.is in
+    let e2 : descriptive h.count (drop f.1 bs) ≡ Some (g.0, drop g.1 bs) =
+        at_some bs known.read_pairs.result (many f.0.0 pair16 (drop f.1 bs)) g.0 g.1 known.read_pairs.ensures.value
+          known.in-Some-read_pairs.is in
+    let e3 : offset_header h.offsets h.count (drop g.1 bs) ≡ Some (o.0, drop o.1 bs) =
+        at_some bs known.read_offsets.result (offset_header f.0.3 f.0.0 (drop g.1 bs)) o.0 o.1
+          known.read_offsets.ensures.value known.in-Some-read_offsets.is in
+    let dd = known.deref.ensures.value in
+    let df = known.deref-in-Some.ensures.value in
+    let ds = known.deref.result.now in
+    let fs = known.deref-in-Some.result.now in
+    let y3 = drop o.1 bs in
+    let wk0 = at_some bs known.read_containers.result
+        (norm_walk (containers (length bs) ds (hdr_runs f.0.0 fs f.0.2) y3)) w.0 w.1
+        known.read_containers.ensures.value known.in-Some-read_containers.is in
+    let wk : norm_walk (containers (length bs) g.0 h.runs y3) ≡ Some ((w.0.0, w.0.1, w.0.2), drop w.1 bs) =
+        ap (λ l. norm_walk (containers (length bs) l (hdr_runs f.0.0 f.0.1 f.0.2) y3)) (sym dd)
+        ∙ ap (λ l. norm_walk (containers (length bs) ds (hdr_runs f.0.0 l f.0.2) y3)) (sym df)
+        ∙ wk0 in
+    let t = norm_walk_some (containers (length bs) g.0 h.runs y3) w.0.0 w.0.1 w.0.2 (drop w.1 bs) wk in
+    let cs = t.0 in
+    let asc : ascending_b (keys (entries cs)) ≡ known.is_ascending.result =
+        ap ascending_b (t.3 ∙ sym known.deref-in-Some-2.ensures.value) ∙ sym known.is_ascending.ensures.value in
+    let offs : (not f.0.3 || same_list o.0 (positions cs)) ≡ known.offsets_ok.result =
+        ap (λ l. not f.0.3 || same_list l (positions cs)) (sym known.deref-in-Some-3.ensures.value)
+        ∙ ap (λ l. not f.0.3 || same_list known.deref-in-Some-3.result.now l)
+            (t.4 ∙ sym known.deref-in-Some-4.ensures.value)
+        ∙ sym known.offsets_ok.ensures.value in
+    let c : (ascending_b (keys (entries cs)) && (not h.offsets || same_list o.0 (positions cs))) ≡ true =
+        ap (λ a. a && (not f.0.3 || same_list o.0 (positions cs))) asc
+        ∙ ap (λ b. known.is_ascending.result && b) offs
+        ∙ sym known.both-ok.ensures.value ∙ known.if-not-ok.is in
+    let le : length bs ≤ w.1 = omega only (known.if-end-len.is, known.len.ensures.value) in
+    let dec = dec_ok bs h g.0 o.0 cs (drop f.1 bs) (drop g.1 bs) y3 w.1 e1 e2 e3 t.1 c le in
+    let wf = decode_is_well_formed bs (entries cs, dec) in
+    let eo : w.0.0 ≡ normalize (entries cs) = sym t.2 in
+    record {
+      ok = subst BitmapOk (sym eo) (normalize_ok (entries cs) wf);
+      writer = subst WriterForm (sym eo) (normalize_writer (entries cs));
+    }

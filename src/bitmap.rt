@@ -546,4 +546,40 @@ impl RoaringBitmap {
         }
         Some(((out, ks, poss), pos))
     }
+
+    /// The bitmap that `bytes` holds in the portable format, or `None` when
+    /// they hold none (`specs.decode`). The bitmap is normalized as
+    /// `specs.normalize` says, so that `serialize` writes it back unchanged
+    /// when the buffer was written in that form.
+    pub fn deserialize(bytes: &[u8]) -> Option<RoaringBitmap>
+        ensures { result ≡ specs.then (specs.decode bytes.now) (λ d. Some (specs.normalize d)) }
+    {
+        match crate::serial::read_header(bytes) {
+            None => None,
+            Some(((count, flags, has_runs, has_offsets), p1)) => match crate::serial::read_pairs(bytes, p1, count) {
+                None => None,
+                Some((descs, p2)) => match crate::serial::read_offsets(bytes, p2, has_offsets, count) {
+                    None => None,
+                    Some((offsets, p3)) => {
+                        match RoaringBitmap::read_containers(bytes, p3, &descs, count, &flags, has_runs) {
+                            None => None,
+                            Some(((entries, keys, poss), end)) => {
+                                let ok = crate::serial::both(
+                                    crate::serial::is_ascending(&keys),
+                                    crate::serial::offsets_ok(has_offsets, &offsets, &poss),
+                                );
+                                if !ok {
+                                    return None;
+                                }
+                                if end != bytes.len() {
+                                    return None;
+                                }
+                                Some(RoaringBitmap { entries })
+                            }
+                        }
+                    }
+                },
+            },
+        }
+    }
 }
