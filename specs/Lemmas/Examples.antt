@@ -158,3 +158,23 @@ separate_runs = refl
 -- An entry that is no byte.
 pub not_a_byte : decode [ 58, 48, 0, 0, 0, 0, 0, 256 ] ≡ None
 not_a_byte = refl
+
+-- A bitset container, too long to write by hand: 4,097 values, so more than
+-- an array container may hold. Words 0 to 63 have all 64 bits set (values 0 to
+-- 4095), word 64 has bit 0 set (value 4096), and the other 959 words are 0.
+
+abbrev pub copies : ℕ → ℕ → List ℕ
+copies zero _ = []
+copies (suc n) w = w ∷ copies n w
+
+abbrev pub bitset_words : List ℕ
+bitset_words = copies 64 18446744073709551615 ++ [ 1 ] ++ copies 959 0
+
+abbrev pub bitset_bitmap : Bitmap
+bitset_bitmap = [ (7, bitset bitset_words) ]
+
+pub bitset_round_trip : decode (encode bitset_bitmap) ≡ Some bitset_bitmap
+bitset_round_trip = refl
+
+pub bitset_set : bitmap_values bitset_bitmap ≡ interval 458752 4097
+bitset_set = refl

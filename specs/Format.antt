@@ -12,7 +12,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true,
-    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
 from Rattle.roarproof.specs.Containers use
     Bitmap, BitmapOk, Container, array, bitmap_values, bitset, keys, run, values, words_values
 
@@ -234,7 +234,9 @@ offset_header true count bytes = many count u32 bytes
 offset_header false _ bytes = Some ([], bytes)
 
 -- A bitmap at the start of `bytes`, and the bytes after it.
--- READING: an offset must be where its container starts. Keys must be
+-- READING: an offset must be where its container starts, so a buffer with an
+-- offset header and a container that starts at 2 ^ 32 or later is invalid.
+-- Keys must be
 -- strictly increasing: the spec does not say so for the 32-bit format, but a
 -- bitmap has one container per key, and the 64-bit extension iterates "through
 -- buckets ordered by increasing keys".
@@ -346,9 +348,16 @@ encode bm =
 -- and not yet proved.
 
 -- What the encoder writes is valid, and decodes to the same set.
+--
+-- The offset header stores where each container starts "using a 32-bit
+-- value", so a bitmap whose containers start at 2 ^ 32 or later has no valid
+-- encoding with that header. This can only happen with run containers of more
+-- than 2047 runs (65536 containers of up to 8192 bytes each start below
+-- 2 ^ 32), which the spec recommends writers not to produce. So the statement
+-- is for encodings that fit in 2 ^ 32 bytes; without that it is false.
 abbrev pub EncodeIsValid : Type 0
 EncodeIsValid =
-    (bm : Bitmap) → BitmapOk bm
+    (bm : Bitmap) → BitmapOk bm → length (encode bm) ≤ 2 ^ 32
     → (v : valid (encode bm)) × (bitmap_values (decoded (encode bm) v) ≡ bitmap_values bm)
 
 -- A valid buffer decodes to a well-formed bitmap.
