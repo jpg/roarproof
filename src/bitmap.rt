@@ -483,6 +483,8 @@ impl RoaringBitmap {
     {
         let _ = self.entries.len();
         let mut out = Vec::new();
+        // One allocation of the exact size, so that the pushes never grow it.
+        out.reserve_exact(self.serialized_size());
         if self.has_runs() {
             self.write_with_runs(&mut out);
         } else {
