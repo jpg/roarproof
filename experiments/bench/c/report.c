@@ -98,32 +98,35 @@ static void cell(double med, double lo, double hi) {
   printf(" %.*f [%.*f–%.*f] |", prec, med, prec, lo, prec, hi);
 }
 
-// Workload 1, synthetic: ns per container pair.
-static void dense_table(void) {
-  printf("\n#### 1. Dense intersections, synthetic (ns per container pair)\n\n");
+// Workload 1, synthetic: ns per container pair. `synthetic` is the protocol's
+// 256 pairs (6 MiB touched per operation); `hot` is the first pair alone,
+// which stays in the cache.
+static void dense_table(const char *which) {
+  printf("\n#### 1. Dense intersections, %s (ns per container pair)\n\n",
+         strcmp(which, "hot") ? "synthetic, 256 pairs" : "one pair, in the cache (`hot`)");
   printf("| Implementation | and | and count | or | xor | andnot |\n|---|---|---|---|---|---|\n");
   double best[5];
   for (int o = 0; o < 5; o++) best[o] = INFINITY;
   for (int i = 0; IMPLS[i]; i++)
     for (int o = 0; OPS[o]; o++) {
-      row *r = find(IMPLS[i], "dense", "synthetic", OPS[o]);
+      row *r = find(IMPLS[i], "dense", which, OPS[o]);
       if (r && r->med / r->per < best[o]) best[o] = r->med / r->per;
     }
   for (int i = 0; IMPLS[i]; i++) {
-    if (!find(IMPLS[i], "dense", "synthetic", 0)) continue;
+    if (!find(IMPLS[i], "dense", which, 0)) continue;
     printf("| %s |", IMPLS[i]);
     for (int o = 0; OPS[o]; o++) {
-      row *r = find(IMPLS[i], "dense", "synthetic", OPS[o]);
+      row *r = find(IMPLS[i], "dense", which, OPS[o]);
       if (r) cell(r->med / r->per, r->min / r->per, r->max / r->per);
       else cell(NAN, 0, 0);
     }
     printf("\n");
   }
-  row *r = find("roarproof", "dense", "synthetic", "and");
+  row *r = find("roarproof", "dense", which, "and");
   if (r) {
     printf("| roarproof ÷ fastest |");
     for (int o = 0; OPS[o]; o++) {
-      row *q = find("roarproof", "dense", "synthetic", OPS[o]);
+      row *q = find("roarproof", "dense", which, OPS[o]);
       if (q) printf(" %.2f× |", q->med / q->per / best[o]);
       else printf(" — |");
     }
@@ -131,12 +134,12 @@ static void dense_table(void) {
   }
   printf("\nAllocations per operation:");
   for (int i = 0; IMPLS[i]; i++) {
-    row *q = find(IMPLS[i], "dense", "synthetic", "and");
+    row *q = find(IMPLS[i], "dense", which, "and");
     if (q) printf(" %s %s;", IMPLS[i], q->allocs);
   }
   printf(" checks (cardinalities):");
   for (int o = 0; OPS[o]; o++) {
-    row *q = find("croaring-avx2", "dense", "synthetic", OPS[o]);
+    row *q = find("croaring-avx2", "dense", which, OPS[o]);
     if (q) printf(" %s %.0f", OPS[o], q->check);
   }
   printf(".\n");
@@ -325,7 +328,8 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) parse(argv[i]);
   checks();
   printf("Medians, with [min–max] over the timed passes.\n");
-  dense_table();
+  dense_table("synthetic");
+  dense_table("hot");
   successive_table();
   wl_table("write");
   wl_table("build");

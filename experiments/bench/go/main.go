@@ -105,9 +105,21 @@ func apply(o int, a, b *roaring.Bitmap) *roaring.Bitmap {
 }
 
 func dense(pa, pb string, reps int) {
-	a := buildAll(loadSets(pa))
+	sa := loadSets(pa)
+	a := buildAll(sa)
 	b := buildAll(loadSets(pb))
-	const inner = 100
+	// Container pairs: the keys of A. Each pass makes 25,600 pairs.
+	pairs := 0
+	for i, v := range sa[0] {
+		if i == 0 || v>>16 != sa[0][i-1]>>16 {
+			pairs++
+		}
+	}
+	inner := 25600 / pairs
+	input := "synthetic"
+	if strings.Contains(pa, "hot") {
+		input = "hot"
+	}
 	for o := 0; o < 5; o++ {
 		var t []int64
 		var check, a0, total uint64
@@ -128,10 +140,10 @@ func dense(pa, pb string, reps int) {
 				t = append(t, dt)
 				total += mallocs() - m0
 			}
-			check = c / inner
+			check = c / uint64(inner)
 		}
 		_ = a0
-		report("dense", "synthetic", opNames[o], inner*256, 0, float64(total)/float64(reps)/inner, check, t)
+		report("dense", input, opNames[o], float64(inner*pairs), 0, float64(total)/float64(reps)/float64(inner), check, t)
 	}
 }
 
@@ -248,6 +260,7 @@ func suite(dir, what string, reps int) {
 	all := what == "all"
 	if all || what == "dense" {
 		dense(dir+"/dense1.bin", dir+"/dense2.bin", reps)
+		dense(dir+"/dense1_hot.bin", dir+"/dense2_hot.bin", reps)
 	}
 	if all || what == "successive" {
 		for _, n := range real {

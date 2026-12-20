@@ -98,10 +98,13 @@ static binop ops[] = {roaring_bitmap_and, 0, roaring_bitmap_or, roaring_bitmap_x
 static void dense(const char *pa, const char *pb) {
   sets sa = load_sets(pa), sb = load_sets(pb);
   roaring_bitmap_t **a = build_all(&sa), **b = build_all(&sb);
-  roaring_statistics_t st;
-  roaring_bitmap_statistics(a[0], &st);
-  uint64_t pairs = st.n_containers;  // both sets cover the same 256 keys
-  const int inner = 100;
+  // Container pairs: the keys of A (both sets cover the same keys). The
+  // number of operations per pass makes 25,600 container pairs.
+  uint64_t pairs = 0;
+  for (uint32_t i = 0; i < sa.len[0]; i++)
+    if (i == 0 || sa.val[0][i] >> 16 != sa.val[0][i - 1] >> 16) pairs++;
+  const int inner = (int)(25600 / pairs);
+  const char *input = strstr(pa, "hot") ? "hot" : "synthetic";
   for (int o = 0; o < 5; o++) {
     double t[64];
     uint64_t check = 0;
@@ -122,7 +125,7 @@ static void dense(const char *pa, const char *pb) {
       if (r >= 0) t[r] = t1 - t0;
       check = c / inner;
     }
-    report(VARIANT, "dense", "synthetic", op_names[o], (double)inner * (double)pairs, 0,
+    report(VARIANT, "dense", input, op_names[o], (double)inner * (double)pairs, 0,
            (double)allocs / repeats / inner, check, t);
   }
 }
@@ -359,6 +362,9 @@ static void suite(const char *dir, const char *what) {
   if (all || !strcmp(what, "dense")) {
     snprintf(a, sizeof a, "%s/dense1.bin", dir);
     snprintf(b, sizeof b, "%s/dense2.bin", dir);
+    dense(a, b);
+    snprintf(a, sizeof a, "%s/dense1_hot.bin", dir);
+    snprintf(b, sizeof b, "%s/dense2_hot.bin", dir);
     dense(a, b);
   }
   if (all || !strcmp(what, "successive"))

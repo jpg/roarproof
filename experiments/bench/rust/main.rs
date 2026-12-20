@@ -112,10 +112,15 @@ fn apply(o: usize, a: &RoaringBitmap, b: &RoaringBitmap) -> RoaringBitmap {
 }
 
 fn dense(pa: &str, pb: &str, reps: usize) {
-    let a = build_all(&load_sets(pa));
+    let sa = load_sets(pa);
+    let a = build_all(&sa);
     let b = build_all(&load_sets(pb));
-    let pairs = 256.0;
-    let inner = 100u64;
+    // Container pairs: the keys of A. Each pass makes 25,600 pairs.
+    let mut keys: Vec<u32> = sa[0].iter().map(|v| v >> 16).collect();
+    keys.dedup();
+    let pairs = keys.len() as f64;
+    let inner = 25600 / keys.len() as u64;
+    let input = if pa.contains("hot") { "hot" } else { "synthetic" };
     for o in 0..5 {
         let mut t = Vec::new();
         let mut check = 0;
@@ -140,7 +145,7 @@ fn dense(pa: &str, pb: &str, reps: usize) {
             check = c / inner;
         }
         let al = (allocs() - a0) as f64 / reps as f64 / inner as f64;
-        report("dense", "synthetic", OPS[o], inner as f64 * pairs, 0, al, check, &t);
+        report("dense", input, OPS[o], inner as f64 * pairs, 0, al, check, &t);
     }
 }
 
@@ -241,6 +246,7 @@ fn suite(dir: &str, what: &str, reps: usize) {
     let all = what == "all";
     if all || what == "dense" {
         dense(&format!("{dir}/dense1.bin"), &format!("{dir}/dense2.bin"), reps);
+        dense(&format!("{dir}/dense1_hot.bin"), &format!("{dir}/dense2_hot.bin"), reps);
     }
     if all || what == "successive" {
         for n in REAL {

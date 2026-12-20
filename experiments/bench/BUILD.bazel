@@ -107,6 +107,8 @@ genrule(
         "data/sparse.bin",
         "data/dense1.bin",
         "data/dense2.bin",
+        "data/dense1_hot.bin",
+        "data/dense2_hot.bin",
         "data/runs.bin",
     ],
     cmd = "$(location :gen) inputs $(RULEDIR)/data",

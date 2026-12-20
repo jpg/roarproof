@@ -61,6 +61,10 @@ static void inputs(const char *dir) {
         if (w >> b & 1) v[m++] = x + (uint32_t)b;
     }
     write_set(dir, seed == 1 ? "dense1.bin" : "dense2.bin", v, m);
+    // The first block alone, which stays in the cache: one container pair.
+    uint32_t k = 0;
+    while (k < m && v[k] < 65536) k++;
+    write_set(dir, seed == 1 ? "dense1_hot.bin" : "dense2_hot.bin", v, k);
   }
   free(v);
 
