@@ -258,6 +258,7 @@ impl Container {
     #[total]
     pub fn byte_len(&self) -> usize
         ensures { result ≡ length (specs.container_bytes self.now) }
+        ensures bound { result ≤ 8192 }
     {
         match &self.store {
             Store::Array(a) => {

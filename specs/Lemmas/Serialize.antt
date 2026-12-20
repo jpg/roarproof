@@ -1,0 +1,250 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `RoaringBitmap::serialize` needs: the bitmap's bytes in the format, in
+-- the pieces that its loops append one entry at a time.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.roarproof.specs.Containers use Bitmap, BitmapOk, Container, ContainersOk, values
+from Rattle.roarproof.specs.Format use
+    WriterForm, any, container_bytes, containers_bytes, descriptive_bytes, encode, flag_bytes,
+    flags_byte, is_run, le_bytes, offset_bytes, run_flags, write
+from Rattle.roarproof.specs.Lemmas.Bitmap use form_take, ok_at, ok_take
+from Rattle.roarproof.specs.Lemmas.Containers use container_wf
+from Rattle.roarproof.specs.Lemmas.Model use cardinality_below
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from Rattle.roarproof.specs.Lemmas.Encode use
+    container_size, length_descriptive_bytes, length_flag_bytes, length_le_bytes, length_offset_bytes,
+    norun_bytes, run_bytes
+from Rattle.roarproof.specs.Lemmas.Model use or_true_left, or_true_right
+from Rattle.roarproof.specs.Lemmas.Normalize use normalize_id
+from Rattle.roarproof.specs.Lemmas.Readers use flags_byte_below
+from Rattle.roarproof.specs.Lemmas.Writers use containers_snoc, descriptive_snoc, offset_snoc
+from native.List use get_elem?, length-append, length-drop, length-take, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Run flags
+
+pub run_flags_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → get_elem? (run_flags bm) i ≡ Some (is_run e.1)
+run_flags_at [] i e found = absurd (grind only (found))
+run_flags_at (d ∷ rest) zero e found =
+    let same : d ≡ e = grind only (found) in ap (λ q. Some (is_run q.1)) same
+run_flags_at (d ∷ rest) (suc i) e found = run_flags_at rest i e found
+
+pub any_found : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e → is_run e.1 ≡ true
+    → any (run_flags bm) ≡ true
+any_found [] i e found h = absurd (grind only (found))
+any_found (d ∷ rest) zero e found h =
+    let same : d ≡ e = grind only (found) in
+    or_true_left (is_run d.1) (any (run_flags rest)) (ap (λ q. is_run q.1) same ∙ h)
+any_found (d ∷ rest) (suc i) e found h =
+    or_true_right (is_run d.1) (any (run_flags rest)) (any_found rest i e found h)
+
+any_take_step : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → any (run_flags (take i bm)) ≡ false → is_run e.1 ≡ false → any (run_flags (take (suc i) bm)) ≡ false
+any_take_step [] i e found a b = absurd (grind only (found))
+any_take_step (d ∷ rest) zero e found a b =
+    let same : d ≡ e = grind only (found) in ap (λ q. is_run q.1 || false) same ∙ ap (λ x. x || false) b
+any_take_step (d ∷ rest) (suc i) e found a b =
+    let parts : (is_run d.1 ≡ false) × (any (run_flags (take i rest)) ≡ false) = grind only (a) in
+    ap (λ x. x || any (run_flags (take (suc i) rest))) parts.0 ∙ any_take_step rest i e found parts.1 b
+
+pub any_step : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → any (run_flags (take i bm)) ≡ false → is_run e.1 ≡ false → any (run_flags (take (i + 1) bm)) ≡ false
+any_step bm i e found a b =
+    ap (λ k. any (run_flags (take k bm))) (let q : i + 1 ≡ suc i = omega in q) ∙ any_take_step bm i e found a b
+
+pub any_end : (bm : Bitmap) (i : ℕ) → length bm ≤ i → any (run_flags (take i bm)) ≡ false
+    → any (run_flags bm) ≡ false
+any_end bm i le h = ap (λ l. any (run_flags l)) (sym (take_of_length-le bm le)) ∙ h
+
+-- The byte of eight flags, from the last one down.
+pub fb_step : (fl : List Bool) (j end : ℕ) (b : Bool) → get_elem? fl j ≡ Some b → j < end
+    → flags_byte (take (end - j) (drop j fl))
+      ≡ cond b 1 0 + 2 * flags_byte (take (end - (j + 1)) (drop (j + 1) fl))
+fb_step fl j end b found lt =
+    let k = end - (j + 1) in
+    ap (λ l. flags_byte (take (end - j) l)) (drop_next fl j found)
+    ∙ ap (λ m. flags_byte (take m (b ∷ drop (j + 1) fl))) (let q : end - j ≡ suc k = omega in q)
+
+pub fb_end : (fl : List Bool) (start end : ℕ)
+    → ((end ≡ start + 8) ⊎ ((end ≡ length fl) × (length fl ≤ start + 8)))
+    → take (end - start) (drop start fl) ≡ take 8 (drop start fl)
+fb_end fl start end h =
+    elim h [
+      inl e ↦ ap (λ m. take m (drop start fl)) (let q : end - start ≡ 8 = omega in q)
+    | inr e ↦
+        let l = length-drop start fl in
+        take_of_length-le (drop start fl) {i = end - start} (omega)
+        ∙ sym (take_of_length-le (drop start fl) {i = 8} (omega))
+    ]
+
+pub fb_below : (fl : List Bool) (k : ℕ) (rest : List Bool) → k ≤ 8
+    → flags_byte (take k rest) < 256
+fb_below fl k rest le =
+    let l = length-take k rest in
+    flags_byte_below (take k rest) 8 (grind)
+
+-- Each loop's step
+
+pub desc_step : (old cur : List ℕ) (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → cur ≡ old ++ descriptive_bytes (take i bm)
+    → (cur ++ le_bytes 2 e.0) ++ le_bytes 2 (length (values e.1) - 1) ≡ old ++ descriptive_bytes (take (i + 1) bm)
+desc_step old cur bm i e found h =
+    let p = le_bytes 2 e.0 in
+    let q = le_bytes 2 (length (values e.1) - 1) in
+    append_assoc cur p q
+    ∙ ap (λ l. l ++ (p ++ q)) h
+    ∙ append_assoc old (descriptive_bytes (take i bm)) (p ++ q)
+    ∙ ap (λ l. old ++ l) (sym (descriptive_snoc (take i bm) e) ∙ ap descriptive_bytes (sym (take_next bm i found)))
+
+pub conts_step : (old cur : List ℕ) (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → cur ≡ old ++ containers_bytes (take i bm)
+    → cur ++ container_bytes e.1 ≡ old ++ containers_bytes (take (i + 1) bm)
+conts_step old cur bm i e found h =
+    ap (λ l. l ++ container_bytes e.1) h
+    ∙ append_assoc old (containers_bytes (take i bm)) (container_bytes e.1)
+    ∙ ap (λ l. old ++ l) (sym (containers_snoc (take i bm) e) ∙ ap containers_bytes (sym (take_next bm i found)))
+
+pub conts_length_step : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (total : ℕ) → get_elem? bm i ≡ Some e
+    → total ≡ length (containers_bytes (take i bm))
+    → total + length (container_bytes e.1) ≡ length (containers_bytes (take (i + 1) bm))
+conts_length_step bm i e total found h =
+    let a = length-append (containers_bytes (take i bm)) (container_bytes e.1) in
+    let b = ap (λ l. length (containers_bytes l)) (take_next bm i found) ∙ ap length (containers_snoc (take i bm) e) in
+    omega
+
+pub offs_step : (old cur : List ℕ) (start pos : ℕ) (bm : Bitmap) (i : ℕ) (e : ℕ × Container)
+    → get_elem? bm i ≡ Some e
+    → cur ≡ old ++ offset_bytes start (take i bm)
+    → pos ≡ start + length (containers_bytes (take i bm))
+    → cur ++ le_bytes 4 pos ≡ old ++ offset_bytes start (take (i + 1) bm)
+offs_step old cur start pos bm i e found h hp =
+    ap (λ l. l ++ le_bytes 4 pos) h
+    ∙ append_assoc old (offset_bytes start (take i bm)) (le_bytes 4 pos)
+    ∙ ap (λ l. old ++ (offset_bytes start (take i bm) ++ le_bytes 4 l)) hp
+    ∙ ap (λ l. old ++ l) (sym (offset_snoc start (take i bm) e) ∙ ap (offset_bytes start) (sym (take_next bm i found)))
+
+pub conts_size : (bm : Bitmap) → ContainersOk bm → WriterForm bm
+    → length (containers_bytes bm) ≤ 8192 * length bm
+conts_size [] ok wf = omega
+conts_size (e ∷ rest) ok wf =
+    let a = length-append (container_bytes e.1) (containers_bytes rest) in
+    let b = container_size e.1 ok.0 wf.0 in
+    let c = conts_size rest ok.2 wf.1 in
+    omega
+
+pub conts_take_size : (bm : Bitmap) (i : ℕ) → ContainersOk bm → WriterForm bm
+    → length (containers_bytes (take i bm)) ≤ 8192 * i
+conts_take_size bm i ok wf =
+    let a = conts_size (take i bm) (ok_take i bm ok) (form_take i bm wf) in
+    let b = length-take i bm in
+    grind
+
+pub take_all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → take i xs ≡ xs
+take_all xs i le = take_of_length-le xs le
+
+-- The whole buffer
+
+pub encode_write : (bm : Bitmap) → WriterForm bm → encode bm ≡ write bm
+encode_write bm wf = ap write (normalize_id bm wf)
+
+pub write_runs : (bm : Bitmap) → any (run_flags bm) ≡ true → write bm ≡ run_bytes bm (leb 4 (length bm))
+write_runs bm h = ap (λ a. cond a (run_bytes bm (leb 4 (length bm))) (norun_bytes bm)) h
+
+pub write_no_runs : (bm : Bitmap) → any (run_flags bm) ≡ false → write bm ≡ norun_bytes bm
+write_no_runs bm h = ap (λ a. cond a (run_bytes bm (leb 4 (length bm))) (norun_bytes bm)) h
+
+pub run_bytes_parts : (old : List ℕ) (bm : Bitmap) (b : Bool)
+    → ((((old ++ le_bytes 4 (12347 + 65536 * (length bm - 1)))
+        ++ flag_bytes ((length bm + 7) / 8) (run_flags bm))
+        ++ descriptive_bytes bm)
+        ++ cond b (offset_bytes (4 + (length bm + 7) / 8 + 8 * length bm) bm) [])
+        ++ containers_bytes bm
+      ≡ old ++ run_bytes bm b
+run_bytes_parts old bm b =
+    let n = length bm in
+    let A = le_bytes 4 (12347 + 65536 * (n - 1)) in
+    let F = flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let D = descriptive_bytes bm in
+    let K = containers_bytes bm in
+    let lf : (n + 7) / 8 ≡ length F = sym (length_flag_bytes ((n + 7) / 8) (run_flags bm)) in
+    let O = cond b (offset_bytes (4 + length F + 8 * n) bm) [] in
+    ap (λ m. ((((old ++ A) ++ F) ++ D) ++ cond b (offset_bytes (4 + m + 8 * n) bm) []) ++ K) lf
+    ∙ ap (λ l. ((l ++ D) ++ O) ++ K) (append_assoc old A F)
+    ∙ ap (λ l. (l ++ O) ++ K) (append_assoc old (A ++ F) D)
+    ∙ ap (λ l. l ++ K) (append_assoc old ((A ++ F) ++ D) O)
+    ∙ append_assoc old (((A ++ F) ++ D) ++ O) K
+
+pub norun_bytes_parts : (old : List ℕ) (bm : Bitmap)
+    → ((((old ++ le_bytes 4 12346) ++ le_bytes 4 (length bm)) ++ descriptive_bytes bm)
+        ++ cond true (offset_bytes (8 + 8 * length bm) bm) []) ++ containers_bytes bm
+      ≡ old ++ norun_bytes bm
+norun_bytes_parts old bm =
+    let n = length bm in
+    let A = le_bytes 4 12346 in
+    let N = le_bytes 4 n in
+    let D = descriptive_bytes bm in
+    let O = offset_bytes (8 + 8 * n) bm in
+    let K = containers_bytes bm in
+    ap (λ l. ((l ++ D) ++ O) ++ K) (append_assoc old A N)
+    ∙ ap (λ l. (l ++ O) ++ K) (append_assoc old (A ++ N) D)
+    ∙ ap (λ l. l ++ K) (append_assoc old ((A ++ N) ++ D) O)
+    ∙ append_assoc old (((A ++ N) ++ D) ++ O) K
+
+pub length_run_bytes : (bm : Bitmap) (b : Bool)
+    → length (run_bytes bm b)
+      ≡ 4 + (length bm + 7) / 8 + 4 * length bm + cond b (4 * length bm) 0 + length (containers_bytes bm)
+length_run_bytes bm b =
+    let n = length bm in
+    let A = le_bytes 4 (12347 + 65536 * (n - 1)) in
+    let F = flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let D = descriptive_bytes bm in
+    let K = containers_bytes bm in
+    let O = cond b (offset_bytes (4 + length F + 8 * n) bm) [] in
+    let l1 = length-append (((A ++ F) ++ D) ++ O) K in
+    let l2 = length-append ((A ++ F) ++ D) O in
+    let l3 = length-append (A ++ F) D in
+    let l4 = length-append A F in
+    let lA = length_le_bytes 4 (12347 + 65536 * (n - 1)) in
+    let lF = length_flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let lD = length_descriptive_bytes bm in
+    let lO : length O ≡ cond b (4 * n) 0 =
+        elim b as (λ c. length (cond c (offset_bytes (4 + length F + 8 * n) bm) []) ≡ cond c (4 * n) 0) [
+          true ↦ length_offset_bytes (4 + length F + 8 * n) bm
+        | false ↦ refl
+        ] in
+    omega
+
+pub length_norun_bytes : (bm : Bitmap)
+    → length (norun_bytes bm) ≡ 8 + 8 * length bm + length (containers_bytes bm)
+length_norun_bytes bm =
+    let n = length bm in
+    let D = descriptive_bytes bm in
+    let O = offset_bytes (8 + 8 * n) bm in
+    let K = containers_bytes bm in
+    let l1 = length-append (D ++ O) K in
+    let l2 = length-append D O in
+    let lD = length_descriptive_bytes bm in
+    let lO = length_offset_bytes (8 + 8 * n) bm in
+    omega
+
+-- Facts about one entry
+
+pub card_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → ContainersOk bm → get_elem? bm i ≡ Some e
+    → (1 ≤ length (values e.1)) × (length (values e.1) ≤ 65536)
+card_at bm i e ok found =
+    let h = ok_at bm i e ok found in
+    let card = cardinality_below 65536 (values e.1) (container_wf e.1 h.0) in
+    (omega, omega)
+
+pub cond_leb_yes : (n : ℕ) → 4 ≤ n → 4 * n ≡ cond (leb 4 n) (4 * n) 0
+cond_leb_yes n le = ap (λ b. cond b (4 * n) 0) (sym ((leb-eq-true_iff 4 n).1 le))
+
+pub cond_leb_no : (n : ℕ) → n < 4 → 0 ≡ cond (leb 4 n) (4 * n) 0
+cond_leb_no n lt = ap (λ b. cond b (4 * n) 0) (sym ((leb-eq-false_iff 4 n).1 lt))

@@ -12,6 +12,7 @@ use crate::container::Container;
 
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
+ghost { from Rattle.roarproof.specs.Lemmas.Encode use norun_bytes, run_bytes };
 
 #[derive(Drop)]
 pub struct RoaringBitmap {
@@ -312,6 +313,169 @@ impl RoaringBitmap {
             d.check();
             e.1 = d;
             i += 1;
+        }
+    }
+
+    // The portable format
+
+    /// The number of containers: at most 65,536, since the keys are 16-bit.
+    #[total]
+    fn count(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures bound { result ≤ 65536 }
+    {
+        self.entries.len()
+    }
+
+    /// Whether any container is a run container.
+    fn has_runs(&self) -> bool
+        ensures { result ≡ specs.any (specs.run_flags self.now) }
+    {
+        let mut i = 0;
+        while i < self.entries.len() {
+            if self.entries[i].1.is_run() {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// The byte of the run flags of containers `start` to `start + 7`.
+    fn flags_byte_at(&self, start: usize) -> u8
+        requires { start ≤ length self.now }
+        ensures { result ≡ specs.flags_byte (take 8 (drop start (specs.run_flags self.now))) }
+    {
+        let n = self.count();
+        let end = if start + 8 < n { start + 8 } else { n };
+        let mut acc: u32 = 0;
+        let mut j = end;
+        while j > start {
+            j -= 1;
+            let bit: u32 = if self.entries[j].1.is_run() { 1 } else { 0 };
+            acc = 2 * acc + bit;
+        }
+        acc as u8
+    }
+
+    /// Appends the run flags, `(n + 7) / 8` bytes for `n` containers.
+    fn write_flags(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.flag_bytes ((length self.now + 7) / 8) (specs.run_flags self.now) }
+    {
+        let n = self.count();
+        let m = (n + 7) / 8;
+        let mut b = 0;
+        while b < m {
+            let byte = self.flags_byte_at(8 * b);
+            out.push(byte);
+            b += 1;
+        }
+    }
+
+    /// Appends the descriptive header: each key, and its cardinality minus one.
+    fn write_descriptive(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.descriptive_bytes self.now }
+    {
+        let _ = self.entries.len();
+        let mut i = 0;
+        while i < self.entries.len() {
+            let k = self.entries[i].0;
+            let c = self.entries[i].1.len();
+            crate::serial::put_u16(out, k);
+            crate::serial::put_u16(out, (c - 1) as u16);
+            i += 1;
+        }
+    }
+
+    /// Appends the offset header if `present`: where each container starts,
+    /// the first at `start`.
+    fn write_offsets(&self, out: &mut Vec<u8>, start: usize, present: bool)
+        requires { start ≤ 600000 }
+        ensures { out.new ≡ out.old ++ cond present (specs.offset_bytes start self.now) [] }
+    {
+        if !present {
+            return;
+        }
+        let _ = self.entries.len();
+        let mut pos = start;
+        let mut i = 0;
+        while i < self.entries.len() {
+            crate::serial::put_u32(out, pos as u32);
+            pos += self.entries[i].1.byte_len();
+            i += 1;
+        }
+    }
+
+    /// Appends the containers, one after the other.
+    fn write_containers(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.containers_bytes self.now }
+    {
+        let mut i = 0;
+        while i < self.entries.len() {
+            self.entries[i].1.write_to(out);
+            i += 1;
+        }
+    }
+
+    /// The bitmap in the format, with the cookie for run containers.
+    fn write_with_runs(&self, out: &mut Vec<u8>)
+        requires { specs.any (specs.run_flags self.now) ≡ true }
+        ensures { out.new ≡ out.old ++ run_bytes self.now (leb 4 (length self.now)) }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        crate::serial::put_u32(out, (12347 + 65536 * (n - 1)) as u32);
+        self.write_flags(out);
+        self.write_descriptive(out);
+        self.write_offsets(out, 4 + (n + 7) / 8 + 8 * n, 4 <= n);
+        self.write_containers(out);
+    }
+
+    /// The bitmap in the format, with the cookie for no run container.
+    fn write_without_runs(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ norun_bytes self.now }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        crate::serial::put_u32(out, 12346);
+        crate::serial::put_u32(out, n as u32);
+        self.write_descriptive(out);
+        self.write_offsets(out, 8 + 8 * n, true);
+        self.write_containers(out);
+    }
+
+    /// The bitmap in the portable format, as `specs.encode` writes it. The
+    /// bitmap is in `WriterForm`, so it is written as it is.
+    pub fn serialize(&self) -> Vec<u8>
+        ensures { result ≡ specs.encode self.now }
+    {
+        let _ = self.entries.len();
+        let mut out = Vec::new();
+        if self.has_runs() {
+            self.write_with_runs(&mut out);
+        } else {
+            self.write_without_runs(&mut out);
+        }
+        out
+    }
+
+    /// How many bytes `serialize` writes.
+    pub fn serialized_size(&self) -> usize
+        ensures { result ≡ length (specs.encode self.now) }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        let mut total: usize = 0;
+        let mut i = 0;
+        while i < n {
+            total += self.entries[i].1.byte_len();
+            i += 1;
+        }
+        if self.has_runs() {
+            let offsets = if 4 <= n { 4 * n } else { 0 };
+            4 + (n + 7) / 8 + 4 * n + offsets + total
+        } else {
+            8 + 8 * n + total
         }
     }
 
