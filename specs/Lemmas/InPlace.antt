@@ -7,9 +7,18 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤, ◌%◌,
-    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, not, ◌||◌, leb
 from Rattle.roarproof.specs.Format use Reader, all_bits, bits, many, pair16, then, u16, u32, u64, u8
 from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj
+from Rattle.roarproof.specs.Format use
+    array_container, ascending_b, bitset_container, container, run_container, runs_cardinality, runs_ok_b
+from Rattle.roarproof.specs.Containers use Container, keys, words_values
+from Rattle.roarproof.specs.Format use containers, entries, first_flag, positions, same_list
+from Rattle.roarproof.specs.Lemmas.Decode use then_some
+from Rattle.roarproof.specs.Lemmas.Reading use containers_step, containers_stop, positions_snoc
+from native.List use length-drop, take_of_length-le
+from Rattle.roarproof.specs.Lemmas.Reading use
+    arr_bad, arr_none, arr_ok, bs_bad, bs_none, bs_ok, norm_read_none, run_bad, run_none1, run_none2, run_ok
 from Rattle.roarproof.specs.Lemmas.Readers use then_eq
 from Rattle.roarproof.specs.Lemmas.Reading use seq, seq_none1, seq_none2, seq_some, u8_at, u8_end
 from native.List use get_elem?
@@ -228,3 +237,211 @@ flag_bit bs at size i lt =
     let ln = vals_length (byte bs) at 1 n in
     all_bits_get (vals_at (byte bs) at 1 n) i (omega)
     ∙ ap (λ b. Some (bit_of b (i % 8))) (vals_byte bs at n (i / 8) (omega))
+
+-- Where a reader ends, without its value: all that validation needs of a
+-- container.
+
+abbrev pub ends : {A : Type 0} → Option (A × List ℕ) → Option (List ℕ)
+ends None = None
+ends (Some r) = Some r.1
+
+abbrev pub at_pos : List ℕ → Option ℕ → Option (List ℕ)
+at_pos bs None = None
+at_pos bs (Some q) = Some (drop q bs)
+
+abbrev pub FitsAt : List ℕ → Option ℕ → Type 0
+FitsAt bs None = ⊤
+FitsAt bs (Some q) = q ≤ length bs
+
+pub ends_some : {A : Type 0} (o : Option (A × List ℕ)) (y : List ℕ) → ends o ≡ Some y
+    → (a : A) × (o ≡ Some (a, y))
+ends_some None y h = absurd (none_some y h)
+ends_some (Some r) y h = (r.0, ap (λ w. Some (r.0, w)) (some_inj r.1 y h))
+
+pub ends_none : {A : Type 0} (o : Option (A × List ℕ)) → ends o ≡ None → o ≡ None
+ends_none None h = refl
+ends_none (Some r) h = absurd (none_some r.1 (sym h))
+
+pub at_pos_some : (bs : List ℕ) (r : Option ℕ) (o : Option (List ℕ)) (q : ℕ)
+    → at_pos bs r ≡ o → r ≡ Some q → o ≡ Some (drop q bs)
+at_pos_some bs r o q h e = sym h ∙ ap (at_pos bs) e
+
+pub at_pos_none : (bs : List ℕ) (r : Option ℕ) (o : Option (List ℕ)) → at_pos bs r ≡ o → r ≡ None → o ≡ None
+at_pos_none bs r o h e = sym h ∙ ap (at_pos bs) e
+
+pub fits_at_some : (bs : List ℕ) (r : Option ℕ) (q : ℕ) → FitsAt bs r → r ≡ Some q → q ≤ length bs
+fits_at_some bs r q h e = subst (FitsAt bs) e h
+
+-- Booleans
+
+pub and_true_r : (a : Bool) → (a && true) ≡ a
+and_true_r true = refl
+and_true_r false = refl
+
+pub and_assoc : (a b c : Bool) → ((a && b) && c) ≡ (a && (b && c))
+and_assoc true b c = refl
+and_assoc false b c = refl
+
+pub or_and : (h a b : Bool) → ((not h || a) && (not h || b)) ≡ (not h || (a && b))
+or_and true a b = refl
+or_and false a b = refl
+
+abbrev pub is_some_b : {A : Type 0} → Option A → Bool
+is_some_b None = false
+is_some_b (Some _) = true
+
+-- Each container, in place
+
+pub arr_short : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 2 * card
+    → None ≡ ends (array_container card (drop p bs))
+arr_short bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (array_container card x)
+      (arr_none card x (many_short u16 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) card p le lt))))
+
+pub arr_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 * card ≤ length bs
+    → ascending_b (vals_at (u16v bs) p 2 card) ≡ true
+    → Some (drop (p + 2 * card) bs) ≡ ends (array_container card (drop p bs))
+arr_in bs p card h le b =
+    sym (ap ends (arr_ok card (drop p bs) (drop (p + 2 * card) bs) (vals_at (u16v bs) p 2 card)
+      (many_fixed u16 2 (u16v bs) bs (u16_fixed bs h) card p le) b))
+
+pub arr_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 * card ≤ length bs
+    → ascending_b (vals_at (u16v bs) p 2 card) ≡ false
+    → None ≡ ends (array_container card (drop p bs))
+arr_out bs p card h le b =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (array_container card x)
+      (arr_bad card x (drop (p + 2 * card) bs) (vals_at (u16v bs) p 2 card)
+        (many_fixed u16 2 (u16v bs) bs (u16_fixed bs h) card p le) b)))
+
+pub bs_short : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 8192
+    → None ≡ ends (bitset_container card (drop p bs))
+bs_short bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (bitset_container card x)
+      (bs_none card x (many_short u64 8 (u64v bs) bs (u64_fixed bs h) (u64_short bs h) 1024 p le (omega)))))
+
+pub bs_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 8192 ≤ length bs
+    → eqb (length (words_values 0 (vals_at (u64v bs) p 8 1024))) card ≡ true
+    → Some (drop (p + 8192) bs) ≡ ends (bitset_container card (drop p bs))
+bs_in bs p card h le b =
+    sym (ap ends (bs_ok card (drop p bs) (drop (p + 8 * 1024) bs) (vals_at (u64v bs) p 8 1024)
+      (many_fixed u64 8 (u64v bs) bs (u64_fixed bs h) 1024 p (omega)) b))
+
+pub bs_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 8192 ≤ length bs
+    → eqb (length (words_values 0 (vals_at (u64v bs) p 8 1024))) card ≡ false
+    → None ≡ ends (bitset_container card (drop p bs))
+bs_out bs p card h le b =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (bitset_container card x)
+      (bs_bad card x (drop (p + 8 * 1024) bs) (vals_at (u64v bs) p 8 1024)
+        (many_fixed u64 8 (u64v bs) bs (u64_fixed bs h) 1024 p (omega)) b)))
+
+pub run_short1 : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 2
+    → None ≡ ends (run_container card (drop p bs))
+run_short1 bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (run_container card x) (run_none1 card x (u16_short bs h p le lt))))
+
+pub run_short2 : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 ≤ length bs
+    → length bs < p + 2 + 4 * u16v bs p
+    → None ≡ ends (run_container card (drop p bs))
+run_short2 bs p card h le lt =
+    let x = drop p bs in
+    let n = u16v bs p in
+    sym (ap ends (norm_read_none (run_container card x)
+      (run_none2 card n x (drop (p + 2) bs) (u16_fixed bs h p le)
+        (many_short pair16 4 (pairv bs) bs (pair16_fixed bs h) (pair16_short bs h) n (p + 2) le lt))))
+
+pub run_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 + 4 * u16v bs p ≤ length bs
+    → (runs_ok_b (vals_at (pairv bs) (p + 2) 4 (u16v bs p))
+       && eqb (runs_cardinality (vals_at (pairv bs) (p + 2) 4 (u16v bs p))) card) ≡ true
+    → Some (drop (p + 2 + 4 * u16v bs p) bs) ≡ ends (run_container card (drop p bs))
+run_in bs p card h le b =
+    let n = u16v bs p in
+    sym (ap ends (run_ok card n (drop p bs) (drop (p + 2) bs) (drop (p + 2 + 4 * n) bs) (vals_at (pairv bs) (p + 2) 4 n)
+      (u16_fixed bs h p (omega)) (many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) n (p + 2) le) b))
+
+pub run_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 + 4 * u16v bs p ≤ length bs
+    → (runs_ok_b (vals_at (pairv bs) (p + 2) 4 (u16v bs p))
+       && eqb (runs_cardinality (vals_at (pairv bs) (p + 2) 4 (u16v bs p))) card) ≡ false
+    → None ≡ ends (run_container card (drop p bs))
+run_out bs p card h le b =
+    let n = u16v bs p in
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (run_container card x)
+      (run_bad card n x (drop (p + 2) bs) (drop (p + 2 + 4 * n) bs) (vals_at (pairv bs) (p + 2) 4 n)
+        (u16_fixed bs h p (omega)) (many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) n (p + 2) le) b)))
+
+-- The walk over the containers, in place
+
+pub walk_in_step : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i pos q : ℕ) (d : ℕ × ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (r : Option ℕ)
+    → total ≡ length bs → get_elem? ds i ≡ Some d → i < length ds → pos ≤ length bs
+    → containers total (take i ds) fl (drop p bs) ≡ Some (cs, drop pos bs)
+    → at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) → r ≡ Some q
+    → (cs2 : List ((ℕ × Container) × ℕ))
+      × (containers total (take (i + 1) ds) fl (drop p bs) ≡ Some (cs2, drop q bs))
+      × (positions cs2 ≡ positions cs ++ [ pos ])
+walk_in_step total bs ds fl p i pos q d cs r tl found lt le hc ens is =
+    let o = container (first_flag (drop i fl)) (suc d.1) (drop pos bs) in
+    let t = ends_some o (drop q bs) (at_pos_some bs r (ends o) q ens is) in
+    let ld = length-drop pos bs in
+    let pe : total - length (drop pos bs) ≡ pos = omega in
+    let x : (ℕ × Container) × ℕ = ((d.0, t.0), total - length (drop pos bs)) in
+    ( cs ++ [ x ]
+    , containers_step total ds i d fl (drop p bs) (drop pos bs) (drop q bs) cs t.0 found lt hc t.1
+    , positions_snoc cs x ∙ ap (λ n. positions cs ++ [ n ]) pe )
+
+pub walk_in_none : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i pos : ℕ) (d : ℕ × ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (r : Option ℕ)
+    → get_elem? ds i ≡ Some d → i < length ds
+    → containers total (take i ds) fl (drop p bs) ≡ Some (cs, drop pos bs)
+    → at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) → r ≡ None
+    → containers total ds fl (drop p bs) ≡ None
+walk_in_none total bs ds fl p i pos d cs r found lt hc ens is =
+    let o = container (first_flag (drop i fl)) (suc d.1) (drop pos bs) in
+    containers_stop total ds i d fl (drop p bs) (drop pos bs) cs found lt hc
+      (ends_none o (at_pos_none bs r (ends o) ens is))
+
+pub walk_in_end : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i : ℕ) (y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → length ds ≤ i → containers total (take i ds) fl (drop p bs) ≡ Some (cs, y)
+    → containers total ds fl (drop p bs) ≡ Some (cs, y)
+walk_in_end total bs ds fl p i y cs le hc =
+    ap (λ l. containers total l fl (drop p bs)) (sym (take_of_length-le ds {i = i} le)) ∙ hc
+
+-- The keys are those of the descriptive header.
+
+abbrev pub firsts : List (ℕ × ℕ) → List ℕ
+firsts [] = []
+firsts (d ∷ r) = d.0 ∷ firsts r
+
+pub containers_keys : (total : ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (x y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → containers total ds fl x ≡ Some (cs, y) → keys (entries cs) ≡ firsts ds
+containers_keys total [] fl x y cs h = ap (λ q. keys (entries q.0)) (sym (some_inj ([], x) (cs, y) h))
+containers_keys total (d ∷ ds) fl x y cs h =
+    let t1 = then_some (container (first_flag fl) (suc d.1) x) (λ c.
+        then (containers total ds (drop 1 fl) c.1) (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1)))
+        (cs, y) h in
+    let c = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 fl) c.1) (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1))
+        (cs, y) t1.2 in
+    let e = some_inj (((d.0, c.0), total - length x) ∷ t2.0.0, t2.0.1) (cs, y) t2.2 in
+    ap (λ q. keys (entries q.0)) (sym e) ∙ ap (λ l. d.0 ∷ l) (containers_keys total ds (drop 1 fl) c.1 t2.0.1 t2.0.0 t2.1)
+
+pub firsts_vals : (bs : List ℕ) (p w n : ℕ) → firsts (vals_at (pairv bs) p w n) ≡ vals_at (u16v bs) p w n
+firsts_vals bs p w zero = refl
+firsts_vals bs p w (suc n) = ap (λ l. u16v bs p ∷ l) (firsts_vals bs (p + w) w n)
+
+-- The offsets, compared one at a time.
+
+pub same_snoc : (xs ys : List ℕ) (a b : ℕ) → length xs ≡ length ys
+    → same_list (xs ++ [ a ]) (ys ++ [ b ]) ≡ (same_list xs ys && eqb a b)
+same_snoc [] [] a b e = and_true_r (eqb a b)
+same_snoc [] (y ∷ ys) a b e = absurd (omega)
+same_snoc (x ∷ xs) [] a b e = absurd (omega)
+same_snoc (x ∷ xs) (y ∷ ys) a b e =
+    ap (λ t. eqb x y && t) (same_snoc xs ys a b (omega)) ∙ sym (and_assoc (eqb x y) (same_list xs ys) (eqb a b))
