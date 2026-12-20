@@ -31,6 +31,30 @@ pub fn and(a: &[u16], b: &[u16]) -> Vec<u16>
     out
 }
 
+/// How many values both lists hold, by the same walk, allocating nothing.
+pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures { result ≡ length (specs.and a.now b.now) }
+{
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < a.len() && j < b.len() {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            count += 1;
+            i += 1;
+            j += 1;
+        }
+    }
+    count
+}
+
 /// The values in the first list and not in the second.
 pub fn andnot(a: &[u16], b: &[u16]) -> Vec<u16>
     requires { specs.Ascending a.now × specs.Ascending b.now }

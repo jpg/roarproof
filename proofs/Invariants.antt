@@ -8,7 +8,7 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
     run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given,run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
     bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
-    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
+    merge-and-given, merge-and_len-given,merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
     bitset-impl-BitsetStore-to_vec-given,bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
@@ -257,6 +257,12 @@ abbrev pub merge-and {𝓁} : merge-and-given {𝓁, _}
 merge-and = record {
   loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
       × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub merge-and_len {𝓁} : merge-and_len-given {𝓁, _}
+merge-and_len = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.count + length (and (drop now.i now.a.now) (drop now.j now.b.now)) ≡ length (and now.a.now now.b.now));
 }
 
 abbrev pub merge-andnot {𝓁} : merge-andnot-given {𝓁, _}

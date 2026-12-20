@@ -439,7 +439,20 @@ impl Container {
         self.check();
         other.check();
         match &self.store {
-            Store::Array(a) => a.count_in(other),
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => {
+                    let n = a.len();
+                    let m = b.len();
+                    if n / 64 > m {
+                        b.count_in(self)
+                    } else if m / 64 > n {
+                        a.count_in(other)
+                    } else {
+                        a.and_len(b)
+                    }
+                }
+                _ => a.count_in(other),
+            },
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => x.and_len(y),
                 Store::Array(b) => b.count_in(self),

@@ -182,6 +182,14 @@ impl ArrayStore {
         }
     }
 
+    /// How many values both arrays hold: one walk over both, allocating
+    /// nothing.
+    pub(crate) fn and_len(&self, other: &ArrayStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        crate::merge::and_len(&self.vals, &other.vals)
+    }
+
     /// How many of the values `other` holds, allocating nothing.
     pub(crate) fn count_in(&self, other: &Container) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }

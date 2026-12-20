@@ -46,6 +46,7 @@ pub from Rattle.roarproof.crate.proofs.Convert use
 pub mod Merge
 pub from Rattle.roarproof.crate.proofs.Merge use
     merge-and-loop-i-preserved, merge-and-returns-clause-values, merge-and-returns-clause-sorted,
+    merge-and_len-overflow_add-count, merge-and_len-loop-i-preserved, merge-and_len-returns,
     merge-andnot-loop-i-preserved, merge-andnot-left-preserved, merge-andnot-returns-clause-values,
     merge-andnot-returns-clause-sorted,
     merge-or-loop-i-preserved, merge-or-left-preserved, merge-or-right-preserved,
