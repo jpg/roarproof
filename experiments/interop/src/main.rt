@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads a bitmap in the portable format on standard input and checks it
+//! against the bitmap that the format spec's test files hold
+//! (`experiments/format-testdata/README.md`): all multiples of 1,000 in
+//! [0, 100,000), all multiples of 3 in [300,000, 600,000), and all values in
+//! [700,000, 800,000).
+//!
+//! It checks that `deserialize` accepts the bytes, that the bitmap holds
+//! exactly those values, and that `serialize` gives back the bytes unchanged.
+//! It exits with status 1 if any check fails.
+
+use roarproof::bitmap::RoaringBitmap;
+use roarproof::serial::{read_header, read_pairs};
+use std::io::{self, Read};
+use std::process;
+use std::vec::Vec;
+
+/// The bitmap the test files were written from, built with `insert`.
+fn expected() -> RoaringBitmap {
+    let mut b = RoaringBitmap::new();
+    let mut k: u32 = 0;
+    while k < 100000 {
+        b.insert(k);
+        k += 1000;
+    }
+    let mut k: u32 = 300000;
+    while k < 600000 {
+        b.insert(k);
+        k += 3;
+    }
+    let mut k: u32 = 700000;
+    while k < 800000 {
+        b.insert(k);
+        k += 1;
+    }
+    b
+}
+
+/// The headers, as the file states them.
+#[unconfined]
+fn describe(bytes: &[u8]) {
+    match read_header(bytes) {
+        None => println!("header: unreadable"),
+        Some(((count, flags, has_runs, has_offsets), p)) => {
+            if has_runs {
+                println!("cookie: SERIAL_COOKIE, {} containers, offset header: {}", count, has_offsets);
+            } else {
+                println!("cookie: SERIAL_COOKIE_NO_RUNCONTAINER, {} containers, offset header: {}", count, has_offsets);
+            }
+            if p > bytes.len() {
+                return;
+            }
+            match read_pairs(bytes, p, count) {
+                None => println!("descriptive header: unreadable"),
+                Some((descs, _)) => {
+                    let mut i = 0;
+                    while i < descs.len() {
+                        let (key, c1) = descs[i];
+                        let mut run = false;
+                        if has_runs {
+                            if i < flags.len() {
+                                run = flags[i];
+                            }
+                        }
+                        let card = (c1 as u32) + 1;
+                        if run {
+                            println!("  key {}: {} values, run container", key, card);
+                        } else if card <= 4096 {
+                            println!("  key {}: {} values, array container", key, card);
+                        } else {
+                            println!("  key {}: {} values, bitset container", key, card);
+                        }
+                        i += 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut bytes: Vec<u8> = Vec::new();
+    io::stdin().read_to_end(&mut bytes).unwrap();
+    println!("read {} bytes", bytes.len());
+    describe(&bytes);
+
+    let mut ok = true;
+    match RoaringBitmap::deserialize(&bytes) {
+        None => {
+            println!("deserialize: REJECTED");
+            ok = false;
+        }
+        Some(b) => {
+            println!("deserialize: accepted, {} values", b.len());
+            let want = expected();
+            println!("expected bitmap: {} values", want.len());
+            let got_values = b.to_vec();
+            let want_values = want.to_vec();
+            if got_values == want_values {
+                println!("values: the same");
+            } else {
+                println!("values: DIFFERENT");
+                ok = false;
+            }
+            let out = b.serialize();
+            println!("serialize: {} bytes, serialized_size says {}", out.len(), b.serialized_size());
+            if out == bytes {
+                println!("round trip: byte for byte the same");
+            } else {
+                ok = false;
+                let mut i = 0;
+                while i < out.len() && i < bytes.len() && out[i] == bytes[i] {
+                    i += 1;
+                }
+                println!("round trip: DIFFERENT, first at byte {}", i);
+            }
+        }
+    }
+    if ok {
+        println!("OK");
+    } else {
+        println!("FAIL");
+        process::exit(1);
+    }
+}
