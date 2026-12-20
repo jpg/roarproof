@@ -248,12 +248,15 @@ fn write_containers(out: &mut Vec<u8>, plan: &[(usize, usize, usize)], ids: &[u3
     }
 }
 
-/// Pass 2: the plan's choices, then the file, in one buffer of its exact
-/// size.
-fn write_plan(ids: &[u32], plan: &[(usize, usize, usize)]) -> Vec<u8>
+/// The plan's choices: whether the file takes the run cookie, whether no
+/// block picks runs (so that block `j` is turned into runs), `j`, and the
+/// file's size.
+fn choose(ids: &[u32], plan: &[(usize, usize, usize)]) -> (bool, bool, usize, usize)
     requires { specs.Ascending ids.now }
     requires { plan.now ≡ info (specs.blocks ids.now) }
-    ensures { result ≡ specs.write (specs.planned ids.now) }
+    ensures runs { result.0 ≡ specs.use_runs (specs.blocks ids.now) }
+    ensures single { result.1 ≡ not (specs.any_pick (specs.blocks ids.now)) }
+    ensures index { result.2 ≡ specs.forced (specs.blocks ids.now) }
 {
     let n = plan.len();
     let (plain, best, any, cheap) = totals(plan);
@@ -269,7 +272,18 @@ fn write_plan(ids: &[u32], plan: &[(usize, usize, usize)]) -> Vec<u8>
         None => (false, t0),
         Some(x) => if h1 + best + x < t0 { (true, h1 + best + x) } else { (false, t0) },
     };
-    let single = !any;
+    (runs, !any, j, total)
+}
+
+/// Pass 2: the plan's choices, then the file, in one buffer of its exact
+/// size.
+fn write_plan(ids: &[u32], plan: &[(usize, usize, usize)]) -> Vec<u8>
+    requires { specs.Ascending ids.now }
+    requires { plan.now ≡ info (specs.blocks ids.now) }
+    ensures { result ≡ specs.write (specs.planned ids.now) }
+{
+    let n = plan.len();
+    let (runs, single, j, total) = choose(ids, plan);
     let mut out: Vec<u8> = Vec::new();
     out.reserve_exact(total);
     if runs {

@@ -16,10 +16,10 @@ from Rattle.roarproof.specs.Lemmas.Model use and_true, by_cond, cardinality_belo
 from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
 from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
 from Rattle.roarproof.specs.Plan use
-    any_pick, best_sum, better, block_entry, block_kind, blocks, cheapest, entries_from, forced, gap_part, index_part,
+    any_pick, best_sum, better, block_entry, block_kind, blocks, candidate, cheapest, entries_from, forced, gap_part, index_part,
     plain_size, plain_sum, plan_of, put_id, run_extra, runs_size, smaller_with, use_runs, low_parts
 from Rattle.roarproof.specs.PlanLemmas use BlocksOk, block_keys, blocks_head, blocks_ok, put_new, put_same, starts_key
-from Rattle.roarproof.specs.PlanSizes use container_length, none_some, some_inj
+from Rattle.roarproof.specs.PlanSizes use better_cases, candidate_some, container_length, none_some, some_inj
 from Rattle.roarproof.specs.PlanTheorems use
     entries_forced, entries_length, entries_picks, entries_plain, entry_facts, entry_values
 from Rattle.roarproof.specs.Encoder use
@@ -336,6 +336,36 @@ pub drop_entries : (p : List (ℕ × ℕ × ℕ)) (i : ℕ) → PlanEntries p �
 drop_entries p zero ok = ok
 drop_entries [] (suc i) ok = tt
 drop_entries (t ∷ p) (suc i) ok = drop_entries p i ok.4
+
+-- What turning the cheapest block into runs adds is at most 8,190 bytes.
+pub cheapest_gap : (i : ℕ) (bs : List (ℕ × List ℕ)) (p : ℕ × ℕ) → cheapest i bs ≡ Some p → p.1 ≤ 8190
+cheapest_gap i [] p h = absurd (none_some p h)
+cheapest_gap i (b ∷ bs) p h =
+    elim (better_cases (candidate i b.1) (cheapest (suc i) bs) p h) [
+      inl e ↦
+        let c = candidate_some i b.1 p e in
+        let l = (leb-eq-true_iff (run_count b.1) 2047).0 c.0 in
+        let g : p.1 ≡ (2 + 4 * run_count b.1) - plain_size (length b.1) = ap (λ q. q.1) c.1 in
+        omega
+    | inr e ↦ cheapest_gap (suc i) bs p e
+    ]
+
+pub extra_le : (bs : List (ℕ × List ℕ)) (x : ℕ) → run_extra bs ≡ Some x → x ≤ 8190
+extra_le bs x h = go (any_pick bs) refl (cheapest 0 bs) refl
+  where
+    go : (a : Bool) → any_pick bs ≡ a → (o : Option (ℕ × ℕ)) → cheapest 0 bs ≡ o → x ≤ 8190
+    go true a o c =
+        let e : Some 0 ≡ Some x = sym (ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a) ∙ h in
+        let z = some_inj_n 0 x e in
+        omega
+    go false a None c =
+        absurd (none_some_n x (sym (ap gap_part c) ∙ sym (ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a) ∙ h))
+    go false a (Some p) c =
+        let e : Some p.1 ≡ Some x =
+            sym (ap gap_part c) ∙ sym (ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) a) ∙ h in
+        let z = some_inj_n p.1 x e in
+        let g = cheapest_gap 0 bs p c in
+        omega
 
 -- Whether the planned bitmap has a run container is `use_runs`.
 
