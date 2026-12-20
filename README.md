@@ -182,20 +182,24 @@ and every conclusion is written after the numbers are in.
   | Implementation | Version | Checked by |
   |---|---|---|
   | roarproof (Rattle, `o3`) | this repository, _tbd_ | machine-checked proofs |
-  | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build | _tbd_ | its tests |
-  | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs) | _tbd_ | its tests |
-  | [Roaring for Go](https://github.com/RoaringBitmap/roaring) | _tbd_ | its tests |
+  | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build | v5.7.1 | its tests |
+  | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs) | 0.12.0 | its tests |
+  | [Roaring for Go](https://github.com/RoaringBitmap/roaring) | v2.34.0 | its tests |
   | our two-pass encoder, ported to C | this repository | none: it isolates the design |
 
 - **Data:** synthetic sparse, dense and run-heavy sets from a seeded
-  generator, and the standard [real-data sets](https://github.com/RoaringBitmap/real-roaring-datasets)
-  (`census1881`, `census-income`, `weather_sept_85`, `wikileaks-noquotes`,
-  `uscensus2000`).
+  generator, and the twelve standard [real-data sets](https://github.com/RoaringBitmap/real-roaring-datasets)
+  of the Roaring papers and of CRoaring's own benchmark: `census-income`,
+  `census1881`, `dimension_003`, `dimension_008`, `dimension_033`,
+  `uscensus2000`, `weather_sept_85`, `wikileaks-noquotes`, and the sorted
+  (`_srt`), run-heavy versions of four of them.
 - **Method:** each workload timed on its own, single-threaded, the median of at
   least five runs. Input checks and compression settings are matched across
   libraries: the same `run_optimize` setting everywhere, and trusted input
   compared only with trusted input.
-- **What we report:** time, allocations and output bytes.
+- **What we report:** time, allocations, output bytes and peak memory. The
+  exact procedure, with every pin and hash, is in [the benchmark
+  protocol](docs/bench/PROTOCOL.md).
 
 **Correctness first.** Each library reads every other library's output, for
 the same random sequences of operations. A mismatch would mean our
@@ -227,6 +231,9 @@ Nanoseconds per pair of containers:
 | CRoaring, default build (AVX-512) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | Roaring for Go | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+
+The count column uses each library's count-only call; ours is `and_len`,
+which counts without building the result.
 
 **Target:** within 10% of CRoaring's AVX2 build on every column, with every
 kernel proved against the same contract as the scalar loop. We'll report the
@@ -266,6 +273,10 @@ per ID, allocations per bitmap, and output size relative to the smallest:
 | CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
 | Go `AddMany`, `RunOptimize`, `WriteTo` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+
+Rattle's allocator has no counting hook, so roarproof's allocations are the
+ones its code makes by design, and every implementation's peak memory is
+reported beside them.
 
 **Targets:**
 
