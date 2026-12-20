@@ -390,6 +390,16 @@ int main(int argc, char **argv) {
     CPU_SET(c, &set);
     if (sched_setaffinity(0, sizeof set, &set)) die("sched_setaffinity failed", 0);
   }
+  // `keepmem` first: glibc keeps freed memory instead of returning it to the
+  // system (a diagnostic, not part of the protocol's runs).
+  if (argc > 1 && !strcmp(argv[1], "keepmem")) {
+    mallopt(M_TRIM_THRESHOLD, 1 << 30);
+    mallopt(M_MMAP_THRESHOLD, 1 << 30);
+    mallopt(M_TOP_PAD, 64 << 20);
+    fprintf(stderr, "keepmem: trim and mmap thresholds 1 GiB\n");
+    argv++;
+    argc--;
+  }
   install_hooks();
   fprintf(stderr, "%s: croaring_hardware_support() = %d (1 AVX2, 2 AVX-512, 3 both)\n", VARIANT,
           croaring_hardware_support());
