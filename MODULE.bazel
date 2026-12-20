@@ -9,6 +9,7 @@ local_path_override(
 )
 
 bazel_dep(name = "rules_cc", version = "0.2.18")
+bazel_dep(name = "rules_shell", version = "0.8.0")
 
 # Benchmarks (task 06a, docs/bench/PROTOCOL.md). Each third-party input is
 # pinned by SHA-256 here and fetched only when a target under

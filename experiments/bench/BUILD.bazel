@@ -8,6 +8,7 @@
 #   bazel build //experiments/bench:bench
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -140,6 +141,23 @@ REAL = [
 filegroup(
     name = "data",
     srcs = [":synthetic"] + [":real_" + name for name in REAL],
+    tags = MANUAL,
+)
+
+# The SHA-256 of every input: bazel run //experiments/bench:hash_inputs
+genrule(
+    name = "hash_inputs_script",
+    srcs = ["tools/hash_inputs.sh"],
+    outs = ["hash_inputs_run.sh"],
+    cmd = "cp $< $@ && chmod +x $@",
+    tags = MANUAL,
+)
+
+sh_binary(
+    name = "hash_inputs",
+    srcs = [":hash_inputs_script"],
+    args = ["$(locations :data)", "$(location :scripts)"],
+    data = [":data", ":scripts"],
     tags = MANUAL,
 )
 

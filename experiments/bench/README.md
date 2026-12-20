@@ -1,0 +1,93 @@
+# Benchmarks and cross-reading tests
+
+Task 06a's harnesses, which follow [the benchmark protocol](../../docs/bench/PROTOCOL.md).
+The results and the decisions that the protocol leaves open are in
+[the task's report](../../docs/reports/06a-benchmarks.md).
+
+| Path | What |
+|---|---|
+| `c/croaring_harness.c` | CRoaring v5.7.1, built twice: `bench_croaring_default` (its defaults; AVX-512 is picked at run time on this CPU) and `bench_croaring_avx2` (`CROARING_COMPILER_SUPPORTS_AVX512=0`, its own switch) |
+| `rust/` | roaring-rs 0.12.0 (`bench_roaring_rs`), through rules_rust and crate_universe, `-Copt-level=3`, default features |
+| `go/` | Roaring for Go v2.34.0 (`bench_go`), through rules_go, default build |
+| `roarproof/` | roarproof (`bench_roarproof`), a `rattle_binary` with `o3 = True`, in the Rust dialect: only its own bookkeeping is unproved code; every call it times is roarproof's verified code |
+| `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
+| `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
+| `c/report.c` | Makes the tables from the harnesses' output |
+
+Third-party code and data are pinned by hash in `/MODULE.bazel` and fetched by
+Bazel. Their targets are `manual`, so `bazel build //...` needs no network.
+
+## Running
+
+```sh
+bazel build //experiments/bench:bench        # every harness, the inputs and the scripts
+bazel run //experiments/bench:hash_inputs    # SHA-256 of every input
+
+D=bazel-bin/experiments/bench/data
+bazel-bin/experiments/bench/bench_croaring_avx2 suite $D all 7 > croaring-avx2.txt
+bazel-bin/experiments/bench/bench_croaring_default suite $D all 7 > croaring-default.txt
+bazel-bin/experiments/bench/rust/bench_roaring_rs suite $D all 7 > roaring-rs.txt
+bazel-bin/experiments/bench/go/bench_go_/bench_go suite $D all 7 > go.txt
+bazel-bin/experiments/bench/roarproof/bench_roarproof suite $D all 7 > roarproof.txt
+bazel-bin/experiments/bench/report *.txt
+```
+
+`suite DIR WHAT R` runs one untimed warm-up pass and `R` timed passes of
+every workload (`WHAT` = `all`, `dense`, `successive`, `write` or `build`) on
+every input. `dense A B`, `successive SET`, `write SET` and `build SET` run one
+workload on one input, in its own process, so that its peak resident memory is
+its own. The C, Rust and Go harnesses pin themselves to CPU 2 with
+`sched_setaffinity`, as `taskset -c 2` would; Rattle's library has no
+`sched_setaffinity`, so `bench_roarproof` runs unpinned (it is
+single-threaded). Run them one at a time, with nothing else on the box.
+
+Each timed result is one line:
+
+```
+RESULT impl workload input op per bytes allocs check rss_kb t1 .. tR
+```
+
+with each pass's time in nanoseconds. `report` divides by `per` (container
+pairs × repeats for `dense`, 1,000 for `successive` to give µs, IDs for
+`build`) or, for `write`, divides `bytes` by the time to give GB/s. `check` is
+a cardinality or a sum of them for the operations, and `report` checks that
+every implementation agrees.
+
+## Cross-reading
+
+```sh
+S=bazel-bin/experiments/bench/data/scripts.bin
+for each harness H with name W:   H run $S W.blobs
+for each harness H with name R, and each W:   H read W.blobs W.by-R
+sha256sum *.by-*      # all must be equal
+```
+
+`run` executes each script and writes every result as
+`[u32 length][portable bytes]`. `read` deserializes each blob (with each
+library's validating reader) and writes `[u32 count][values]`, or
+`0xFFFFFFFF` if the library refuses it. `roundtrip IN OUT` reads one portable
+bitmap and writes it back; with the two files in `experiments/format-testdata`,
+the output must equal the input byte for byte.
+
+## File formats
+
+All words are little-endian `u32`.
+
+- **Set file** (every input): `[bitmap count]`, then per bitmap `[n]` and `n`
+  sorted, distinct IDs. A synthetic file holds one bitmap; a real-data file
+  holds one per text file of its zip, in the order of the number in the file's
+  name.
+- **Script file:** `[script count]`, then per script `[op count]` and its ops,
+  three words each: `[code | p << 8 | q << 16] [x] [y]`, over a pool of four
+  bitmaps that start empty:
+
+  | code | op |
+  |---|---|
+  | 1 | insert `x` into `p` |
+  | 2 | remove `x` from `p` |
+  | 3 | insert `x`, `x + 1`, …, `x + y - 1` into `p` |
+  | 4, 5, 6, 7 | `p = q and x`, `or`, `xor`, `andnot` (`x` a pool index) |
+  | 8 | remove the `x` smallest values of `p` (all of them, if fewer) |
+  | 9 | run-optimize `p` |
+
+  After its ops, each script's four bitmaps are its results.
