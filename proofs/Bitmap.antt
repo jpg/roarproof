@@ -9,10 +9,6 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
     ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
-    bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found-goal,
-    bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing-goal,
-    bitmap-impl-RoaringBitmap-search-loop-i-preserved-goal,
-    bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal,
     bitmap-impl-RoaringBitmap-contains-returns-goal,
     bitmap-impl-RoaringBitmap-len-overflow_add-total-goal,
     bitmap-impl-RoaringBitmap-len-loop-i-preserved-goal,
@@ -49,55 +45,6 @@ from Rattle.roarproof.specs.Lemmas.Containers use bitmap_cardinality_values
 from Rattle.roarproof.specs.Model use Ascending, contains
 from native.List use get_elem?, take_of_length-le
 from std.Path use ap, subst, sym, ◌∙◌
-
--- search
-
-pub bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found {𝓁}
-    : bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found-goal {𝓁}
-bitmap-impl-RoaringBitmap-search-returns-then-k-key-clause-found known = λ i e.
-    let es = known.fields_of-self.entries in
-    let i0 = known.loop-i.i in
-    let ev = known.element-value.value in
-    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
-    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
-    let fk : get_elem? (keys es) i0 ≡ Some known.args.key = keys_at es i0 ev fe ∙ ap Some known.if-k-key.is in
-    let same : i0 ≡ i = grind only (e) in
-    rw (ks, sym same) (known.loop-i.invariant.1, fk)
-
-pub bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing {𝓁}
-    : bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing-goal {𝓁}
-bitmap-impl-RoaringBitmap-search-returns-then-key-k-clause-missing known = λ i e.
-    let es = known.fields_of-self.entries in
-    let i0 = known.loop-i.i in
-    let ev = known.element-value.value in
-    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
-    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
-    let fk : get_elem? (keys es) i0 ≡ Some ev.0 = keys_at es i0 ev fe in
-    let same : i0 ≡ i = grind only (e) in
-    rw (ks, sym same) (known.loop-i.invariant.1, inr (ev.0, fk, known.if-key-k.is))
-
-pub bitmap-impl-RoaringBitmap-search-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-search-loop-i-preserved-goal {𝓁}
-bitmap-impl-RoaringBitmap-search-loop-i-preserved known =
-    let es = known.fields_of-self.entries in
-    let i0 = known.loop-i.i in
-    let ev = known.element-value.value in
-    let fe : get_elem? es i0 ≡ Some ev = grind only (known.element-value.is, known.deref-k.ensures.value) in
-    let fk : get_elem? (keys es) i0 ≡ Some ev.0 = keys_at es i0 ev fe in
-    let lt : ev.0 < known.args.key = let a = known.if-k-key.is in let b = known.if-key-k.is in omega in
-    rw known.i.is
-      (omega only (known.loop-i-test.is, known.len.ensures.value),
-       below_next known.args.key (keys es) i0 ev.0 known.loop-i.invariant.1 fk lt)
-
-pub bitmap-impl-RoaringBitmap-search-returns-clause-missing {𝓁}
-    : bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal {𝓁}
-bitmap-impl-RoaringBitmap-search-returns-clause-missing known = λ i e.
-    let es = known.fields_of-self.entries in
-    let i0 = known.loop-i.i in
-    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
-    let same : i0 ≡ i = grind only (e) in
-    let len : length (keys es) ≡ i0 =
-        length_keys es ∙ omega only (known.loop-i-test.is, known.len.ensures.value, known.loop-i.invariant.0) in
-    rw (ks, sym same) (known.loop-i.invariant.1, inl len)
 
 -- contains
 

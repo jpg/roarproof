@@ -15,7 +15,6 @@ from Rattle.roarproof.crate.needs use
     array-impl-ArrayStore-from_sorted-invariant_of-result-goal,
     array-impl-ArrayStore-to_vec-loop-i-preserved-goal, array-impl-ArrayStore-to_vec-returns-goal,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal, bitset-impl-BitsetStore-from_sorted-returns-goal,
-    container-impl-Container-scan-loop-j-preserved-goal, container-impl-Container-scan-returns-goal,
     container-impl-Container-and-and-2-requires-goal, container-impl-Container-andnot-andnot-2-requires-goal,
     container-impl-Container-or-or-2-requires-goal, container-impl-Container-xor-xor-2-requires-goal
 from Rattle.roarproof.specs.Containers use Container, ContainerOk, interval, values
@@ -69,32 +68,6 @@ bitset-impl-BitsetStore-from_sorted-returns known =
     let vals = known.args.vals.now in
     let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
     known.loop-i.invariant.1 ∙ take_of_length-le vals ge
-
-pub container-impl-Container-scan-loop-j-preserved {𝓁} : container-impl-Container-scan-loop-j-preserved-goal {𝓁}
-container-impl-Container-scan-loop-j-preserved known =
-    let vs = values known.args.self.now in
-    let j = known.loop-j.j in
-    let at : suc j ≡ known.j.result = omega only (known.j.is) in
-    let inv = known.loop-j.invariant in
-    (omega only (known.loop-j-test.is, known.j.is),
-     elim known.if-contains.branch [
-       inl way ↦
-         way.out-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ j ]) inv.1
-         ∙ sym (filter_push (contains vs) j (sym known.contains.ensures.value ∙ way.if-contains.is))
-         ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
-     | inr way ↦
-         way.out-is ∙ inv.1
-         ∙ sym (filter_next_out (contains vs) j (sym known.contains.ensures.value ∙ way.if-contains.is))
-         ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
-     ])
-
-pub container-impl-Container-scan-returns {𝓁} : container-impl-Container-scan-returns-goal {𝓁}
-container-impl-Container-scan-returns known =
-    let vs = values known.args.self.now in
-    let inv = known.loop-j.invariant in
-    let at : known.loop-j.j ≡ 65536 = omega only (inv.0, known.loop-j-test.is) in
-    inv.1 ∙ ap (λ k. filter (contains vs) (interval 0 k)) at
-    ∙ filter_interval_wf 65536 vs (container_wf known.args.self.now known.check.ensures.ok)
 
 -- The two lists that an operation merges are ascending.
 both_ascending : (a b : List ℕ) (c d : Container) → ContainerOk c → ContainerOk d

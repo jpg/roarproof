@@ -1,0 +1,362 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the faster bodies of milestone 6 (task 06a, part 4): adding a
+-- value at the end of a store without a search (`push_last`), counting runs
+-- without building a run store (`run_count`), and `Container::optimize`,
+-- which keeps an array or a bitset unless runs are smaller.
+from RattleGenerated.Prelude use ThisTarget
+mod Speed ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    array-impl-ArrayStore-push_last-invariant_of-self-goal, array-impl-ArrayStore-push_last-returns-clause-values-goal,
+    array-impl-ArrayStore-run_count-loop-i-preserved-goal,
+    array-impl-ArrayStore-to_runs-push_last-requires-goal,
+    bitset-impl-BitsetStore-run_count-loop-j-preserved-goal, bitset-impl-BitsetStore-run_count-returns-goal,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-run_size-goal,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-array_size-goal,
+    container-impl-Container-optimize-returns-then-n-gt2047-clause-bitset_size-goal,
+    container-impl-Container-optimize-returns-then-n-other-clause-run_size-goal,
+    container-impl-Container-optimize-returns-then-n-other-clause-array_size-goal,
+    run-impl-RunStore-push_last-insert_at-requires-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.specs.Containers use Container, ContainerOk, array, bitset, interval, run, runs_values, values
+from Rattle.roarproof.specs.Format use is_run
+from Rattle.roarproof.specs.Lemmas.Bits use words_wf
+from Rattle.roarproof.specs.Lemmas.Convert use above_get, add_last, filter_below
+from Rattle.roarproof.specs.Lemmas.Model use all_append, all_mono, by_cond, eqb_self
+from Rattle.roarproof.specs.Lemmas.Normalize use filter_interval_wf
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, size_of, starts_with
+from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow, MissRuns, runs_of
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, filter
+from native.Bool use eqb-eq-false_iff
+from native.List use drop_of_length-le, get_elem?, get_elem?-eq-none, length-drop, take-length
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Lists
+
+all_split : (P : ℕ → Type 0) (s t : List ℕ) → All P (s ++ t) → All P s × All P t
+all_split P [] t h = (tt, h)
+all_split P (y ∷ s) t h = let r = all_split P s t h.1 in ((h.0, r.0), r.1)
+
+-- The first `i` members of an ascending list are below member `i`.
+take_below : (s : List ℕ) (i v : ℕ) → Ascending s → get_elem? s i ≡ Some v → All (λ y. y < v) (take i s)
+take_below [] i v asc e = absurd (grind only (e))
+take_below (x ∷ rest) zero v asc e = tt
+take_below (x ∷ rest) (suc i) v asc e = (above_get x rest i v asc.0 e, take_below rest i v asc.1 e)
+
+-- The last member of a run is below `x` if all of them are.
+interval_last : (x s l : ℕ) → All (λ y. y < x) (interval s (suc l)) → s + l < x
+interval_last x s zero h = omega only (h.0)
+interval_last x s (suc l) h = let r = interval_last x (suc s) l h.1 in omega only (r)
+
+all_ends : (x : ℕ) (rs : List (ℕ × ℕ)) → All (λ y. y < x) (runs_values rs) → EndsBelow x rs
+all_ends x [] h = tt
+all_ends x (r ∷ rest) h =
+    let parts = all_split (λ y. y < x) (interval r.0 (suc r.1)) (runs_values rest) h in
+    (interval_last x r.0 r.1 parts.0, all_ends x rest parts.1)
+
+-- Adding at the end
+
+ascending_snoc : (s : List ℕ) (v : ℕ) → Ascending s → All (λ y. y < v) s → Ascending (s ++ [ v ])
+ascending_snoc [] v asc b = (tt, tt)
+ascending_snoc (y ∷ s) v asc b = (all_append (λ z. y < z) s [ v ] asc.0 (b.0, tt), ascending_snoc s v asc.1 b.1)
+
+wf_snoc : (vals : List ℕ) (x : ℕ) → WellFormed 65536 vals → All (λ y. y < x) vals → x < 65536
+    → WellFormed 65536 (vals ++ [ x ])
+wf_snoc vals x wf below lt = (ascending_snoc vals x wf.0 below, all_append (λ y. y < 65536) vals [ x ] wf.1 (lt, tt))
+
+pub array-impl-ArrayStore-push_last-invariant_of-self {𝓁} : array-impl-ArrayStore-push_last-invariant_of-self-goal {𝓁}
+array-impl-ArrayStore-push_last-invariant_of-self known =
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let olds : values known.args.self.old ≡ vals = ap values known.fields_of-self.is in
+    let below : All (λ y. y < x) vals = subst (All (λ y. y < x)) olds known.requires in
+    record { sorted = subst (WellFormed 65536) (sym known.push.ensures.value)
+      (wf_snoc vals x known.invariant_of-self.sorted below known.ranges.x) }
+
+pub array-impl-ArrayStore-push_last-returns-clause-values {𝓁} : array-impl-ArrayStore-push_last-returns-clause-values-goal {𝓁}
+array-impl-ArrayStore-push_last-returns-clause-values known =
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let olds : values known.args.self.old ≡ vals = ap values known.fields_of-self.is in
+    let below : All (λ y. y < x) vals = subst (All (λ y. y < x)) olds known.requires in
+    let news : values known.args.self.new ≡ known.borrow-push.new = ap values known.end-self in
+    news ∙ known.push.ensures.value ∙ sym (add_last x vals below) ∙ ap (add x) (sym olds)
+
+pub run-impl-RunStore-push_last-insert_at-requires {𝓁} : run-impl-RunStore-push_last-insert_at-requires-goal {𝓁}
+run-impl-RunStore-push_last-insert_at-requires known =
+    let rs = known.fields_of-self.runs in
+    let x = known.args.x in
+    let n = known.len-n.result in
+    let ln : n ≡ length rs = known.len-n.ensures.value in
+    let olds : values known.args.self.old ≡ runs_values rs = ap values known.fields_of-self.is in
+    let below : All (λ y. y < x) (runs_values rs) = subst (All (λ y. y < x)) olds known.requires in
+    let ta : take n rs ≡ rs = ap (λ k. take k rs) ln ∙ take-length rs in
+    let miss : MissRuns x n rs =
+        ( omega only (ln)
+        , subst (EndsBelow x) (sym ta) (all_ends x rs below)
+        , λ r found. absurd (grind only (found, get_elem?-eq-none rs {n = n} (omega only (ln)))) ) in
+    subst (λ c. MissRuns x n (runs_of c)) (sym known.fields_of-self.is) miss
+
+pub array-impl-ArrayStore-to_runs-push_last-requires {𝓁} : array-impl-ArrayStore-to_runs-push_last-requires-goal {𝓁}
+array-impl-ArrayStore-to_runs-push_last-requires known =
+    let vals = known.fields_of-self.vals in
+    let v = known.element-value.value in
+    let found : get_elem? vals known.loop-i.i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    subst (All (λ y. y < v)) (sym known.loop-i.invariant.1)
+      (take_below vals known.loop-i.i v known.invariant_of-self.sorted.0 found)
+
+-- Counting runs in an array, from the last value down.
+
+rc_last : (vals : List ℕ) (i : ℕ) → i + 1 ≡ length vals → run_count (drop i vals) ≡ 1
+rc_last vals i h =
+    let l : length (drop i vals) ≡ 1 = length-drop i vals ∙ omega only (h) in
+    one (drop i vals) l
+  where
+    one : (l : List ℕ) → length l ≡ 1 → run_count l ≡ 1
+    one [] e = absurd (omega only (e))
+    one (a ∷ []) e = refl
+    one (a ∷ b ∷ rest) e = absurd (omega only (e))
+
+rc_gap : (vals : List ℕ) (i v w : ℕ) → get_elem? vals i ≡ Some v → get_elem? vals (i + 1) ≡ Some w → (v + 1 ≢ w)
+    → run_count (drop i vals) ≡ suc (run_count (drop (i + 1) vals))
+rc_gap vals i v w fv fw ne =
+    let d1 = drop_next vals i fv in
+    let d2 = drop_next vals (i + 1) fw in
+    let sw : starts_with (suc v) (drop (i + 1) vals) ≡ false =
+        ap (starts_with (suc v)) d2 ∙ (eqb-eq-false_iff w (suc v)).1 (λ e. ne (omega only (e))) in
+    ap run_count d1
+    ∙ ap (λ b. cond b (run_count (drop (i + 1) vals)) (suc (run_count (drop (i + 1) vals)))) sw
+
+rc_join : (vals : List ℕ) (i v w : ℕ) → get_elem? vals i ≡ Some v → get_elem? vals (i + 1) ≡ Some w → v + 1 ≡ w
+    → run_count (drop i vals) ≡ run_count (drop (i + 1) vals)
+rc_join vals i v w fv fw eq =
+    let d1 = drop_next vals i fv in
+    let d2 = drop_next vals (i + 1) fw in
+    let same : w ≡ suc v = omega only (eq) in
+    let sw : starts_with (suc v) (drop (i + 1) vals) ≡ true =
+        ap (starts_with (suc v)) d2 ∙ ap (λ y. eqb y (suc v)) same ∙ eqb_self (suc v) in
+    ap run_count d1
+    ∙ ap (λ b. cond b (run_count (drop (i + 1) vals)) (suc (run_count (drop (i + 1) vals)))) sw
+
+pub array-impl-ArrayStore-run_count-loop-i-preserved {𝓁} : array-impl-ArrayStore-run_count-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-run_count-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let i0 = known.loop-i.i in
+    let i = known.i.result in
+    let inv = known.loop-i.invariant in
+    let hi : i + 1 ≡ i0 = omega only (known.i.is, known.loop-i-test.is) in
+    let c0 : known.loop-i.count ≡ run_count (drop (i + 1) vals) = inv.2 ∙ ap (λ k. run_count (drop k vals)) (sym hi) in
+    let len : known.len-n.result ≡ length vals = known.len-n.ensures.value in
+    let bounds : (i ≤ length vals) × (known.len-n.result ≡ length vals) = (omega only (hi, inv.0), len) in
+    elim known.if-i-n.branch [
+      inl way ↦
+        let last : i + 1 ≡ length vals = way.if-i-n.is ∙ len in
+        let gone : drop (i + 1) vals ≡ [] = drop_of_length-le vals (omega only (last)) in
+        let z : known.loop-i.count ≡ 0 = c0 ∙ ap run_count gone in
+        (bounds.0, bounds.1, omega only (way.count-is, way.count.is, z, rc_last vals i last),
+         omega only (way.count-is, way.count.is, z, last))
+    | inr way ↦
+        let v = way.element-value.value in
+        let w = way.element-value-2.value in
+        let fv : get_elem? vals i ≡ Some v = grind only (way.element-value.is, way.deref.ensures.value) in
+        let fw : get_elem? vals (i + 1) ≡ Some w =
+            grind only (way.element-value-2.is, way.deref-else-i-n.ensures.value) in
+        let lt : i + 1 < length vals = omega only (way.if-i-n.is, len, hi, inv.0) in
+        elim way.if-deref-deref.branch [
+          inl w2 ↦
+            let r = rc_gap vals i v w fv fw w2.if-deref-deref.is in
+            (bounds.0, bounds.1, omega only (way.count-is, w2.count-is, w2.count.is, c0, r),
+             omega only (way.count-is, w2.count-is, w2.count.is, inv.3, hi, lt))
+        | inr w2 ↦
+            let r = rc_join vals i v w fv fw w2.if-deref-deref.is in
+            (bounds.0, bounds.1, way.count-is ∙ w2.count-is ∙ c0 ∙ sym r,
+             omega only (way.count-is, w2.count-is, inv.3, hi))
+        ]
+    ]
+
+-- Counting runs in a bitset, from the top value down.
+
+sw_above : (p : ℕ → Bool) (j a m : ℕ) → j < a → starts_with j (filter p (interval a m)) ≡ false
+sw_above p j a zero lt = refl
+sw_above p j a (suc m) lt =
+    by_cond (λ l. starts_with j l ≡ false) (p a) (a ∷ filter p (interval (suc a) m)) (filter p (interval (suc a) m))
+      (λ _. (eqb-eq-false_iff a j).1 (λ e. absurd (omega only (e, lt))))
+      (λ _. sw_above p j (suc a) m (omega only (lt)))
+
+g_in : (p : ℕ → Bool) (i n : ℕ) → p i ≡ true
+    → filter p (interval i (suc n)) ≡ i ∷ filter p (interval (suc i) n)
+g_in p i n h = ap (λ b. cond b (i ∷ filter p (interval (suc i) n)) (filter p (interval (suc i) n))) h
+
+g_out : (p : ℕ → Bool) (i n : ℕ) → p i ≡ false → filter p (interval i (suc n)) ≡ filter p (interval (suc i) n)
+g_out p i n h = ap (λ b. cond b (i ∷ filter p (interval (suc i) n)) (filter p (interval (suc i) n))) h
+
+sw_step : (p : ℕ → Bool) (i n : ℕ) (b : Bool) → p i ≡ b → b ≡ starts_with i (filter p (interval i (suc n)))
+sw_step p i n true e = sym (ap (starts_with i) (g_in p i n e) ∙ eqb_self i)
+sw_step p i n false e = sym (ap (starts_with i) (g_out p i n e) ∙ sw_above p i (suc i) n (omega))
+
+abbrev BInv : (ℕ → Bool) → ℕ → ℕ → Bool → Type 0
+BInv p j count next =
+    (j ≤ 65536) × (count ≤ 65536 - j)
+    × (count ≡ run_count (filter p (interval j (65536 - j))))
+    × (next ≡ starts_with j (filter p (interval j (65536 - j))))
+
+-- One step down, given what the count becomes in terms of the lists.
+b_step : (p : ℕ → Bool) (j i count count' : ℕ) (next here : Bool) → 0 < j → i ≡ j - 1 → here ≡ p i
+    → BInv p j count next → count' ≤ count + 1
+    → (count ≡ run_count (filter p (interval (suc i) (65536 - j)))
+       → next ≡ starts_with (suc i) (filter p (interval (suc i) (65536 - j)))
+       → count' ≡ run_count (filter p (interval i (suc (65536 - j)))))
+    → BInv p i count' here
+b_step p j i count count' next here pos hi hh inv le f =
+    let ej : j ≡ suc i = omega only (pos, hi) in
+    let en : suc (65536 - j) ≡ 65536 - i = omega only (pos, hi, inv.0) in
+    let hc : count ≡ run_count (filter p (interval (suc i) (65536 - j))) =
+        inv.2 ∙ ap (λ k. run_count (filter p (interval k (65536 - j)))) ej in
+    let hs : next ≡ starts_with (suc i) (filter p (interval (suc i) (65536 - j))) =
+        inv.3 ∙ ap (λ k. starts_with k (filter p (interval k (65536 - j)))) ej in
+    ( omega only (pos, hi, inv.0)
+    , omega only (pos, hi, inv.0, inv.1, le)
+    , f hc hs ∙ ap (λ m. run_count (filter p (interval i m))) en
+    , sw_step p i (65536 - j) here (sym hh) ∙ ap (λ m. starts_with i (filter p (interval i m))) en )
+
+pub bitset-impl-BitsetStore-run_count-loop-j-preserved {𝓁} : bitset-impl-BitsetStore-run_count-loop-j-preserved-goal {𝓁}
+bitset-impl-BitsetStore-run_count-loop-j-preserved known =
+    let p = contains (values known.args.self.now) in
+    let j = known.loop-j.j in
+    let i = known.j.result in
+    let count = known.loop-j.count in
+    let next = known.loop-j.next in
+    let here = known.contains-here.result in
+    let n = 65536 - j in
+    let F = filter p (interval (suc i) n) in
+    let hh : here ≡ p i = known.contains-here.ensures.value in
+    elim known.if-here.branch [
+      inl way ↦
+        let hp : p i ≡ true = sym hh ∙ way.if-here.is in
+        elim way.if-not-next.branch [
+          inl w2 ↦
+            b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
+              (omega only (way.count-is, w2.count-is, w2.count.is))
+              (λ hc hs.
+                let sw : starts_with (suc i) F ≡ false = sym hs ∙ w2.if-not-next.is in
+                let e : run_count (filter p (interval i (suc n))) ≡ suc (run_count F) =
+                    ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
+                omega only (way.count-is, w2.count-is, w2.count.is, hc, e))
+        | inr w2 ↦
+            b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
+              (omega only (way.count-is, w2.count-is))
+              (λ hc hs.
+                let sw : starts_with (suc i) F ≡ true = sym hs ∙ w2.if-not-next.is in
+                let e : run_count (filter p (interval i (suc n))) ≡ run_count F =
+                    ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
+                way.count-is ∙ w2.count-is ∙ hc ∙ sym e)
+        ]
+    | inr way ↦
+        let hp : p i ≡ false = sym hh ∙ way.if-here.is in
+        b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
+          (omega only (way.count-is))
+          (λ hc hs. way.count-is ∙ hc ∙ sym (ap run_count (g_out p i n hp)))
+    ]
+
+pub bitset-impl-BitsetStore-run_count-returns {𝓁} : bitset-impl-BitsetStore-run_count-returns-goal {𝓁}
+bitset-impl-BitsetStore-run_count-returns known =
+    let vs = values known.args.self.now in
+    let inv = known.loop-j.invariant in
+    let same : vs ≡ values (bitset known.fields_of-self.words) = ap values known.fields_of-self.is in
+    let wf : WellFormed 65536 vs = subst (WellFormed 65536) (sym same) (words_wf known.fields_of-self.words known.invariant_of-self.shape) in
+    let z : known.loop-j.j ≡ 0 = omega only (known.loop-j-test.is) in
+    inv.2 ∙ ap (λ k. run_count (filter (contains vs) (interval k (65536 - k)))) z
+    ∙ ap run_count (filter_interval_wf 65536 vs wf)
+
+-- optimize: an array or a bitset kept as it is.
+
+kept_size : (c : Container) (card other : ℕ) → ContainerOk c → is_run c ≡ false → card ≡ length (values c)
+    → ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) → size_of c ≡ other
+kept_size (array vs) card other ok nr hc ho = elim ho [
+    inl h ↦ omega only (h.1, hc)
+  | inr h ↦ absurd (omega only (h.0, hc, ok.1)) ]
+kept_size (bitset ws) card other ok nr hc ho = elim ho [
+    inl h ↦ absurd (omega only (h.0, hc, ok.2))
+  | inr h ↦ omega only (h.1) ]
+kept_size (run rs) card other ok nr hc ho = absurd (false≢true (sym nr))
+
+pub container-impl-Container-optimize-returns-then-n-gt2047-clause-run_size {𝓁}
+    : container-impl-Container-optimize-returns-then-n-gt2047-clause-run_size-goal {𝓁}
+container-impl-Container-optimize-returns-then-n-gt2047-clause-run_size known =
+    let c = known.args.self in
+    let card = known.len-card.result in
+    let other = known.if-card-le4096.other in
+    let nr : is_run c ≡ false = sym known.is_run.ensures.value ∙ known.if-not-is_run.is in
+    let ho : ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) =
+        elim known.if-card-le4096.branch [
+          inl way ↦ inl (way.if-card-le4096.is, way.other-is ∙ way.other.is)
+        | inr way ↦ inr (way.if-card-le4096.is, way.other-is) ] in
+    let s = kept_size c card other known.check.ensures.ok nr known.len-card.ensures.value ho in
+    let b : other ≤ 8192 = elim ho [ inl h ↦ omega only (h.0, h.1) | inr h ↦ omega only (h.1) ] in
+    omega only (s, b, known.if-n-gt2047.is, known.run_count-n.ensures.value)
+
+pub container-impl-Container-optimize-returns-then-n-gt2047-clause-array_size {𝓁}
+    : container-impl-Container-optimize-returns-then-n-gt2047-clause-array_size-goal {𝓁}
+container-impl-Container-optimize-returns-then-n-gt2047-clause-array_size known =
+    let c = known.args.self in
+    let card = known.len-card.result in
+    let other = known.if-card-le4096.other in
+    let nr : is_run c ≡ false = sym known.is_run.ensures.value ∙ known.if-not-is_run.is in
+    let ho : ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) =
+        elim known.if-card-le4096.branch [
+          inl way ↦ inl (way.if-card-le4096.is, way.other-is ∙ way.other.is)
+        | inr way ↦ inr (way.if-card-le4096.is, way.other-is) ] in
+    let s = kept_size c card other known.check.ensures.ok nr known.len-card.ensures.value ho in
+    λ small. elim ho [
+      inl h ↦ omega only (s, h.1, known.len-card.ensures.value)
+    | inr h ↦ absurd (omega only (h.0, small, known.len-card.ensures.value)) ]
+
+pub container-impl-Container-optimize-returns-then-n-gt2047-clause-bitset_size {𝓁}
+    : container-impl-Container-optimize-returns-then-n-gt2047-clause-bitset_size-goal {𝓁}
+container-impl-Container-optimize-returns-then-n-gt2047-clause-bitset_size known =
+    let c = known.args.self in
+    let card = known.len-card.result in
+    let other = known.if-card-le4096.other in
+    let nr : is_run c ≡ false = sym known.is_run.ensures.value ∙ known.if-not-is_run.is in
+    let ho : ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) =
+        elim known.if-card-le4096.branch [
+          inl way ↦ inl (way.if-card-le4096.is, way.other-is ∙ way.other.is)
+        | inr way ↦ inr (way.if-card-le4096.is, way.other-is) ] in
+    let s = kept_size c card other known.check.ensures.ok nr known.len-card.ensures.value ho in
+    elim ho [ inl h ↦ omega only (s, h.0, h.1) | inr h ↦ omega only (s, h.1) ]
+
+pub container-impl-Container-optimize-returns-then-n-other-clause-run_size {𝓁}
+    : container-impl-Container-optimize-returns-then-n-other-clause-run_size-goal {𝓁}
+container-impl-Container-optimize-returns-then-n-other-clause-run_size known =
+    let c = known.args.self in
+    let card = known.len-card.result in
+    let other = known.if-card-le4096.other in
+    let nr : is_run c ≡ false = sym known.is_run.ensures.value ∙ known.if-not-is_run.is in
+    let ho : ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) =
+        elim known.if-card-le4096.branch [
+          inl way ↦ inl (way.if-card-le4096.is, way.other-is ∙ way.other.is)
+        | inr way ↦ inr (way.if-card-le4096.is, way.other-is) ] in
+    let s = kept_size c card other known.check.ensures.ok nr known.len-card.ensures.value ho in
+    omega only (s, known.if-n-other.is, known.run_count-n.ensures.value)
+
+pub container-impl-Container-optimize-returns-then-n-other-clause-array_size {𝓁}
+    : container-impl-Container-optimize-returns-then-n-other-clause-array_size-goal {𝓁}
+container-impl-Container-optimize-returns-then-n-other-clause-array_size known =
+    let c = known.args.self in
+    let card = known.len-card.result in
+    let other = known.if-card-le4096.other in
+    let nr : is_run c ≡ false = sym known.is_run.ensures.value ∙ known.if-not-is_run.is in
+    let ho : ((card ≤ 4096) × (other ≡ 2 * card)) ⊎ ((4096 < card) × (other ≡ 8192)) =
+        elim known.if-card-le4096.branch [
+          inl way ↦ inl (way.if-card-le4096.is, way.other-is ∙ way.other.is)
+        | inr way ↦ inr (way.if-card-le4096.is, way.other-is) ] in
+    let s = kept_size c card other known.check.ensures.ok nr known.len-card.ensures.value ho in
+    λ small. elim ho [
+      inl h ↦ omega only (s, h.1, known.len-card.ensures.value)
+    | inr h ↦ absurd (omega only (h.0, small, known.len-card.ensures.value)) ]

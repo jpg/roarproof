@@ -187,25 +187,9 @@ impl Container {
     {
         match &self.store {
             Store::Array(a) => a.to_vec(),
-            Store::Bitset(_) => self.scan(),
-            Store::Run(_) => self.scan(),
+            Store::Bitset(b) => b.to_vec(),
+            Store::Run(r) => r.to_vec(),
         }
-    }
-
-    /// The values, in order, by trying each 16-bit value.
-    fn scan(&self) -> Vec<u16>
-        ensures { result ≡ specs.values self.now }
-    {
-        self.check();
-        let mut out = Vec::new();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.push(j as u16);
-            }
-            j += 1;
-        }
-        out
     }
 
     /// A container of these values, which must be strictly increasing: an
@@ -226,14 +210,27 @@ impl Container {
         Container { store: Store::Bitset(b) }
     }
 
-    /// A container with the same values, as an array or a bitset.
+    /// A container with the same values: a bitset or runs copied as they
+    /// are, an array rebuilt from its values.
     pub fn copy(&self) -> Container
         ensures values { specs.values result ≡ specs.values self.now }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
         self.check();
-        Container::from_sorted(self.to_vec())
+        match &self.store {
+            Store::Bitset(b) => {
+                let c = b.copy();
+                c.check();
+                Container { store: Store::Bitset(c) }
+            }
+            Store::Run(r) => {
+                let c = r.copy();
+                c.check();
+                Container { store: Store::Run(c) }
+            }
+            Store::Array(_) => Container::from_sorted(self.to_vec()),
+        }
     }
 
     /// Is this a run container?
@@ -369,6 +366,29 @@ impl Container {
         Container::from_sorted(crate::merge::and(&a, &b))
     }
 
+    /// How many values both containers hold, allocating nothing: two bitsets
+    /// word by word; else the values of an array, or of runs, that the other
+    /// side holds.
+    pub(crate) fn and_len(&self, other: &Container) -> usize
+        ensures values { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+        ensures bound { result ≤ 65536 }
+    {
+        self.check();
+        other.check();
+        match &self.store {
+            Store::Array(a) => a.count_in(other),
+            Store::Bitset(x) => match &other.store {
+                Store::Bitset(y) => x.and_len(y),
+                Store::Array(b) => b.count_in(self),
+                Store::Run(r) => r.count_in(self),
+            },
+            Store::Run(r) => match &other.store {
+                Store::Array(b) => b.count_in(self),
+                _ => r.count_in(other),
+            },
+        }
+    }
+
     /// The values in `self` and not in `other`. Two bitsets go word by word;
     /// else merge the values.
     pub fn andnot(&self, other: &Container) -> Container
@@ -442,7 +462,20 @@ impl Container {
         ensures array_size { length (specs.values self) ≤ 4096 → size_of result ≤ 2 * length (specs.values self) }
         ensures bitset_size { size_of result ≤ 8192 }
     {
+        self.check();
         let card = self.len();
+        let n = self.run_count();
+        let other = if card <= 4096 { 2 * card } else { 8192 };
+        // An array or a bitset stays as it is unless runs are smaller, so
+        // that no run store is built for nothing.
+        if !self.is_run() {
+            if n > 2047 {
+                return self;
+            }
+            if 2 + 4 * n >= other {
+                return self;
+            }
+        }
         let Container { store } = self;
         let r = match store {
             Store::Array(a) => a.to_runs(),
@@ -450,6 +483,17 @@ impl Container {
             Store::Run(r) => r,
         };
         Container::from_runs(r, card)
+    }
+
+    /// The number of runs that the values make.
+    fn run_count(&self) -> usize
+        ensures { result ≡ run_count (specs.values self.now) }
+    {
+        match &self.store {
+            Store::Array(a) => a.run_count(),
+            Store::Bitset(b) => b.run_count(),
+            Store::Run(r) => r.runs_len(),
+        }
     }
 
     /// The smallest kind of container for the values of `r`, of which there

@@ -8,6 +8,7 @@ use std::vec::Vec;
 
 use crate::array::ArrayStore;
 use crate::bitset::BitsetStore;
+use crate::container::Container;
 
 ghost { from native.List use get_elem? };
 ghost { from Prim.Native.Nat use suc };
@@ -74,7 +75,9 @@ impl RunStore {
         total
     }
 
-    /// The run that holds `x` (`Ok`), or where a run for `x` would go (`Err`).
+    /// The run that holds `x` (`Ok`), or where a run for `x` would go (`Err`),
+    /// by a binary search: the runs before `lo` end below `x`, and those from
+    /// `hi` on start above it.
     #[total]
     fn search(&self, x: u16) -> Result<usize, usize>
         ensures found { (i : ℕ) → result ≡ Ok i → Hit x i self.now }
@@ -87,18 +90,20 @@ impl RunStore {
             ]
         }
     {
-        let mut i = 0;
-        while i < self.runs.len() {
-            let (s, l) = self.runs[i];
+        let mut lo = 0;
+        let mut hi = self.runs.len();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let (s, l) = self.runs[mid];
             if x < s {
-                return Err(i);
+                hi = mid;
+            } else if x - s <= l {
+                return Ok(mid);
+            } else {
+                lo = mid + 1;
             }
-            if x - s <= l {
-                return Ok(i);
-            }
-            i += 1;
         }
-        Err(i)
+        Err(lo)
     }
 
     #[total]
@@ -109,6 +114,26 @@ impl RunStore {
             Ok(_) => true,
             Err(_) => false,
         }
+    }
+
+    /// How many of the values `other` holds, run by run, allocating nothing.
+    pub(crate) fn count_in(&self, other: &Container) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let mut k: u32 = 0;
+            while k <= l as u32 {
+                if other.contains((s as u32 + k) as u16) {
+                    count += 1;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        count
     }
 
     /// Appends the number of runs, then each run's start and length minus one,
@@ -213,6 +238,16 @@ impl RunStore {
         self.runs.insert(i + 1, (x + 1, l - (x - s) - 1));
     }
 
+    /// Adds `x`, which is above every value: extends the last run or starts
+    /// a new one at the end, without a search.
+    pub(crate) fn push_last(&mut self, x: u16)
+        requires { specs.All (λ y. y < x) (specs.values self.old) }
+        ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+    {
+        let n = self.runs.len();
+        self.insert_at(n, x);
+    }
+
     pub fn insert(&mut self, x: u16) -> bool
         ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
         ensures fresh { result ≡ not (specs.contains (specs.values self.old) x) }
@@ -239,37 +274,50 @@ impl RunStore {
         }
     }
 
-    /// The same values as an array store, by trying each 16-bit value.
-    pub fn to_array(&self) -> ArrayStore
-        ensures { specs.values result ≡ specs.values self.now }
+    /// The same store: the runs copied one by one.
+    pub(crate) fn copy(&self) -> RunStore
+        ensures { result ≡ self.now }
     {
-        let mut out = ArrayStore::new();
-        // Reading a field lets the proof see the store's invariant.
-        let _ = self.runs.len();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.insert(j as u16);
+        let mut runs = Vec::new();
+        let mut i = 0;
+        while i < self.runs.len() {
+            runs.push(self.runs[i]);
+            i += 1;
+        }
+        RunStore { runs }
+    }
+
+    /// The values, in order, run by run.
+    pub(crate) fn to_vec(&self) -> Vec<u16>
+        ensures { result ≡ specs.values self.now }
+        ensures sorted { specs.Ascending result }
+    {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let mut k: u32 = 0;
+            while k <= l as u32 {
+                out.push((s as u32 + k) as u16);
+                k += 1;
             }
-            j += 1;
+            i += 1;
         }
         out
     }
 
-    /// The same values as a bitset store, by trying each 16-bit value.
+    /// The same values as an array store, run by run.
+    pub fn to_array(&self) -> ArrayStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        ArrayStore::from_sorted(self.to_vec())
+    }
+
+    /// The same values as a bitset store, run by run.
     pub fn to_bitset(&self) -> BitsetStore
         ensures { specs.values result ≡ specs.values self.now }
     {
-        let mut out = BitsetStore::new();
-        // Reading a field lets the proof see the store's invariant.
-        let _ = self.runs.len();
-        let mut j: u32 = 0;
-        while j < 65536 {
-            if self.contains(j as u16) {
-                out.insert(j as u16);
-            }
-            j += 1;
-        }
-        out
+        let vals = self.to_vec();
+        BitsetStore::from_sorted(&vals)
     }
 }

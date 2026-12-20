@@ -1,0 +1,535 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for counting an intersection without building it (`and_len` in
+-- src/bitset.rt, src/array.rt, src/run.rt, src/container.rt and
+-- src/bitmap.rt): what is counted so far, plus the count of what is left,
+-- is the count of the whole intersection.
+from RattleGenerated.Prelude use ThisTarget
+mod AndLen ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, cond, drop, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-and_len-loop-i-preserved-goal, bitset-impl-BitsetStore-and_len-returns-goal,
+    array-impl-ArrayStore-count_in-loop-i-preserved-goal, array-impl-ArrayStore-count_in-returns-goal,
+    run-impl-RunStore-count_in-loop-k-init-goal, run-impl-RunStore-count_in-cast-s-2-goal,
+    run-impl-RunStore-count_in-overflow_add-count-goal, run-impl-RunStore-count_in-loop-k-preserved-goal,
+    run-impl-RunStore-count_in-loop-i-preserved-goal, run-impl-RunStore-count_in-returns-goal,
+    container-impl-Container-and_len-returns-clause-values-goal,
+    container-impl-Container-and_len-returns-clause-bound-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Containers use
+    Container, ContainerOk, RunsOk, interval, runs_values, values, word_values, words_values
+from Rattle.roarproof.specs.Lemmas.BitmapOps use and_laws
+from Rattle.roarproof.specs.Lemmas.Containers use container_wf
+from Rattle.roarproof.specs.Lemmas.FastPaths use and_comm, filter_append, filter_keep, filter_skip
+from Rattle.roarproof.specs.Lemmas.Model use by_cond, cardinality_below, wf_and
+from Rattle.roarproof.specs.Lemmas.Normalize use interval_append
+from Rattle.roarproof.specs.Lemmas.Runs use count_bound, length_interval, runs_values_append
+from Rattle.roarproof.specs.Lemmas.Words use length_take_same, length_word, words_op, words_snoc, zip_snoc, zip_words
+from Rattle.roarproof.specs.Model use Ascending, and, contains, filter
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-and_len-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-and_len-returns-goal
+from Rattle.roarproof.specs.Containers use Bitmap, BitmapOk, bitmap_values, keys, shift
+from Rattle.roarproof.specs.Lemmas.BitmapOps use below_at, ok_suffix, prec_shift, shift_op
+from Rattle.roarproof.specs.Lemmas.Containers use bitmap_ascending, length_shift, shift_ascending
+from Rattle.roarproof.specs.Lemmas.Merge use and_nil, merge_block
+from Rattle.roarproof.specs.Model use All
+from native.Bits use test_bit, test_bit-bit_and
+from native.List use drop_of_length-le, get_elem?, length-append, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Lists
+
+length_filter : (p : ℕ → Bool) (s : List ℕ) → length (filter p s) ≤ length s
+length_filter p [] = omega
+length_filter p (x ∷ rest) =
+    let ih = length_filter p rest in
+    by_cond (λ l. length l ≤ suc (length rest)) (p x) (x ∷ filter p rest) (filter p rest) (λ _. omega) (λ _. omega)
+
+-- One more value counted, or not.
+count_keep : (p : ℕ → Bool) (s : List ℕ) (i x count count' : ℕ) → get_elem? s i ≡ Some x → p x ≡ true
+    → count ≡ length (filter p (take i s)) → count' ≡ count + 1 → count' ≡ length (filter p (take (i + 1) s))
+count_keep p s i x count count' found hp h e =
+    let l = ap length (filter_keep p s i x found hp) ∙ length-append (filter p (take i s)) [ x ] in
+    omega only (l, h, e)
+
+count_skip : (p : ℕ → Bool) (s : List ℕ) (i x count count' : ℕ) → get_elem? s i ≡ Some x → p x ≡ false
+    → count ≡ length (filter p (take i s)) → count' ≡ count → count' ≡ length (filter p (take (i + 1) s))
+count_skip p s i x count count' found hp h e = e ∙ h ∙ ap length (sym (filter_skip p s i x found hp))
+
+-- The same, at the end of a list.
+snoc_keep : (p : ℕ → Bool) (s : List ℕ) (x count count' : ℕ) → p x ≡ true
+    → count ≡ length (filter p s) → count' ≡ count + 1 → count' ≡ length (filter p (s ++ [ x ]))
+snoc_keep p s x count count' hp h e =
+    let l = ap length (filter_append p s [ x ] ∙ ap (λ b. filter p s ++ cond b [ x ] []) hp)
+        ∙ length-append (filter p s) [ x ] in
+    omega only (l, h, e)
+
+snoc_skip : (p : ℕ → Bool) (s : List ℕ) (x count count' : ℕ) → p x ≡ false
+    → count ≡ length (filter p s) → count' ≡ count → count' ≡ length (filter p (s ++ [ x ]))
+snoc_skip p s x count count' hp h e =
+    e ∙ h ∙ ap length (sym (filter_append p s [ x ] ∙ ap (λ b. filter p s ++ cond b [ x ] []) hp
+      ∙ append-nil (filter p s)))
+
+-- Bitsets: word by word.
+
+abbrev BitsInv : List ℕ → List ℕ → ℕ → ℕ → Type 0
+BitsInv ws vs count i =
+    (i ≤ 1024) × (count ≡ length (words_values 0 (zip_words bit_and (take i ws) (take i vs)))) × (count ≤ 64 * i)
+
+bits_step : (ws vs : List ℕ) (i i' a b w c count count' : ℕ) → length ws ≡ 1024 → length vs ≡ 1024 → i < 1024
+    → get_elem? ws i ≡ Some a → get_elem? vs i ≡ Some b → w ≡ bit_and a b → c ≡ count_ones 64 w → c ≤ 64
+    → count' ≡ count + c → i' ≡ i + 1 → BitsInv ws vs count i → BitsInv ws vs count' i'
+bits_step ws vs i i' a b w c count count' lw lv lt fa fb hw hc hc64 hcount hi inv =
+    let same : length (take i ws) ≡ length (take i vs) = length_take_same i ws vs (lw ∙ sym lv) in
+    let Z = zip_words bit_and (take i ws) (take i vs) in
+    let zs : zip_words bit_and (take (i + 1) ws) (take (i + 1) vs) ≡ Z ++ [ w ] =
+        ap (λ l. zip_words bit_and l (take (i + 1) vs)) (take_next ws i fa)
+        ∙ ap (λ l. zip_words bit_and (take i ws ++ [ a ]) l) (take_next vs i fb)
+        ∙ zip_snoc bit_and (take i ws) (take i vs) a b same
+        ∙ ap (λ x. Z ++ [ x ]) (sym hw) in
+    let L : length (words_values 0 (Z ++ [ w ])) ≡ length (words_values 0 Z) + count_ones 64 w =
+        ap length (words_snoc 0 Z w) ∙ length-append (words_values 0 Z) (word_values (0 + 64 * length Z) w 64)
+        ∙ ap (λ n. length (words_values 0 Z) + n) (length_word (0 + 64 * length Z) w 64) in
+    let e1 : length (words_values 0 (zip_words bit_and (take (i + 1) ws) (take (i + 1) vs)))
+          ≡ length (words_values 0 Z) + count_ones 64 w = ap (λ l. length (words_values 0 l)) zs ∙ L in
+    let next : BitsInv ws vs count' (i + 1) = (omega only (lt), omega only (e1, hc, hcount, inv.1), omega only (inv.2, hc64, hcount)) in
+    subst (λ k. BitsInv ws vs count' k) (sym hi) next
+
+bits_and : (a b j : ℕ) → test_bit (bit_and a b) j ≡ (test_bit a j && test_bit b j)
+bits_and a b j = test_bit-bit_and a b j
+
+bits_done : (ws vs : List ℕ) (count i : ℕ) (x y : Container) → length ws ≡ 1024 → length vs ≡ 1024 → 1024 ≤ i
+    → BitsInv ws vs count i → values x ≡ words_values 0 ws → values y ≡ words_values 0 vs
+    → count ≡ length (and (values x) (values y))
+bits_done ws vs count i x y lw lv ge inv ex ey =
+    let ta : take i ws ≡ ws = take_of_length-le ws (omega) in
+    let tb : take i vs ≡ vs = take_of_length-le vs (omega) in
+    inv.1
+    ∙ ap (λ l. length (words_values 0 l)) (ap (λ l. zip_words bit_and l (take i vs)) ta ∙ ap (zip_words bit_and ws) tb)
+    ∙ ap length (words_op and (λ p q. p && q) and_laws bit_and bits_and ws vs lw lv)
+    ∙ ap (λ l. length (and l (words_values 0 vs))) (sym ex)
+    ∙ ap (λ l. length (and (values x) l)) (sym ey)
+
+pub bitset-impl-BitsetStore-and_len-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-and_len-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-and_len-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    let i = known.loop-i.i in
+    let fa : get_elem? ws i ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
+        grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    bits_step ws vs i known.i.result known.element-value.value known.element-value-2.value known.w.result
+      known.count_ones.result known.loop-i.count known.count.result
+      known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
+      known.count_ones.ensures.value.0 known.count_ones.ensures.value.1 known.count.is known.i.is known.loop-i.invariant
+
+pub bitset-impl-BitsetStore-and_len-returns {𝓁} : bitset-impl-BitsetStore-and_len-returns-goal {𝓁}
+bitset-impl-BitsetStore-and_len-returns known =
+    bits_done known.fields_of-self.words known.fields_of-other.words known.loop-i.count known.loop-i.i
+      known.args.self.now known.args.other.now known.invariant_of-self.shape known.invariant_of-other.shape
+      known.loop-i-test.is known.loop-i.invariant (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+
+-- Arrays: value by value.
+
+pub array-impl-ArrayStore-count_in-loop-i-preserved {𝓁} : array-impl-ArrayStore-count_in-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-count_in-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let t = values known.args.other.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    elim known.if-contains.branch [
+      inl way ↦
+        let hp : contains t x ≡ true = sym known.contains.ensures.value ∙ way.if-contains.is in
+        rw known.i.is
+          (bound,
+           count_keep (λ y. contains t y) vals i x known.loop-i.count known.if-contains.count fl hp inv.1
+             (way.count-is ∙ way.count.is),
+           omega only (way.count-is, way.count.is, inv.2))
+    | inr way ↦
+        let hp : contains t x ≡ false = sym known.contains.ensures.value ∙ way.if-contains.is in
+        rw known.i.is
+          (bound,
+           count_skip (λ y. contains t y) vals i x known.loop-i.count known.if-contains.count fl hp inv.1 way.count-is,
+           omega only (way.count-is, inv.2))
+    ]
+
+pub array-impl-ArrayStore-count_in-returns {𝓁} : array-impl-ArrayStore-count_in-returns-goal {𝓁}
+array-impl-ArrayStore-count_in-returns known =
+    let vals = known.fields_of-self.vals in
+    let t = values known.args.other.now in
+    let inv = known.loop-i.invariant in
+    let ta : take known.loop-i.i vals ≡ vals =
+        take_of_length-le vals (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    let same : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    inv.1 ∙ ap (λ l. length (and l t)) (ta ∙ sym same)
+
+-- Runs: run by run, and value by value in each.
+
+pub run_fits : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r → r.0 + r.1 < 65536
+run_fits [] i r ok found = absurd (grind only (found))
+run_fits (q ∷ rest) zero r ok found =
+    let same : q ≡ r = grind only (found) in
+    subst (λ p. p.0 + p.1 < 65536) same ok.0
+run_fits (q ∷ rest) (suc i) r ok found = run_fits rest i r ok.2 found
+
+-- The runs before `i`, then run `i`.
+pub runs_next : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → get_elem? rs i ≡ Some r
+    → runs_values (take (i + 1) rs) ≡ runs_values (take i rs) ++ interval r.0 (suc r.1)
+runs_next rs i r found =
+    ap runs_values (take_next rs i found) ∙ runs_values_append (take i rs) [ r ]
+    ∙ ap (λ l. runs_values (take i rs) ++ l) (append-nil (interval r.0 (suc r.1)))
+
+pub interval_next : (s k : ℕ) → interval s (k + 1) ≡ interval s k ++ [ s + k ]
+interval_next s k = interval_append s k 1
+
+pub run-impl-RunStore-count_in-loop-k-init {𝓁} : run-impl-RunStore-count_in-loop-k-init-goal {𝓁}
+run-impl-RunStore-count_in-loop-k-init known =
+    let P = runs_values (take known.loop-i.i known.fields_of-self.runs) in
+    let t = values known.args.other.now in
+    (omega, known.loop-i.invariant.1 ∙ ap (λ l. length (and l t)) (sym (append-nil P)))
+
+pub run-impl-RunStore-count_in-cast-s-2 {𝓁} : run-impl-RunStore-count_in-cast-s-2-goal {𝓁}
+run-impl-RunStore-count_in-cast-s-2 known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
+    omega only (fits, known.loop-k-test.is)
+
+pub run-impl-RunStore-count_in-overflow_add-count {𝓁} : run-impl-RunStore-count_in-overflow_add-count-goal {𝓁}
+run-impl-RunStore-count_in-overflow_add-count known =
+    let rs = known.fields_of-self.runs in
+    let s = known.element-value.value.0 in
+    let P = runs_values (take known.loop-i.i rs) in
+    let t = values known.args.other.now in
+    let inv = known.loop-k.invariant in
+    let a = length_filter (λ y. contains t y) (P ++ interval s known.loop-k.k) in
+    let b = length-append P (interval s known.loop-k.k) in
+    let c = length_interval s known.loop-k.k in
+    let d = count_bound rs known.loop-i.i known.invariant_of-self.ok in
+    let e = known.wide_words.address_space in
+    omega only (a, b, c, d, e, inv.1, known.loop-k-test.is, known.ranges-l.l)
+
+pub run-impl-RunStore-count_in-loop-k-preserved {𝓁} : run-impl-RunStore-count_in-loop-k-preserved-goal {𝓁}
+run-impl-RunStore-count_in-loop-k-preserved known =
+    let rs = known.fields_of-self.runs in
+    let s = known.element-value.value.0 in
+    let k = known.loop-k.k in
+    let P = runs_values (take known.loop-i.i rs) in
+    let t = values known.args.other.now in
+    let inv = known.loop-k.invariant in
+    let x = s + k in
+    let shape : P ++ interval s (k + 1) ≡ (P ++ interval s k) ++ [ x ] =
+        ap (λ l. P ++ l) (interval_next s k) ∙ sym (append_assoc P (interval s k) [ x ]) in
+    let bound : k + 1 ≤ known.element-value.value.1 + 1 = omega only (known.loop-k-test.is) in
+    elim known.if-contains.branch [
+      inl way ↦
+        let hp : contains t x ≡ true = sym known.contains.ensures.value ∙ way.if-contains.is in
+        rw known.k.is
+          (bound,
+           snoc_keep (λ y. contains t y) (P ++ interval s k) x known.loop-k.count known.if-contains.count hp inv.1
+             (way.count-is ∙ way.count.is)
+           ∙ ap (λ l. length (and l t)) (sym shape))
+    | inr way ↦
+        let hp : contains t x ≡ false = sym known.contains.ensures.value ∙ way.if-contains.is in
+        rw known.k.is
+          (bound,
+           snoc_skip (λ y. contains t y) (P ++ interval s k) x known.loop-k.count known.if-contains.count hp inv.1
+             way.count-is
+           ∙ ap (λ l. length (and l t)) (sym shape))
+    ]
+
+pub run-impl-RunStore-count_in-loop-i-preserved {𝓁} : run-impl-RunStore-count_in-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-count_in-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let r = known.element-value.value in
+    let t = values known.args.other.now in
+    let inv = known.loop-k.invariant in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let full : known.loop-k.k ≡ suc r.1 = omega only (known.loop-k-test.is, inv.0) in
+    let bound : i + 1 ≤ length rs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    rw known.i.is
+      (bound,
+       inv.1 ∙ ap (λ n. length (and (runs_values (take i rs) ++ interval r.0 n) t)) full
+       ∙ ap (λ l. length (and l t)) (sym (runs_next rs i r found)))
+
+pub run-impl-RunStore-count_in-returns {𝓁} : run-impl-RunStore-count_in-returns-goal {𝓁}
+run-impl-RunStore-count_in-returns known =
+    let rs = known.fields_of-self.runs in
+    let t = values known.args.other.now in
+    let inv = known.loop-i.invariant in
+    let ta : take known.loop-i.i rs ≡ rs = take_of_length-le rs (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    inv.1 ∙ ap (λ l. length (and (runs_values l) t)) ta ∙ ap (λ l. length (and l t)) (sym same)
+
+-- Containers: by the kinds of the two stores.
+
+direct : (s o x y : Container) (v r : ℕ) → s ≡ x → o ≡ y → v ≡ r → r ≡ length (and (values x) (values y))
+    → v ≡ length (and (values s) (values o))
+direct s o x y v r es eo hv hr =
+    hv ∙ hr ∙ ap (λ c. length (and (values c) (values y))) (sym es) ∙ ap (λ c. length (and (values s) (values c))) (sym eo)
+
+swap : (s o y : Container) (v r : ℕ) → ContainerOk s → ContainerOk o → o ≡ y → v ≡ r
+    → r ≡ length (and (values y) (values s)) → v ≡ length (and (values s) (values o))
+swap s o y v r oks oko eo hv hr =
+    hv ∙ hr ∙ ap (λ c. length (and (values c) (values s))) (sym eo)
+    ∙ ap length (and_comm (values o) (values s) (container_wf o oko).0 (container_wf s oks).0)
+
+bound_of : (s o : Container) (v : ℕ) → ContainerOk s → v ≡ length (and (values s) (values o)) → v ≤ 65536
+bound_of s o v oks h =
+    let b = cardinality_below 65536 (and (values s) (values o)) (wf_and 65536 (values s) (values o) (container_wf s oks)) in
+    omega only (b, h)
+
+pub container-impl-Container-and_len-returns-clause-values {𝓁} : container-impl-Container-and_len-returns-clause-values-goal {𝓁}
+container-impl-Container-and_len-returns-clause-values known =
+    let S = known.args.self.now in
+    let O = known.args.other.now in
+    let oks = known.check.ensures.ok in
+    let oko = known.check-2.ensures.ok in
+    elim known.match-store.branch [
+      inl way ↦
+        direct S O way.in-Array.field-0 O known.match-store.value way.count_in.result
+          (known.fields_of-self.is ∙ way.in-Array.is) refl way.value-is way.count_in.ensures.value
+    | inr w ↦ elim w [
+        inl way ↦ elim way.match-store-in-Bitset.branch [
+            inl w2 ↦
+              direct S O way.in-Bitset.field-0 w2.in-Bitset-store.field-0 known.match-store.value w2.and_len.result
+                (known.fields_of-self.is ∙ way.in-Bitset.is) (known.fields_of-other.is ∙ w2.in-Bitset-store.is)
+                (way.value-is ∙ w2.value-is) w2.and_len.ensures.value
+          | inr w3 ↦ elim w3 [
+              inl w2 ↦
+                swap S O w2.in-Array-store.field-0 known.match-store.value w2.count_in-in-Array.result oks oko
+                  (known.fields_of-other.is ∙ w2.in-Array-store.is) (way.value-is ∙ w2.value-is)
+                  w2.count_in-in-Array.ensures.value
+            | inr w2 ↦
+                swap S O w2.in-Run.field-0 known.match-store.value w2.count_in-in-Run.result oks oko
+                  (known.fields_of-other.is ∙ w2.in-Run.is) (way.value-is ∙ w2.value-is)
+                  w2.count_in-in-Run.ensures.value
+            ]
+          ]
+      | inr way ↦ elim way.match-store-in-Run.branch [
+            inl w2 ↦
+              swap S O w2.in-Array-store-2.field-0 known.match-store.value w2.count_in-in-Array-2.result oks oko
+                (known.fields_of-other.is ∙ w2.in-Array-store-2.is) (way.value-is ∙ w2.value-is)
+                w2.count_in-in-Array-2.ensures.value
+          | inr w2 ↦
+              direct S O way.in-Run-store.field-0 O known.match-store.value w2.count_in-in_default.result
+                (known.fields_of-self.is ∙ way.in-Run-store.is) refl (way.value-is ∙ w2.value-is)
+                w2.count_in-in_default.ensures.value
+          ]
+      ]
+    ]
+
+pub container-impl-Container-and_len-returns-clause-bound {𝓁} : container-impl-Container-and_len-returns-clause-bound-goal {𝓁}
+container-impl-Container-and_len-returns-clause-bound known =
+    let S = known.args.self.now in
+    let O = known.args.other.now in
+    let oks = known.check.ensures.ok in
+    let oko = known.check-2.ensures.ok in
+    let v = known.match-store.value in
+    let h : v ≡ length (and (values S) (values O)) =
+      elim known.match-store.branch [
+        inl way ↦
+          direct S O way.in-Array.field-0 O v way.count_in.result
+            (known.fields_of-self.is ∙ way.in-Array.is) refl way.value-is way.count_in.ensures.value
+      | inr w ↦ elim w [
+          inl way ↦ elim way.match-store-in-Bitset.branch [
+              inl w2 ↦
+                direct S O way.in-Bitset.field-0 w2.in-Bitset-store.field-0 v w2.and_len.result
+                  (known.fields_of-self.is ∙ way.in-Bitset.is) (known.fields_of-other.is ∙ w2.in-Bitset-store.is)
+                  (way.value-is ∙ w2.value-is) w2.and_len.ensures.value
+            | inr w3 ↦ elim w3 [
+                inl w2 ↦
+                  swap S O w2.in-Array-store.field-0 v w2.count_in-in-Array.result oks oko
+                    (known.fields_of-other.is ∙ w2.in-Array-store.is) (way.value-is ∙ w2.value-is)
+                    w2.count_in-in-Array.ensures.value
+              | inr w2 ↦
+                  swap S O w2.in-Run.field-0 v w2.count_in-in-Run.result oks oko
+                    (known.fields_of-other.is ∙ w2.in-Run.is) (way.value-is ∙ w2.value-is)
+                    w2.count_in-in-Run.ensures.value
+              ]
+            ]
+        | inr way ↦ elim way.match-store-in-Run.branch [
+              inl w2 ↦
+                swap S O w2.in-Array-store-2.field-0 v w2.count_in-in-Array-2.result oks oko
+                  (known.fields_of-other.is ∙ w2.in-Array-store-2.is) (way.value-is ∙ w2.value-is)
+                  w2.count_in-in-Array-2.ensures.value
+            | inr w2 ↦
+                direct S O way.in-Run-store.field-0 O v w2.count_in-in_default.result
+                  (known.fields_of-self.is ∙ way.in-Run-store.is) refl (way.value-is ∙ w2.value-is)
+                  w2.count_in-in_default.ensures.value
+            ]
+        ]
+      ] in
+    bound_of S O v oks h
+
+-- Bitmaps: the walk over both lists of entries, counting.
+
+split_left_and : (RA' RB : Bitmap) (k : ℕ) (ca : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk RB → All (λ z. k < z) (keys RB)
+    → and (bitmap_values ((k, ca) ∷ RA')) (bitmap_values RB) ≡ and (bitmap_values RA') (bitmap_values RB)
+split_left_and RA' RB k ca oka okb kb =
+    let wa = container_wf ca oka.2.0 in
+    merge_block and (λ a b. a && b) and_laws.0 and_laws.1 and_laws.2 (shift k (values ca)) (bitmap_values RA') []
+      (bitmap_values RB)
+      (shift_ascending k (values ca) wa.0) (bitmap_ascending RA' oka.0.1 oka.2.2) tt
+      (bitmap_ascending RB okb.0 okb.2)
+      (prec_shift k (values ca) RA' wa.1 oka.0.0) (prec_shift k (values ca) RB wa.1 kb) tt tt
+    ∙ ap (λ l. l ++ and (bitmap_values RA') (bitmap_values RB)) (and_nil (shift k (values ca)))
+
+split_right_and : (RA RB' : Bitmap) (k : ℕ) (cb : Container)
+    → BitmapOk RA → BitmapOk ((k, cb) ∷ RB') → All (λ z. k < z) (keys RA)
+    → and (bitmap_values RA) (bitmap_values ((k, cb) ∷ RB')) ≡ and (bitmap_values RA) (bitmap_values RB')
+split_right_and RA RB' k cb oka okb ka =
+    let wb = container_wf cb okb.2.0 in
+    merge_block and (λ a b. a && b) and_laws.0 and_laws.1 and_laws.2 [] (bitmap_values RA) (shift k (values cb))
+      (bitmap_values RB')
+      tt (bitmap_ascending RA oka.0 oka.2) (shift_ascending k (values cb) wb.0)
+      (bitmap_ascending RB' okb.0.1 okb.2.2)
+      tt tt (prec_shift k (values cb) RA wb.1 ka) (prec_shift k (values cb) RB' wb.1 okb.0.0)
+
+split_both_and : (RA' RB' : Bitmap) (k : ℕ) (ca cb : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk ((k, cb) ∷ RB')
+    → and (bitmap_values ((k, ca) ∷ RA')) (bitmap_values ((k, cb) ∷ RB'))
+      ≡ shift k (and (values ca) (values cb)) ++ and (bitmap_values RA') (bitmap_values RB')
+split_both_and RA' RB' k ca cb oka okb =
+    let wa = container_wf ca oka.2.0 in
+    let wb = container_wf cb okb.2.0 in
+    merge_block and (λ a b. a && b) and_laws.0 and_laws.1 and_laws.2 (shift k (values ca)) (bitmap_values RA')
+      (shift k (values cb)) (bitmap_values RB')
+      (shift_ascending k (values ca) wa.0) (bitmap_ascending RA' oka.0.1 oka.2.2)
+      (shift_ascending k (values cb) wb.0) (bitmap_ascending RB' okb.0.1 okb.2.2)
+      (prec_shift k (values ca) RA' wa.1 oka.0.0) (prec_shift k (values ca) RB' wa.1 okb.0.0)
+      (prec_shift k (values cb) RA' wb.1 oka.0.0) (prec_shift k (values cb) RB' wb.1 okb.0.0)
+    ∙ ap (λ l. l ++ and (bitmap_values RA') (bitmap_values RB'))
+        (shift_op and (λ a b. a && b) and_laws k (values ca) (values cb) wa wb)
+
+-- What is left of the walk at `i` and `j`.
+abbrev Rest : Bitmap → Bitmap → ℕ → ℕ → List ℕ
+Rest A B i j = and (bitmap_values (drop i A)) (bitmap_values (drop j B))
+
+abbrev CInv : Bitmap → Bitmap → ℕ → ℕ → ℕ → Type 0
+CInv A B total i j =
+    (i ≤ length A) × (j ≤ length B) × (total ≤ 65536 * i)
+    × (total + length (Rest A B i j) ≡ length (and (bitmap_values A) (bitmap_values B)))
+
+rest_left : (A B : Bitmap) (i j : ℕ) (ev ev2 : ℕ × Container) → BitmapOk A → BitmapOk B
+    → get_elem? A i ≡ Some ev → get_elem? B j ≡ Some ev2 → ev.0 < ev2.0 → Rest A B i j ≡ Rest A B (i + 1) j
+rest_left A B i j ev ev2 okA okB fa fb lt =
+    let dn = drop_next A i fa in
+    let oka : BitmapOk ((ev.0, ev.1) ∷ drop (i + 1) A) = subst BitmapOk dn (ok_suffix i A okA) in
+    ap (λ R. and (bitmap_values R) (bitmap_values (drop j B))) dn
+    ∙ split_left_and (drop (i + 1) A) (drop j B) ev.0 ev.1 oka (ok_suffix j B okB) (below_at B j ev2 ev.0 okB fb lt)
+
+rest_right : (A B : Bitmap) (i j : ℕ) (ev ev2 : ℕ × Container) → BitmapOk A → BitmapOk B
+    → get_elem? A i ≡ Some ev → get_elem? B j ≡ Some ev2 → ev2.0 < ev.0 → Rest A B i j ≡ Rest A B i (j + 1)
+rest_right A B i j ev ev2 okA okB fa fb lt =
+    let dn = drop_next B j fb in
+    let okb : BitmapOk ((ev2.0, ev2.1) ∷ drop (j + 1) B) = subst BitmapOk dn (ok_suffix j B okB) in
+    ap (λ R. and (bitmap_values (drop i A)) (bitmap_values R)) dn
+    ∙ split_right_and (drop i A) (drop (j + 1) B) ev2.0 ev2.1 (ok_suffix i A okA) okb (below_at A i ev ev2.0 okA fa lt)
+
+rest_both : (A B : Bitmap) (i j : ℕ) (ev ev2 : ℕ × Container) → BitmapOk A → BitmapOk B
+    → get_elem? A i ≡ Some ev → get_elem? B j ≡ Some ev2 → ev.0 ≡ ev2.0
+    → length (Rest A B i j) ≡ length (and (values ev.1) (values ev2.1)) + length (Rest A B (i + 1) (j + 1))
+rest_both A B i j ev ev2 okA okB fa fb ke =
+    let da = drop_next A i fa in
+    let db : drop j B ≡ (ev.0, ev2.1) ∷ drop (j + 1) B =
+        drop_next B j fb ∙ ap (λ k. (k, ev2.1) ∷ drop (j + 1) B) (sym ke) in
+    let oka : BitmapOk ((ev.0, ev.1) ∷ drop (i + 1) A) = subst BitmapOk da (ok_suffix i A okA) in
+    let okb : BitmapOk ((ev.0, ev2.1) ∷ drop (j + 1) B) = subst BitmapOk db (ok_suffix j B okB) in
+    let e : Rest A B i j ≡ shift ev.0 (and (values ev.1) (values ev2.1)) ++ Rest A B (i + 1) (j + 1) =
+        ap (λ R. and (bitmap_values R) (bitmap_values (drop j B))) da
+        ∙ ap (λ R. and (bitmap_values ((ev.0, ev.1) ∷ drop (i + 1) A)) (bitmap_values R)) db
+        ∙ split_both_and (drop (i + 1) A) (drop (j + 1) B) ev.0 ev.1 ev2.1 oka okb in
+    ap length e ∙ length-append (shift ev.0 (and (values ev.1) (values ev2.1))) (Rest A B (i + 1) (j + 1))
+    ∙ ap (λ n. n + length (Rest A B (i + 1) (j + 1))) (length_shift ev.0 (and (values ev.1) (values ev2.1)))
+
+move3 : (P : ℕ → ℕ → ℕ → Type 0) (t t' i i' j j' : ℕ) → t ≡ t' → i ≡ i' → j ≡ j' → P t' i' j' → P t i j
+move3 P t t' i i' j j' et ei ej h =
+    subst (λ x. P x i j) (sym et) (subst (λ y. P t' y j) (sym ei) (subst (λ z. P t' i' z) (sym ej) h))
+
+pub bitmap-impl-RoaringBitmap-and_len-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-and_len-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-and_len-loop-i-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let total = known.loop-i.total in
+    let inv = known.loop-i.invariant in
+    let ev = known.element-value.value in
+    let ev2 = known.element-value-2.value in
+    let P : ℕ → ℕ → ℕ → Type 0 = λ t x y. CInv A B t x y in
+    let fa : get_elem? A i ≡ Some ev = grind only (known.element-value.is, known.deref-ka.ensures.value) in
+    let fb : get_elem? B j ≡ Some ev2 = grind only (known.element-value-2.is, known.deref-kb.ensures.value) in
+    let hi : i < length A = omega only (known.if-i-len.is, known.len-2.ensures.value) in
+    let hj : j < length B = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    elim known.if-ka-kb.branch [
+      inl way ↦
+        let r = rest_left A B i j ev ev2 okA okB fa fb way.if-ka-kb.is in
+        move3 P known.if-ka-kb.total total known.if-ka-kb.i (i + 1) known.if-ka-kb.j j
+          way.total-is (way.i-is ∙ way.i.is) way.j-is
+          (omega only (hi), inv.1, omega only (inv.2), omega only (inv.3, ap length r))
+    | inr way ↦ elim way.if-kb-ka.branch [
+        inl w2 ↦
+          let r = rest_right A B i j ev ev2 okA okB fa fb w2.if-kb-ka.is in
+          move3 P known.if-ka-kb.total total known.if-ka-kb.i i known.if-ka-kb.j (j + 1)
+            (way.total-is ∙ w2.total-is) (way.i-is ∙ w2.i-is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+            (inv.0, omega only (hj), inv.2, omega only (inv.3, ap length r))
+      | inr w2 ↦
+          let ev3 = w2.element-value-3.value in
+          let ev4 = w2.element-value-4.value in
+          let fa3 : get_elem? A i ≡ Some ev3 = grind only (w2.element-value-3.is, w2.deref.ensures.value) in
+          let fb4 : get_elem? B j ≡ Some ev4 = grind only (w2.element-value-4.is, w2.deref-else-kb-ka.ensures.value) in
+          let same3 : ev3 ≡ ev = grind only (fa, fa3) in
+          let same4 : ev4 ≡ ev2 = grind only (fb, fb4) in
+          let c = w2.and_len-c.result in
+          let hc : c ≡ length (and (values ev.1) (values ev2.1)) =
+              w2.and_len-c.ensures.values ∙ ap (λ e. length (and (values e.1) (values ev4.1))) same3
+              ∙ ap (λ e. length (and (values ev.1) (values e.1))) same4 in
+          let ke : ev.0 ≡ ev2.0 = omega only (way.if-ka-kb.is, w2.if-kb-ka.is) in
+          let r = rest_both A B i j ev ev2 okA okB fa fb ke in
+          move3 P known.if-ka-kb.total (total + c) known.if-ka-kb.i (i + 1) known.if-ka-kb.j (j + 1)
+            (way.total-is ∙ w2.total-is ∙ w2.total.is) (way.i-is ∙ w2.i-is ∙ w2.i.is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+            (omega only (hi), omega only (hj), omega only (inv.2, w2.and_len-c.ensures.bound),
+             omega only (inv.3, r, hc))
+      ]
+    ]
+
+pub bitmap-impl-RoaringBitmap-and_len-returns {𝓁} : bitmap-impl-RoaringBitmap-and_len-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-and_len-returns known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let inv = known.loop-i.invariant in
+    let whole : known.loop-i.total ≡ length (and (bitmap_values A) (bitmap_values B)) =
+      elim known.not-then-i-len.branch [
+        inl way ↦
+          let d : drop i A ≡ [] = drop_of_length-le A (omega only (way.if-i-len.is, known.len-2.ensures.value)) in
+          let z : length (Rest A B i j) ≡ 0 = ap (λ R. length (and (bitmap_values R) (bitmap_values (drop j B)))) d in
+          omega only (inv.3, z)
+      | inr way ↦
+          let d : drop j B ≡ [] =
+              drop_of_length-le B (omega only (way.if-j-len.is, way.len-then-i-len.ensures.value)) in
+          let z : length (Rest A B i j) ≡ 0 =
+              ap (λ R. length (and (bitmap_values (drop i A)) (bitmap_values R))) d
+              ∙ ap length (and_nil (bitmap_values (drop i A))) in
+          omega only (inv.3, z)
+      ] in
+    whole ∙ ap (λ x. length (and (bitmap_values x) (bitmap_values B))) (sym known.fields_of-self.is)
+    ∙ ap (λ x. length (and (bitmap_values known.args.self.now) (bitmap_values x))) (sym known.fields_of-other.is)

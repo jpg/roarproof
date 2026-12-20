@@ -1,0 +1,106 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# 06a, parts 3b and 4: `and_len` and the faster bodies (notes)
+
+These are running notes for task 06a, part 3b (`RoaringBitmap::and_len`) and
+part 4 (replacing slow placeholder bodies). Every public contract is unchanged:
+`git diff main -- src` shows no changed `ensures`, `requires`, `ghost` or
+`#[total]` line on an existing function or type. Only bodies and doc comments
+changed, and private or `pub(crate)` helpers were added. Nothing uses
+`unproved`, `proved = False`, `axioms` or `--unproved`.
+
+The verdict for everything below is `bazel build //...`, which exits 0. Before
+14:20 UTC I checked with `bazel build //:roarproof //experiments/interop:interop`.
+`bazel run //experiments/interop:interop < experiments/format-testdata/bitmapwithruns.bin`
+prints `OK`: it reads, checks, round-trips and lists the values of the spec's
+test bitmap, which goes through the new `to_vec` paths for all three kinds of
+container.
+
+## Part 3b: `RoaringBitmap::and_len`
+
+- **New:** `pub fn and_len(&self, other: &RoaringBitmap) -> u64`, with
+  `ensures { result ≡ length (specs.and (specs.bitmap_values self.now) (specs.bitmap_values other.now)) }`.
+  It allocates nothing.
+- **How:** a two-pointer walk over the keys. Each pair of equal keys goes to
+  `Container::and_len`, which dispatches on the two kinds:
+  - bitset × bitset: `BitsetStore::and_len` sums `count_ones` of the ANDed
+    words;
+  - an array on either side: `ArrayStore::count_in` counts the array's values
+    that the other container holds;
+  - otherwise: `RunStore::count_in` walks the values of the runs and asks the
+    other container. With two run containers this is O(values × log runs), now
+    that `RunStore::search` is a binary search. A real run-against-run counting
+    merge would be faster; that is left for later.
+- **Not `#[total]`:** marking it would mean measures for every helper loop.
+- **Proofs:** `proofs/AndLen.antt` (535 lines) plus the invariants in
+  `proofs/Invariants.antt`.
+
+## Part 4: the bodies that were replaced
+
+| Function | Was | Is now |
+| --- | --- | --- |
+| `Container::optimize` | always built a run store (via `to_runs`: 65,536 `contains` and a `RunStore::insert` per value, which is linear in the runs), then picked the smallest kind | counts the runs without building anything (`run_count`). An array or a bitset is returned as it is unless runs are smaller; a run store is built only when runs win |
+| `ArrayStore::run_count`, `BitsetStore::run_count`, `Container::run_count` | (new, private) | one backward pass over the array; for a bitset, one pass over the 65,536 positions using the O(1) `contains`, with no allocation |
+| `ArrayStore::to_runs` | `RunStore::insert` per value (a search each time) | `RunStore::push_last` per value (new: appends at the end, no search) |
+| `BitsetStore::to_array`, `BitsetStore::to_runs` | 65,536 `contains`, with `insert` into the output | `ArrayStore::from_sorted(self.to_vec())`, then `ArrayStore::to_runs` for runs |
+| `BitsetStore::to_vec` | (new) | word by word; each word is halved until no set bit is left, so an empty word costs one test |
+| `RunStore::to_vec` | (new) | expands each run |
+| `RunStore::to_array`, `RunStore::to_bitset` | 65,536 `contains`, each a linear scan of the runs, with `insert` | `from_sorted(self.to_vec())` |
+| `Container::to_vec` | `scan` (65,536 `contains`) for bitsets and runs | the store's own `to_vec`; the private `scan` was removed |
+| `RoaringBitmap::search` | linear scan of the keys | binary search |
+| `ArrayStore::search` | linear scan | binary search |
+| `RunStore::search` | linear scan of the runs | binary search. This also speeds up `RunStore::contains`, `insert` and `remove` |
+| `Container::copy` | always `from_sorted(to_vec())`, so runs became an array or a bitset | a bitset or a run store is copied as it is (new `BitsetStore::copy`, `RunStore::copy`); an array is still rebuilt from its values |
+| `ArrayStore::push_last`, `RunStore::push_last` | (new) | add a value above all the others |
+
+Not changed:
+
+- `RunStore::len` already sums over the runs, which is O(runs), not O(values).
+  I left it alone.
+- `BitsetStore::run_count` still steps through 65,536 positions, but each step
+  is an O(1) bit test. A per-word transition count (`w ^ (w << 1)` and a carry)
+  would be faster; that is left for later.
+
+Where the answers live:
+
+- `proofs/Speed.antt` (362 lines): `push_last`, `run_count`, `optimize`.
+- `proofs/Search.antt` (308 lines): the three binary searches. The shared
+  lemmas `lo_step`, `hi_step`, `asc_le`, `after_of`, `starts_le`,
+  `start_mono` and `ends_upto` are pub.
+- `proofs/Expand.antt` (259 lines): `RunStore::to_vec`,
+  `BitsetStore::to_vec` (lemmas `wv_in`, `wv_out`, `wv_zero`, `bit_in`,
+  `bit_out`) and both `copy` functions.
+- Loop invariants: `proofs/Invariants.antt`.
+
+The old answers for the replaced linear searches and the 65,536-step scans were
+deleted from `proofs/Bitmap.antt`, `Array.antt`, `Run.antt`, `Convert.antt` and
+`Values.antt`.
+
+## Commits
+
+See the git log. Every commit is checked by `bazel build //...` exiting 0.
+
+## Proof cost
+
+- Proof runs: about 36 in total. That counts `bazel run //:roarproof.dev -- --only ...`
+  runs and `bazel build //:roarproof` runs, plus two builds with a bug injected
+  on purpose to confirm that the build really checks: `if next` for
+  `if !next` in `run_count`, and `lo = mid` for `lo = mid + 1` in
+  `RunStore::search`. Both builds failed as expected, and the bugs were
+  reverted.
+- Typical times: a `.dev` run takes 5–10 s, and `bazel build //:roarproof`
+  takes about 10 s, both incremental.
+- New proof: about 1,460 lines in the four new files, plus about 60 lines of
+  invariants. About 300 lines of old answers were deleted.
+- Most answers worked on the first or second try. The fixes were field names
+  (`known.mid.is`, not `.ensures`), a missing `inl` import, and the shape of an
+  if/else chain whose middle arm returns (`way.if-key-k.is` directly, with no
+  nested `branch`).
+
+## Open goals and blockers
+
+None. Every goal of the new and changed functions is proved.
+
+## Time
+
+- Started 12:58 UTC. Finished: see the last commit.

@@ -1,0 +1,259 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for listing a run store's values run by run (`RunStore::to_vec`),
+-- which `to_array`, `to_bitset` and `Container::to_vec` use instead of trying
+-- each 16-bit value.
+from RattleGenerated.Prelude use ThisTarget
+mod Expand ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌,
+    ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Words use words_snoc
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use length-take_of_le
+from Rattle.roarproof.specs.Containers use RunsOk
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-copy-loop-i-preserved-goal, bitset-impl-BitsetStore-copy-invariant_of-result-goal,
+    bitset-impl-BitsetStore-copy-returns-goal,
+    run-impl-RunStore-copy-loop-i-preserved-goal, run-impl-RunStore-copy-invariant_of-result-goal,
+    run-impl-RunStore-copy-returns-goal,
+    bitset-impl-BitsetStore-to_vec-loop-b-init-goal, bitset-impl-BitsetStore-to_vec-loop-b-preserved-goal,
+    bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal, bitset-impl-BitsetStore-to_vec-returns-goal,
+    run-impl-RunStore-to_vec-loop-k-init-goal, run-impl-RunStore-to_vec-cast-s-2-goal,
+    run-impl-RunStore-to_vec-loop-k-preserved-goal, run-impl-RunStore-to_vec-loop-i-preserved-goal,
+    run-impl-RunStore-to_vec-returns-goal, run-impl-RunStore-to_vec-returns-clause-sorted-goal
+from Rattle.roarproof.crate.proofs.AndLen use interval_next, run_fits, runs_next
+from Rattle.roarproof.specs.Containers use interval, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use runs_ascending
+from Rattle.roarproof.specs.Model use Ascending
+from native.List use get_elem?, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub run-impl-RunStore-to_vec-loop-k-init {𝓁} : run-impl-RunStore-to_vec-loop-k-init-goal {𝓁}
+run-impl-RunStore-to_vec-loop-k-init known =
+    let P = runs_values (take known.loop-i.i known.fields_of-self.runs) in
+    (omega, known.loop-i.invariant.1 ∙ sym (append-nil P))
+
+pub run-impl-RunStore-to_vec-cast-s-2 {𝓁} : run-impl-RunStore-to_vec-cast-s-2-goal {𝓁}
+run-impl-RunStore-to_vec-cast-s-2 known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
+    omega only (fits, known.loop-k-test.is)
+
+pub run-impl-RunStore-to_vec-loop-k-preserved {𝓁} : run-impl-RunStore-to_vec-loop-k-preserved-goal {𝓁}
+run-impl-RunStore-to_vec-loop-k-preserved known =
+    let rs = known.fields_of-self.runs in
+    let s = known.element-value.value.0 in
+    let k = known.loop-k.k in
+    let P = runs_values (take known.loop-i.i rs) in
+    let inv = known.loop-k.invariant in
+    let x = s + k in
+    let shape : P ++ interval s (k + 1) ≡ (P ++ interval s k) ++ [ x ] =
+        ap (λ l. P ++ l) (interval_next s k) ∙ sym (append_assoc P (interval s k) [ x ]) in
+    let bound : k + 1 ≤ known.element-value.value.1 + 1 = omega only (known.loop-k-test.is) in
+    rw known.k.is (bound, known.push.ensures.value ∙ ap (λ l. l ++ [ x ]) inv.1 ∙ sym shape)
+
+pub run-impl-RunStore-to_vec-loop-i-preserved {𝓁} : run-impl-RunStore-to_vec-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-to_vec-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let r = known.element-value.value in
+    let inv = known.loop-k.invariant in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let full : known.loop-k.k ≡ suc r.1 = omega only (known.loop-k-test.is, inv.0) in
+    let bound : i + 1 ≤ length rs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    rw known.i.is
+      (bound,
+       inv.1 ∙ ap (λ n. runs_values (take i rs) ++ interval r.0 n) full ∙ sym (runs_next rs i r found))
+
+whole : (rs : List (ℕ × ℕ)) (i : ℕ) (out : List ℕ) → length rs ≤ i → out ≡ runs_values (take i rs)
+    → out ≡ runs_values rs
+whole rs i out le inv = inv ∙ ap runs_values (take_of_length-le rs le)
+
+pub run-impl-RunStore-to_vec-returns {𝓁} : run-impl-RunStore-to_vec-returns-goal {𝓁}
+run-impl-RunStore-to_vec-returns known =
+    let rs = known.fields_of-self.runs in
+    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    whole rs known.loop-i.i known.loop-i.out (omega only (known.loop-i-test.is, known.len.ensures.value))
+      known.loop-i.invariant.1
+    ∙ sym same
+
+pub run-impl-RunStore-to_vec-returns-clause-sorted {𝓁} : run-impl-RunStore-to_vec-returns-clause-sorted-goal {𝓁}
+run-impl-RunStore-to_vec-returns-clause-sorted known =
+    let rs = known.fields_of-self.runs in
+    let w = whole rs known.loop-i.i known.loop-i.out (omega only (known.loop-i-test.is, known.len.ensures.value))
+      known.loop-i.invariant.1 in
+    subst Ascending (sym w) (runs_ascending rs known.invariant_of-self.ok)
+
+-- Copies of a bitset store and of a run store, item by item.
+
+copied : {A : Type 0} (s out : List A) (i : ℕ) → length s ≤ i → out ≡ take i s → out ≡ s
+copied s out i le inv = inv ∙ take_of_length-le s le
+
+pub bitset-impl-BitsetStore-copy-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-copy-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-copy-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? ws i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next ws i found)
+     ∙ ap (λ k. take k ws) (sym known.i.is))
+
+pub bitset-impl-BitsetStore-copy-invariant_of-result {𝓁} : bitset-impl-BitsetStore-copy-invariant_of-result-goal {𝓁}
+bitset-impl-BitsetStore-copy-invariant_of-result known =
+    let ws = known.fields_of-self.words in
+    let count = known.fields_of-self.count in
+    let whole : known.loop-i.words ≡ ws =
+        copied ws known.loop-i.words known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
+          known.loop-i.invariant.1 in
+    record {
+      shape = subst (λ l. length l ≡ 1024) (sym whole) known.invariant_of-self.shape;
+      counted = subst (λ l. count ≡ length (words_values 0 l)) (sym whole) known.invariant_of-self.counted;
+    }
+
+pub bitset-impl-BitsetStore-copy-returns {𝓁} : bitset-impl-BitsetStore-copy-returns-goal {𝓁}
+bitset-impl-BitsetStore-copy-returns known =
+    let ws = known.fields_of-self.words in
+    let whole : known.loop-i.words ≡ ws =
+        copied ws known.loop-i.words known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
+          known.loop-i.invariant.1 in
+    rw whole (sym known.fields_of-self.is)
+
+pub run-impl-RunStore-copy-loop-i-preserved {𝓁} : run-impl-RunStore-copy-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-copy-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? rs i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next rs i found)
+     ∙ ap (λ k. take k rs) (sym known.i.is))
+
+pub run-impl-RunStore-copy-invariant_of-result {𝓁} : run-impl-RunStore-copy-invariant_of-result-goal {𝓁}
+run-impl-RunStore-copy-invariant_of-result known =
+    let rs = known.fields_of-self.runs in
+    let whole : known.loop-i.runs ≡ rs =
+        copied rs known.loop-i.runs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
+          known.loop-i.invariant.1 in
+    record { ok = subst RunsOk (sym whole) known.invariant_of-self.ok; }
+
+pub run-impl-RunStore-copy-returns {𝓁} : run-impl-RunStore-copy-returns-goal {𝓁}
+run-impl-RunStore-copy-returns known =
+    let rs = known.fields_of-self.runs in
+    let whole : known.loop-i.runs ≡ rs =
+        copied rs known.loop-i.runs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
+          known.loop-i.invariant.1 in
+    rw whole (sym known.fields_of-self.is)
+
+-- Bitsets: word by word, and in each word bit by bit from the bottom, until
+-- no set bit is left.
+
+pub wv_in : (base w n : ℕ) → w % 2 ≡ 1 → word_values base w (suc n) ≡ [ base ] ++ word_values (suc base) (w / 2) n
+wv_in base w n odd =
+    let e : eqb (w % 2) 1 ≡ true = (eqb-eq-true_iff (w % 2) 1).1 odd in
+    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
+
+pub wv_out : (base w n : ℕ) → w % 2 ≢ 1 → word_values base w (suc n) ≡ word_values (suc base) (w / 2) n
+wv_out base w n even =
+    let e : eqb (w % 2) 1 ≡ false = (eqb-eq-false_iff (w % 2) 1).1 even in
+    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
+
+pub wv_zero : (base n : ℕ) → word_values base 0 n ≡ []
+wv_zero base zero = refl
+wv_zero base (suc n) = wv_out base 0 n (λ h. absurd (omega only (h))) ∙ wv_zero (suc base) n
+
+bit_in : (out out2 T : List ℕ) (i b w v : ℕ) → b < 64 → w % 2 ≡ 1 → v ≡ 64 * i + b → out2 ≡ out ++ [ v ]
+    → out ++ word_values (64 * i + b) w (64 - b) ≡ T
+    → out2 ++ word_values (64 * i + (b + 1)) (w / 2) (64 - (b + 1)) ≡ T
+bit_in out out2 T i b w v lt odd hv hp inv =
+    let m = 64 - (b + 1) in
+    let base = 64 * i + b in
+    let R = word_values (64 * i + (b + 1)) (w / 2) m in
+    let e1 : 64 - b ≡ suc m = omega only (lt) in
+    let e2 : suc base ≡ 64 * i + (b + 1) = omega in
+    let a : word_values base w (64 - b) ≡ [ v ] ++ R =
+        ap (word_values base w) e1 ∙ wv_in base w m odd
+        ∙ ap (λ c. [ base ] ++ word_values c (w / 2) m) e2
+        ∙ ap (λ c. [ c ] ++ R) (sym hv) in
+    ap (λ l. l ++ R) hp ∙ append_assoc out [ v ] R ∙ ap (λ l. out ++ l) (sym a) ∙ inv
+
+bit_out : (out out2 T : List ℕ) (i b w : ℕ) → b < 64 → w % 2 ≢ 1 → out2 ≡ out
+    → out ++ word_values (64 * i + b) w (64 - b) ≡ T
+    → out2 ++ word_values (64 * i + (b + 1)) (w / 2) (64 - (b + 1)) ≡ T
+bit_out out out2 T i b w lt even hp inv =
+    let m = 64 - (b + 1) in
+    let base = 64 * i + b in
+    let R = word_values (64 * i + (b + 1)) (w / 2) m in
+    let e1 : 64 - b ≡ suc m = omega only (lt) in
+    let e2 : suc base ≡ 64 * i + (b + 1) = omega in
+    let a : word_values base w (64 - b) ≡ R =
+        ap (word_values base w) e1 ∙ wv_out base w m even ∙ ap (λ c. word_values c (w / 2) m) e2 in
+    ap (λ l. l ++ R) hp ∙ ap (λ l. out ++ l) (sym a) ∙ inv
+
+pub bitset-impl-BitsetStore-to_vec-loop-b-init {𝓁} : bitset-impl-BitsetStore-to_vec-loop-b-init-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-b-init known =
+    let ws = known.fields_of-self.words in
+    let i = known.loop-i.i in
+    let w = known.element-value.value in
+    let found : get_elem? ws i ≡ Some w = grind only (known.element-value.is, known.deref-w.ensures.value) in
+    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
+    let lt : length (take i ws) ≡ i = length-take_of_le i ws (omega only (shape, known.loop-i-test.is)) in
+    let base : 0 + 64 * length (take i ws) ≡ 64 * i + 0 = omega only (lt) in
+    let sixty : 64 ≡ 64 - 0 = omega in
+    (omega,
+     ap (λ l. l ++ word_values (64 * i + 0) w (64 - 0)) known.loop-i.invariant.1
+     ∙ ap (λ c. words_values 0 (take i ws) ++ word_values c w (64 - 0)) (sym base)
+     ∙ ap (λ n. words_values 0 (take i ws) ++ word_values (0 + 64 * length (take i ws)) w n) (sym sixty)
+     ∙ sym (words_snoc 0 (take i ws) w)
+     ∙ ap (words_values 0) (sym (take_next ws i found)))
+
+pub bitset-impl-BitsetStore-to_vec-loop-b-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-b-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-b-preserved known =
+    let inv = known.loop-b.invariant in
+    let i = known.loop-i.i in
+    let b = known.loop-b.b in
+    let w = known.loop-b.w in
+    let lt : b < 64 = known.if-b-lt64.is in
+    let T = words_values 0 (take (i + 1) known.fields_of-self.words) in
+    rw (known.b.is, known.w.is)
+      (omega only (lt),
+       elim known.if-w-eq1.branch [
+         inl way ↦
+           bit_in known.loop-b.out known.if-w-eq1.out T i b w (i * 64 + b) lt way.if-w-eq1.is (omega)
+             (way.out-is ∙ way.push.ensures.value) inv.1
+       | inr way ↦ bit_out known.loop-b.out known.if-w-eq1.out T i b w lt way.if-w-eq1.is way.out-is inv.1
+       ])
+
+pub bitset-impl-BitsetStore-to_vec-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let inv = known.loop-b.invariant in
+    let i = known.loop-i.i in
+    let b = known.loop-b.b in
+    let w = known.loop-b.w in
+    let out = known.loop-b.out in
+    let rest : word_values (64 * i + b) w (64 - b) ≡ [] = elim known.not-then-b-lt64.branch [
+        inl way ↦
+          let e : 64 - b ≡ 0 = omega only (way.if-b-lt64.is, inv.0) in
+          ap (word_values (64 * i + b) w) e
+      | inr way ↦ ap (λ x. word_values (64 * i + b) x (64 - b)) way.if-w-ne0.is ∙ wv_zero (64 * i + b) (64 - b)
+      ] in
+    rw known.i.is
+      (omega only (known.loop-i-test.is),
+       sym (append-nil out) ∙ ap (λ l. out ++ l) (sym rest) ∙ inv.1)
+
+pub bitset-impl-BitsetStore-to_vec-returns {𝓁} : bitset-impl-BitsetStore-to_vec-returns-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-returns known =
+    let ws = known.fields_of-self.words in
+    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
+    let ta : take known.loop-i.i ws ≡ ws =
+        take_of_length-le ws (omega only (shape, known.loop-i-test.is, known.loop-i.invariant.0)) in
+    known.loop-i.invariant.1 ∙ ap (words_values 0) ta ∙ sym (ap values known.fields_of-self.is)
