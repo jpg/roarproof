@@ -2,26 +2,184 @@
 
 Formally verified Roaring bitmaps in [Rattle](https://github.com/anthropics/rattle).
 
-> **Status:** private, early. Nothing here is proven yet. Rattle itself is an
-> unmaintained research preview that only runs on x86-64 Linux; do not use this
-> library in production.
+> **Status:** early and private. We have [machine-checked proofs][containers]
+> for all three containers and the six conversions between them. Whole-bitmap
+> operations and the portable format are still ahead. Rattle is an unmaintained
+> research preview for x86-64 Linux. Do not use this library in production.
+
+## What is a Roaring bitmap?
+
+Imagine a job board where each listing has a number. To find open
+[design jobs in Paris](https://ceruleanjobs.com/search/?department=creative-design&location=paris),
+a search index can keep a set of listing IDs for each filter.
+
+```text
+design    { 7, 42, 65543 }
+Paris     {12, 42, 65543 }
+closed    {        65543 }
+```
+
+Listings 42 and 65543 appear in both `design` and `Paris`. That's the
+*intersection*. Subtract `closed` and only 42 survives. The index can
+answer the question without reading a single job description.
+
+A **bitmap** gives each possible ID one bit. A 1 means the ID is in the set.
+Intersection becomes a bitwise AND, which a CPU can do for many IDs at once.
+The catch is space. Covering all possible 32-bit IDs takes 512 MiB per filter,
+even if only three jobs match.
+
+**Roaring** divides that space into blocks of 65,536 IDs and skips empty
+blocks. The high 16 bits pick the block and the low 16 bits give the position
+inside it. ID 7 is at position 7 in block 0. ID 65543 is at position 7 in
+block 1. Each nonempty block gets its own choice of storage, called a
+*container*.
+
+| What's in the block | Container | [Portable size][format] excluding headers |
+|---|---|---|
+| A few scattered IDs | Array of sorted positions | 2 bytes per ID |
+| Many scattered IDs | Bitset with one bit per position | 8,192 bytes |
+| Stretches of consecutive IDs | Runs (start, length minus one) | 2 bytes plus 4 per run |
+
+At 4,096 IDs the array and bitset tie. Add one more distinct ID and the
+bitset is smaller. If all 65,536 IDs are present, a single run takes just
+6 bytes. The same index can use all three representations for one filter.
+
+## What is Rattle?
+
+[Rattle](https://github.com/anthropics/rattle) is a Rust-like systems
+programming language from Anthropic. You can give a function a *contract*
+that says what its caller must establish (`requires`) and what the function
+guarantees when it returns (`ensures`). You write those statements and their
+proofs in [AnTT][antt], Rattle's proof assistant.
+
+Here's the contract on [`Container::insert`](src/container.rt).
+
+```rattle
+pub fn insert(&mut self, x: u16) -> bool
+    ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+    ensures fresh { result ≡ not (specs.contains (specs.values self.old) x) }
+```
+
+The `values` clause says the new set is exactly the old set with `x` added.
+The `fresh` clause says we return `true` exactly when `x` was missing. Both
+must hold for every valid container, even when inserting `x` changes an
+array into a bitset.
+
+The container also promises to stay well formed. As a [test of the proof][test],
+we changed `< 4096` to `<= 4096` in the array insertion code. That would let
+an array grow to 4,097 entries. Rattle rejected the build.
+
+Rattle checks proofs at build time. Even an expression like `ids[i]` in
+plain Rattle requires [proof that the index is in bounds][bounds], so the
+CPU can skip that check. Rattle's verified compiler backends can carry a
+program's guarantees down to a model of x86-64 Linux. We still have to
+[trust][trust] the compiler front end, the proof checker and the machine
+model, and get the specification right.
+
+## Why prove a bitmap library?
+
+A search engine can be memory-safe and still show a closed job. One wrong
+bit in the subtraction above would put listing 65543 back in the results.
+
+With three container types on each side, intersection has nine possible
+pairings. We want to prove once that all nine return exactly the IDs in
+both inputs. A search engine written in Rattle could combine that fact with
+the rules for reading sets from disk and subtracting them to prove a simple
+statement about the entire query.
+
+```text
+id is in the result  ⇔  id is in design AND in Paris AND absent from closed
+```
+
+The same [set model](specs/Model.antt) works for filtering rows in a
+database or finding common neighbours in a graph. If an AI agent rewrites
+the intersection loop in assembly, it has to prove that the new loop meets
+the same contract. All three applications can keep their proofs.
+
+That leaves an important question for reviewers. Does the contract cover
+what the application needs? In our example, someone still has to establish
+that the `closed` set is up to date.
 
 ## What we intend to prove
 
 - **Set semantics.** Every operation (`add`, `remove`, `contains`, `and`, `or`,
   `andnot`, `xor`, cardinality, iteration) behaves exactly like the same
   operation on a mathematical set of 32-bit integers.
-- **Container invariants.** Array containers stay sorted and hold at most 4,096
-  values; bitset containers hold more than 4,096; run containers are sorted,
-  non-overlapping and non-adjacent. Conversions between them preserve the set.
-- **The portable format.** Serialization follows the
-  [Roaring format spec](https://github.com/RoaringBitmap/RoaringFormatSpec),
-  deserializing what we serialize gives back the same set, and validation
-  rejects every malformed input, so a validated buffer can then be read with no
-  further checks.
+- **Container invariants.** Arrays stay sorted and hold at most 4,096 values.
+  Bitsets hold more than 4,096. Runs are sorted, non-overlapping and
+  non-adjacent. Conversions preserve the set.
+- **The portable format.** Serialization follows the [Roaring format spec][format].
+  Reading what we write gives back the same set. Validation rejects malformed
+  input so readers can reuse the result while the bytes stay unchanged.
 
-Goals, not results: speed comparable to CRoaring, checked with randomized tests
-and benchmarks that use the portable format as common ground.
+## How fast could it be?
+
+We think we can match [CRoaring](https://github.com/RoaringBitmap/CRoaring)
+(C), [roaring-rs](https://github.com/RoaringBitmap/roaring-rs#simd) (Rust)
+and [Roaring for Go](https://github.com/RoaringBitmap/roaring) on dense
+intersections. Our best chance of beating all three is **encoding sorted,
+distinct IDs directly into portable bytes**. These are predictions. Some
+[current conversions][containers] still try all 65,536 positions, and we
+have no benchmark results yet.
+
+**Dense intersections.** SIMD stands for *single instruction, multiple data*.
+One AVX2 instruction can AND 256 membership bits at once. C and Rust offer
+intrinsics for these instructions, and Go can use [assembly][go-asm]. Rattle
+offers [SIMD vectors][simd] and lets us prove [handwritten assembly][asm]
+against the same contract as the ordinary loop. All four can issue the same
+instructions. Loading the inputs, counting the set bits and writing the
+result may cost more than the AND itself.
+
+**Writing an existing bitmap.** On x86-64, a bitset's words are already in
+the byte order the format calls for. Writing one can be as simple as copying
+8 KiB. Once memory bandwidth limits the copy, there's little room to win.
+
+**Building an index.** An indexer often has the IDs for a term in increasing
+order. A two-pass encoder could write them straight to their final
+destination, skipping the cost of building and copying a mutable bitmap.
+
+1. Count values and runs per block. Choose the layout and calculate the
+   offsets for the [header](specs/Format.antt).
+2. Write each container directly into its allotted space. Prove that every
+   write fits and that decoding the bytes gives back exactly the input IDs.
+
+There's a reason to plan the whole bitmap. Suppose 1,023 blocks hold one ID
+each and one block holds four consecutive IDs. Turning those four into a run
+saves 2 bytes. But the first run adds a flag bit for *every* block and
+shortens the fixed header by 4 bytes. The file **grows by 122 bytes**
+(`128 − 4 − 2`). Picking the smallest container every time can make a
+larger file.
+
+AVX2 could spot gaps by comparing eight 32-bit IDs with their predecessors
+at once. We'd have to prove the loop handles the last partial vector without
+reading past the end, and splits runs at block boundaries even when the IDs
+are consecutive, as 65,535 and 65,536 are.
+
+Sometimes we could skip the scan entirely. Suppose the caller has proved
+that 65,536 IDs are strictly increasing. If the first is 0 and the last is
+65,535, there's no room for a gap. Reading just those two IDs is enough to
+write a **15-byte bitmap** (9 bytes of headers and one 6-byte run). Any of
+the four languages can take that shortcut. With a Rattle `requires` clause,
+the build would reject a caller that couldn't prove the ordering. For
+untrusted input we'd have to check the order first.
+
+**How we'd test it.** In the general case, reading the input twice could
+erase the gain. We'd time all three workloads separately on the same CPU
+with sparse, dense and run-heavy data. For encoding we'd compare each
+library's bulk builder and writer, then give C the same two-pass algorithm
+to isolate the benefit of the design. We'd match input checks and compression
+settings, check that each library can read the others' output in randomized
+tests, and report time, allocations and output bytes.
+
+[containers]: docs/reports/03-containers.md
+[test]: docs/reports/03-containers.md#how-to-check-it
+[format]: https://github.com/RoaringBitmap/RoaringFormatSpec#general-layout
+[antt]: https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt
+[bounds]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#operators-need-proofs
+[trust]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md
+[simd]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#simd
+[asm]: https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/examples/zlib/README.md#inline-assembly
+[go-asm]: https://github.com/RoaringBitmap/roaring/blob/master/popcnt_avx2_amd64.go
 
 ## Milestones
 
@@ -37,6 +195,8 @@ and benchmarks that use the portable format as common ground.
 
 | Path | Contents |
 |---|---|
+| [`src/`](src/) | The Rattle implementation and its contracts |
+| [`proofs/`](proofs/) | Proofs of those contracts in AnTT |
 | `specs/` | The specification, in AnTT |
 | `docs/tasks/` | Briefs for agent runs, one per file |
 | `docs/reports/` | What each run did, what is still open, and how long it took |
