@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.given use array-impl-ArrayStore-search-given
+from Rattle.roarproof.specs.Lemmas.Arrays use Below
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+
+abbrev pub array-impl-ArrayStore-search {𝓁} : array-impl-ArrayStore-search-given {𝓁, _}
+array-impl-ArrayStore-search = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × Below now.x now.i now.fields_of-self.vals;
+  loop-i-measure = λ now. length now.fields_of-self.vals - now.i;
+}

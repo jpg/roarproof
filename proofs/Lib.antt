@@ -1,0 +1,18 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.roarproof.specs.Lemmas.Arrays use
+    after_absent, after_add, add_end, add_found, add_past, below_next, end_absent, found_contains, past_absent, remove_absent,
+    remove_found
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, by_cond, wf_add, wf_remove
+
+pub mod Array
+pub from Rattle.roarproof.crate.proofs.Array use
+    array-impl-ArrayStore-insert-returns-clause-values, array-impl-ArrayStore-remove-invariant_of-self,
+    array-impl-ArrayStore-search-loop-i-preserved
+
+pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
+    after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove)
