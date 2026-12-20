@@ -7,15 +7,56 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, bitset-impl-BitsetStore-to_array-given,
     bitset-impl-BitsetStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given
+    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
+    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given
 from Rattle.roarproof.specs.Containers use interval, runs_values, values
-from Rattle.roarproof.specs.Model use contains, filter
+from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
     ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+
+-- The merges: what is out, followed by the operation on what is left of the
+-- two lists, is the operation on the whole lists.
+
+abbrev pub merge-and {𝓁} : merge-and-given {𝓁, _}
+merge-and = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub merge-andnot {𝓁} : merge-andnot-given {𝓁, _}
+merge-andnot = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+abbrev pub merge-or {𝓁} : merge-or-given {𝓁, _}
+merge-or = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+  right = λ now. (length now.a.now ≤ now.i) × (now.j ≤ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+}
+
+abbrev pub merge-xor {𝓁} : merge-xor-given {𝓁, _}
+merge-xor = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+  right = λ now. (length now.a.now ≤ now.i) × (now.j ≤ length now.b.now)
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+}
 
 abbrev pub array-impl-ArrayStore-search {𝓁} : array-impl-ArrayStore-search-given {𝓁, _}
 array-impl-ArrayStore-search = record {

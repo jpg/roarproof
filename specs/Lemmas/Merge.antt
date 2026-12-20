@@ -131,16 +131,16 @@ head_both : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool
 head_both F f mem ff asc x s t hs ht =
     merge_block F f mem ff asc [ x ] s [ x ] t (tt, tt) hs.1 (tt, tt) ht.1 (hs.0, tt) (ht.0, tt) (hs.0, tt) (ht.0, tt)
 
-asc_and : (s t : List ℕ) → Ascending s → Ascending t → Ascending (and s t)
+pub asc_and : (s t : List ℕ) → Ascending s → Ascending t → Ascending (and s t)
 asc_and s t hs ht = ascending_filter (λ z. contains t z) s hs
 
-asc_andnot : (s t : List ℕ) → Ascending s → Ascending t → Ascending (andnot s t)
+pub asc_andnot : (s t : List ℕ) → Ascending s → Ascending t → Ascending (andnot s t)
 asc_andnot s t hs ht = ascending_filter (λ z. not (contains t z)) s hs
 
-asc_or : (s t : List ℕ) → Ascending s → Ascending t → Ascending (or s t)
+pub asc_or : (s t : List ℕ) → Ascending s → Ascending t → Ascending (or s t)
 asc_or s t hs ht = ascending_or s t ht
 
-asc_xor : (s t : List ℕ) → Ascending s → Ascending t → Ascending (xor s t)
+pub asc_xor : (s t : List ℕ) → Ascending s → Ascending t → Ascending (xor s t)
 asc_xor s t hs ht = ascending_or (andnot s t) (andnot t s) (ascending_filter (λ z. not (contains s z)) t ht)
 
 eqb_refl : (x : ℕ) → eqb x x ≡ true

@@ -14,3 +14,4 @@ pub mod Convert
 pub mod Stores
 pub mod Optimize
 pub mod Merge
+pub mod MergeAt

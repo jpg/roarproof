@@ -9,4 +9,5 @@
 pub mod array;
 pub mod bitset;
 pub mod container;
+pub mod merge;
 pub mod run;

@@ -52,6 +52,16 @@ pub from Rattle.roarproof.crate.proofs.Convert use
     run-impl-RunStore-to_array-loop-j-preserved, run-impl-RunStore-to_array-returns,
     run-impl-RunStore-to_bitset-loop-j-preserved, run-impl-RunStore-to_bitset-returns
 
+pub mod Merge
+pub from Rattle.roarproof.crate.proofs.Merge use
+    merge-and-loop-i-preserved, merge-and-returns-clause-values, merge-and-returns-clause-sorted,
+    merge-andnot-loop-i-preserved, merge-andnot-left-preserved, merge-andnot-returns-clause-values,
+    merge-andnot-returns-clause-sorted,
+    merge-or-loop-i-preserved, merge-or-left-preserved, merge-or-right-preserved,
+    merge-or-returns-clause-values, merge-or-returns-clause-sorted,
+    merge-xor-loop-i-preserved, merge-xor-left-preserved, merge-xor-right-preserved,
+    merge-xor-returns-clause-values, merge-xor-returns-clause-sorted
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
