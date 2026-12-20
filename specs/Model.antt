@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The set model: a finite set of naturals below a bound, as the sorted list of
+-- its distinct members. For a 32-bit set the bound is 2 ^ 32, and for the
+-- values of one container it is 2 ^ 16 (see Containers).
+--
+-- Equality of sets is equality of lists (see `ext` in Lemmas.Model),
+-- cardinality is `length`, and iteration yields the list itself.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, length, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌
+
+-- Every member satisfies `P`.
+abbrev pub All : (ℕ → Type 0) → List ℕ → Type 0
+All P [] = ⊤
+All P (x ∷ rest) = P x × All P rest
+
+-- Strictly increasing: each member is below every later one. This gives
+-- sorted and distinct at once.
+abbrev pub Ascending : List ℕ → Type 0
+Ascending [] = ⊤
+Ascending (x ∷ rest) = All (λ y. x < y) rest × Ascending rest
+
+-- A well-formed set of naturals below `bound`.
+abbrev pub WellFormed : ℕ → List ℕ → Type 0
+WellFormed bound s = Ascending s × All (λ y. y < bound) s
+
+-- A well-formed set of 32-bit integers.
+abbrev pub Set32 : List ℕ → Type 0
+Set32 s = WellFormed (2 ^ 32) s
+
+-- The operations. None of them needs its arguments to be well formed to be
+-- defined, and `contains` means what it says on any list.
+
+abbrev pub contains : List ℕ → ℕ → Bool
+contains [] _ = false
+contains (x ∷ rest) y = eqb y x || contains rest y
+
+-- Insert `x` at its place, or leave the set alone if it is there.
+abbrev pub add : ℕ → List ℕ → List ℕ
+add x [] = [ x ]
+add x (y ∷ rest) = cond (ltb x y) (x ∷ y ∷ rest) (cond (eqb x y) (y ∷ rest) (y ∷ add x rest))
+
+-- The members that pass `keep`, in order.
+abbrev pub filter : (ℕ → Bool) → List ℕ → List ℕ
+filter keep [] = []
+filter keep (x ∷ rest) = cond (keep x) (x ∷ filter keep rest) (filter keep rest)
+
+abbrev pub remove : ℕ → List ℕ → List ℕ
+remove x s = filter (λ y. not (eqb y x)) s
+
+abbrev pub and : List ℕ → List ℕ → List ℕ
+and s t = filter (λ y. contains t y) s
+
+abbrev pub andnot : List ℕ → List ℕ → List ℕ
+andnot s t = filter (λ y. not (contains t y)) s
+
+-- Add the members of `s` to `t` one at a time.
+abbrev pub or : List ℕ → List ℕ → List ℕ
+or [] t = t
+or (x ∷ rest) t = add x (or rest t)
+
+abbrev pub xor : List ℕ → List ℕ → List ℕ
+xor s t = or (andnot s t) (andnot t s)
+
+abbrev pub cardinality : List ℕ → ℕ
+cardinality s = length s
+
+-- What iteration yields, in order: the members, ascending.
+abbrev pub iterate : List ℕ → List ℕ
+iterate s = s

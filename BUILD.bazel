@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The roarproof crate. Task 02 gives it only its spec (specs/); src/lib.rt is a
+# stub that milestone 3 fills in.
+rattle_library(
+    name = "roarproof",
+    deps = ["@rattle//library/std"],
+)
