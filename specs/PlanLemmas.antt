@@ -17,7 +17,7 @@ from Rattle.roarproof.specs.Format use
     ContainerWriterForm, WriterForm, any, container_bytes, containers_bytes, encode, is_run, normalize,
     run_flags, to_bitset, write
 from Rattle.roarproof.specs.Lemmas.Containers use
-    combine_split, key_of_below, key_of_combine, low_of_below, low_of_combine
+    combine_split, container_wf, key_of_below, key_of_combine, low_of_below, low_of_combine
 from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes, length_le_bytes, length_runs_bytes
 from Rattle.roarproof.specs.Lemmas.Model use all_mono, and_true, by_cond, or_true, or_true_left, or_true_right
 from Rattle.roarproof.specs.Lemmas.Normalize use
@@ -127,3 +127,136 @@ mr_ok (x ∷ z ∷ t) wf =
           let s2 : (suc x ≡ z) ⊎ (suc x < z) = omega in
           let lt : suc (x + 0) < z = elim s2 [ inl p ↦ absurd (s p) | inr q ↦ omega ] in
           (omega, lt, ok)))
+
+-- Blocks are well formed
+
+abbrev pub BlocksOk : List (ℕ × List ℕ) → Type 0
+BlocksOk [] = ⊤
+BlocksOk (b ∷ bs) = WellFormed 65536 b.1 × (0 < length b.1) × BlocksOk bs
+
+pub all_left : (P : ℕ → Type 0) (s t : List ℕ) → All P (s ++ t) → All P s
+all_left P [] t _ = tt
+all_left P (x ∷ s) t h = (h.0, all_left P s t h.1)
+
+all_shift_above : (x k : ℕ) (vs : List ℕ) → All (λ y. x < y) (shift k vs) → key_of x ≡ k
+    → All (λ v. low_of x < v) vs
+all_shift_above x k [] _ _ = tt
+all_shift_above x k (v ∷ vs) h e = (let a = h.0 in omega, all_shift_above x k vs h.1 e)
+
+first_key : (x k : ℕ) (vs rest : List ℕ) → 0 < length vs → All (λ v. v < 65536) vs
+    → All (λ y. x < y) (shift k vs ++ rest) → key_of x ≤ k
+first_key x k [] rest ne _ _ = absurd (omega)
+first_key x k (v ∷ vs) rest ne b h = let a = h.0 in let c = b.0 in omega
+
+put_ok : (x : ℕ) (bs : List (ℕ × List ℕ)) → x < 2 ^ 32 → All (λ y. x < y) (block_values bs)
+    → Ascending (block_keys bs) → All (λ k. k < 65536) (block_keys bs) → BlocksOk bs
+    → Ascending (block_keys (put_id x bs)) × All (λ k. k < 65536) (block_keys (put_id x bs)) × BlocksOk (put_id x bs)
+put_ok x [] lt above asc below ok = ((tt, tt), (key_of_below x lt, tt), (((tt, tt), (low_of_below x, tt)), omega, tt))
+put_ok x (b ∷ bs) lt above asc below ok =
+    by_cond (λ L. Ascending (block_keys L) × All (λ k. k < 65536) (block_keys L) × BlocksOk L)
+      (eqb (key_of x) b.0) ((b.0, low_of x ∷ b.1) ∷ bs) ((key_of x, [ low_of x ]) ∷ b ∷ bs)
+      (λ e.
+        let k : key_of x ≡ b.0 = (eqb-eq-true_iff (key_of x) b.0).0 e in
+        let up = all_shift_above x b.0 b.1 (all_left (λ y. x < y) (shift b.0 b.1) (block_values bs) above) k in
+        (asc, below, (((up, ok.0.0), (low_of_below x, ok.0.1)), omega, ok.2)))
+      (λ e.
+        let k : key_of x ≢ b.0 = (eqb-eq-false_iff (key_of x) b.0).0 e in
+        let le = first_key x b.0 b.1 (block_values bs) ok.1 ok.0.1 above in
+        let lt2 : key_of x < b.0 = let s2 : (key_of x ≡ b.0) ⊎ (key_of x < b.0) = omega in
+            elim s2 [ inl p ↦ absurd (k p) | inr q ↦ q ] in
+        ( ((lt2, all_mono (λ y. b.0 < y) (λ y. key_of x < y) (λ y h. omega) (block_keys bs) asc.0), asc)
+        , (key_of_below x lt, below)
+        , (((tt, tt), (low_of_below x, tt)), omega, ok)))
+
+-- Strictly increasing 32-bit IDs give strictly increasing 16-bit keys and
+-- well-formed blocks.
+pub blocks_ok : (ids : List ℕ) → Ascending ids → All (λ y. y < 2 ^ 32) ids
+    → Ascending (block_keys (blocks ids)) × All (λ k. k < 65536) (block_keys (blocks ids)) × BlocksOk (blocks ids)
+blocks_ok [] _ _ = (tt, tt, tt)
+blocks_ok (x ∷ rest) asc lt =
+    let ih = blocks_ok rest asc.1 lt.1 in
+    put_ok x (blocks rest) lt.0 (subst (All (λ y. x < y)) (sym (blocks_values rest)) asc.0) ih.0 ih.1 ih.2
+
+-- A bitmap's blocks
+
+abbrev pub kv : Bitmap → List (ℕ × List ℕ)
+kv [] = []
+kv (e ∷ rest) = (e.0, values e.1) ∷ kv rest
+
+abbrev pub starts_key : ℕ → List ℕ → Bool
+starts_key k [] = false
+starts_key k (y ∷ _) = eqb (key_of y) k
+
+pub blocks_head : (y : ℕ) (t : List ℕ)
+    → (b : ℕ × List ℕ) × (bs : List (ℕ × List ℕ)) × (blocks (y ∷ t) ≡ b ∷ bs) × (b.0 ≡ key_of y)
+blocks_head y t = go (blocks t)
+  where
+    go : (X : List (ℕ × List ℕ))
+        → (b : ℕ × List ℕ) × (bs : List (ℕ × List ℕ)) × (put_id y X ≡ b ∷ bs) × (b.0 ≡ key_of y)
+    go [] = ((key_of y, [ low_of y ]), [], refl, refl)
+    go (c ∷ cs) =
+        by_cond (λ L. (b : ℕ × List ℕ) × (bs : List (ℕ × List ℕ)) × (L ≡ b ∷ bs) × (b.0 ≡ key_of y))
+          (eqb (key_of y) c.0) ((c.0, low_of y ∷ c.1) ∷ cs) ((key_of y, [ low_of y ]) ∷ c ∷ cs)
+          (λ e. ((c.0, low_of y ∷ c.1), cs, refl, sym ((eqb-eq-true_iff (key_of y) c.0).0 e)))
+          (λ _. ((key_of y, [ low_of y ]), c ∷ cs, refl, refl))
+
+pub put_same : (x : ℕ) (b : ℕ × List ℕ) (bs : List (ℕ × List ℕ)) → key_of x ≡ b.0
+    → put_id x (b ∷ bs) ≡ (b.0, low_of x ∷ b.1) ∷ bs
+put_same x b bs e =
+    ap (λ c. cond c ((b.0, low_of x ∷ b.1) ∷ bs) ((key_of x, [ low_of x ]) ∷ b ∷ bs))
+      ((eqb-eq-true_iff (key_of x) b.0).1 e)
+
+pub put_new : (x : ℕ) (b : ℕ × List ℕ) (bs : List (ℕ × List ℕ)) → key_of x ≢ b.0
+    → put_id x (b ∷ bs) ≡ (key_of x, [ low_of x ]) ∷ b ∷ bs
+put_new x b bs e =
+    ap (λ c. cond c ((b.0, low_of x ∷ b.1) ∷ bs) ((key_of x, [ low_of x ]) ∷ b ∷ bs))
+      ((eqb-eq-false_iff (key_of x) b.0).1 e)
+
+-- A block in front of IDs of another key.
+pub blocks_append : (k : ℕ) (vs ys : List ℕ) → 0 < length vs → All (λ v. v < 65536) vs
+    → starts_key k ys ≡ false → blocks (shift k vs ++ ys) ≡ (k, vs) ∷ blocks ys
+blocks_append k [] ys ne _ _ = absurd (omega)
+blocks_append k (v ∷ []) [] ne b apart =
+    let ek = key_of_combine k v b.0 in
+    let el = low_of_combine k v b.0 in
+    ap (λ k2. (k2, [ low_of (combine k v) ]) ∷ []) ek ∙ ap (λ l2. (k, [ l2 ]) ∷ []) el
+blocks_append k (v ∷ []) (y ∷ t) ne b apart =
+    let ek = key_of_combine k v b.0 in
+    let el = low_of_combine k v b.0 in
+    let h = blocks_head y t in
+    let differs : key_of (combine k v) ≢ h.0.0 = λ p.
+        let q : eqb (key_of y) k ≡ true = (eqb-eq-true_iff (key_of y) k).1 (sym h.3 ∙ sym p ∙ ek) in
+        false≢true (sym apart ∙ q) in
+    ap (put_id (combine k v)) h.2
+    ∙ put_new (combine k v) h.0 h.1 differs
+    ∙ ap (λ k2. (k2, [ low_of (combine k v) ]) ∷ h.0 ∷ h.1) ek ∙ ap (λ l2. (k, [ l2 ]) ∷ h.0 ∷ h.1) el
+    ∙ ap (λ L. (k, [ v ]) ∷ L) (sym h.2)
+blocks_append k (v ∷ v2 ∷ vs) ys ne b apart =
+    let ek = key_of_combine k v b.0 in
+    let el = low_of_combine k v b.0 in
+    let ih = blocks_append k (v2 ∷ vs) ys (omega) b.1 apart in
+    ap (put_id (combine k v)) ih
+    ∙ put_same (combine k v) (k, v2 ∷ vs) (blocks ys) ek
+    ∙ ap (λ l2. (k, l2 ∷ v2 ∷ vs) ∷ blocks ys) el
+
+shift_start : (k k2 : ℕ) (vs rest : List ℕ) → 0 < length vs → All (λ v. v < 65536) vs → k < k2
+    → starts_key k (shift k2 vs ++ rest) ≡ false
+shift_start k k2 [] rest ne _ _ = absurd (omega)
+shift_start k k2 (v ∷ vs) rest ne b lt =
+    let ek = key_of_combine k2 v b.0 in
+    (eqb-eq-false_iff (key_of (combine k2 v)) k).1 (λ p. let q = p in omega)
+
+values_start : (k : ℕ) (bm : Bitmap) → All (λ k2. k < k2) (keys bm) → ContainersOk bm
+    → starts_key k (bitmap_values bm) ≡ false
+values_start k [] _ _ = refl
+values_start k (e ∷ rest) above ok =
+    shift_start k e.0 (values e.1) (bitmap_values rest) ok.1 (container_wf e.1 ok.0).1 above.0
+
+-- A well-formed bitmap's blocks are its keys and their values.
+pub blocks_of_bitmap : (bm : Bitmap) → BitmapOk bm → blocks (bitmap_values bm) ≡ kv bm
+blocks_of_bitmap [] _ = refl
+blocks_of_bitmap (e ∷ rest) ok =
+    let okr : BitmapOk rest = (ok.0.1, ok.1.1, ok.2.2) in
+    blocks_append e.0 (values e.1) (bitmap_values rest) ok.2.1 (container_wf e.1 ok.2.0).1
+      (values_start e.0 rest ok.0.0 ok.2.2)
+    ∙ ap (λ L. (e.0, values e.1) ∷ L) (blocks_of_bitmap rest okr)
