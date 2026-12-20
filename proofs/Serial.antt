@@ -1,0 +1,160 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The writers and readers of the portable format (src/serial.rt), and
+-- `RoaringBitmap`'s serialization.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Serial ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    serial-put_u16-returns-goal, serial-put_u32-returns-goal, serial-put_u64-returns-goal,
+    array-impl-ArrayStore-write_to-loop-i-init-goal, array-impl-ArrayStore-write_to-loop-i-preserved-goal,
+    array-impl-ArrayStore-write_to-returns-goal,
+    bitset-impl-BitsetStore-write_to-loop-i-init-goal, bitset-impl-BitsetStore-write_to-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-write_to-returns-goal,
+    run-impl-RunStore-write_to-loop-i-init-goal, run-impl-RunStore-write_to-loop-i-preserved-goal,
+    run-impl-RunStore-write_to-returns-goal, container-impl-Container-byte_len-returns-goal
+from Rattle.roarproof.specs.Containers use array, bitset, run, values
+from Rattle.roarproof.specs.Format use all_le_bytes, container_bytes, le_bytes, runs_bytes
+from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes, length_le_bytes, length_runs_bytes
+from Rattle.roarproof.specs.Lemmas.Runs use runs_of
+from Rattle.roarproof.specs.Lemmas.Stores use words_of
+from native.List use length-append
+from std.Logic use inl, inr
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_end, all_le_step, le4_split, le8_split, runs_end, runs_step
+from native.List use get_elem?
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub serial-put_u16-returns {𝓁} : serial-put_u16-returns-goal {𝓁}
+serial-put_u16-returns known =
+    known.push-2.ensures.value
+    ∙ ap (λ l. l ++ [ (known.args.v / 256) % 256 ]) known.push.ensures.value
+    ∙ append_assoc known.args.out.old [ known.args.v % 256 ] [ (known.args.v / 256) % 256 ]
+
+pub serial-put_u32-returns {𝓁} : serial-put_u32-returns-goal {𝓁}
+serial-put_u32-returns known =
+    let v = known.args.v in
+    known.put_u16-2.ensures.value
+    ∙ ap (λ l. l ++ le_bytes 2 (v / 65536)) known.put_u16.ensures.value
+    ∙ append_assoc known.args.out.old (le_bytes 2 (v % 65536)) (le_bytes 2 (v / 65536))
+    ∙ ap (λ l. known.args.out.old ++ l) (sym (le4_split v))
+
+pub serial-put_u64-returns {𝓁} : serial-put_u64-returns-goal {𝓁}
+serial-put_u64-returns known =
+    let v = known.args.v in
+    known.put_u32-2.ensures.value
+    ∙ ap (λ l. l ++ le_bytes 4 (v / 4294967296)) known.put_u32.ensures.value
+    ∙ append_assoc known.args.out.old (le_bytes 4 (v % 4294967296)) (le_bytes 4 (v / 4294967296))
+    ∙ ap (λ l. known.args.out.old ++ l) (sym (le8_split v))
+
+-- The stores' writers
+
+pub array-impl-ArrayStore-write_to-loop-i-init {𝓁} : array-impl-ArrayStore-write_to-loop-i-init-goal {𝓁}
+array-impl-ArrayStore-write_to-loop-i-init known = (omega, sym (append-nil known.args.out.old))
+
+pub array-impl-ArrayStore-write_to-loop-i-preserved {𝓁} : array-impl-ArrayStore-write_to-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-write_to-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let v = known.element-value.value in
+    let found : get_elem? vals known.loop-i.i ≡ Some v =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let eq = known.put_u16.ensures.value
+        ∙ all_le_step 2 known.args.out.old vals known.loop-i.out known.loop-i.i v found known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+pub array-impl-ArrayStore-write_to-returns {𝓁} : array-impl-ArrayStore-write_to-returns-goal {𝓁}
+array-impl-ArrayStore-write_to-returns known =
+    let vals = known.fields_of-self.vals in
+    known.end-out
+    ∙ all_le_end 2 known.args.out.old vals known.loop-i.out known.loop-i.i
+        (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
+    ∙ ap (λ c. known.args.out.old ++ container_bytes c) (sym known.fields_of-self.is)
+
+pub bitset-impl-BitsetStore-write_to-loop-i-init {𝓁} : bitset-impl-BitsetStore-write_to-loop-i-init-goal {𝓁}
+bitset-impl-BitsetStore-write_to-loop-i-init known = (omega, sym (append-nil known.args.out.old))
+
+pub bitset-impl-BitsetStore-write_to-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-write_to-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-write_to-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let v = known.element-value.value in
+    let found : get_elem? ws known.loop-i.i ≡ Some v =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let eq = known.put_u64.ensures.value
+        ∙ all_le_step 8 known.args.out.old ws known.loop-i.out known.loop-i.i v found known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+pub bitset-impl-BitsetStore-write_to-returns {𝓁} : bitset-impl-BitsetStore-write_to-returns-goal {𝓁}
+bitset-impl-BitsetStore-write_to-returns known =
+    let ws = known.fields_of-self.words in
+    known.end-out
+    ∙ all_le_end 8 known.args.out.old ws known.loop-i.out known.loop-i.i
+        (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
+    ∙ ap (λ c. known.args.out.old ++ container_bytes c) (sym known.fields_of-self.is)
+
+pub run-impl-RunStore-write_to-loop-i-init {𝓁} : run-impl-RunStore-write_to-loop-i-init-goal {𝓁}
+run-impl-RunStore-write_to-loop-i-init known =
+    let rs = known.fields_of-self.runs in
+    ( omega
+    , known.put_u16.ensures.value
+      ∙ ap (λ n. known.args.out.old ++ le_bytes 2 n) known.len.ensures.value
+      ∙ sym (append-nil (known.args.out.old ++ le_bytes 2 (length rs))) )
+
+pub run-impl-RunStore-write_to-loop-i-preserved {𝓁} : run-impl-RunStore-write_to-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-write_to-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let found : get_elem? rs known.loop-i.i ≡ Some r =
+        grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let eq = known.put_u16-3.ensures.value
+        ∙ ap (λ l. l ++ le_bytes 2 r.1) known.put_u16-2.ensures.value
+        ∙ runs_step (known.args.out.old ++ le_bytes 2 (length rs)) known.loop-i.out rs known.loop-i.i r found
+            known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len-2.ensures.value), eq)
+
+pub run-impl-RunStore-write_to-returns {𝓁} : run-impl-RunStore-write_to-returns-goal {𝓁}
+run-impl-RunStore-write_to-returns known =
+    let rs = known.fields_of-self.runs in
+    let old = known.args.out.old in
+    known.end-out
+    ∙ runs_end (old ++ le_bytes 2 (length rs)) known.loop-i.out rs known.loop-i.i
+        (omega only (known.loop-i-test.is, known.len-2.ensures.value)) known.loop-i.invariant.1
+    ∙ append_assoc old (le_bytes 2 (length rs)) (runs_bytes rs)
+    ∙ ap (λ c. old ++ container_bytes c) (sym known.fields_of-self.is)
+
+-- Containers
+
+pub container-impl-Container-byte_len-returns {𝓁} : container-impl-Container-byte_len-returns-goal {𝓁}
+container-impl-Container-byte_len-returns known =
+    elim known.match-store.branch [
+      inl way ↦
+        let a = way.in-Array.field-0 in
+        let s : known.args.self.now ≡ array (values a) =
+            known.fields_of-self.is ∙ way.in-Array.is ∙ way.check.ensures.value.0 in
+        way.value-is ∙ ap (λ n. 2 * n) way.len.ensures.value
+        ∙ sym (length_all_le_bytes 2 (values a)) ∙ ap (λ c. length (container_bytes c)) (sym s)
+    | inr (inl way) ↦
+        let b = way.in-Bitset.field-0 in
+        let c = way.check-in-Bitset.ensures.value in
+        let s : known.args.self.now ≡ bitset (words_of b) = known.fields_of-self.is ∙ way.in-Bitset.is ∙ c.0 in
+        let l = length_all_le_bytes 8 (words_of b) in
+        let n = c.1 in
+        way.value-is ∙ (let e : 8192 ≡ length (all_le_bytes 8 (words_of b)) = omega in e)
+        ∙ ap (λ c. length (container_bytes c)) (sym s)
+    | inr (inr way) ↦
+        let r = way.in-Run.field-0 in
+        let s : known.args.self.now ≡ run (runs_of r) =
+            known.fields_of-self.is ∙ way.in-Run.is ∙ way.check-in-Run.ensures.value.0 in
+        let a = length-append (le_bytes 2 (length (runs_of r))) (runs_bytes (runs_of r)) in
+        let b = length_le_bytes 2 (length (runs_of r)) in
+        let c = length_runs_bytes (runs_of r) in
+        let d = way.runs_len.ensures.value in
+        way.value-is
+        ∙ (let e : 2 + 4 * way.runs_len.result ≡ length (le_bytes 2 (length (runs_of r)) ++ runs_bytes (runs_of r)) =
+            omega in e)
+        ∙ ap (λ c. length (container_bytes c)) (sym s)
+    ]

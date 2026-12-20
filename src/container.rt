@@ -233,6 +233,59 @@ impl Container {
         Container::from_sorted(self.to_vec())
     }
 
+    /// Is this a run container?
+    #[total]
+    pub fn is_run(&self) -> bool
+        ensures { result ≡ specs.is_run self.now }
+    {
+        match &self.store {
+            Store::Array(a) => {
+                a.check();
+                false
+            }
+            Store::Bitset(b) => {
+                b.check();
+                false
+            }
+            Store::Run(r) => {
+                r.check();
+                true
+            }
+        }
+    }
+
+    /// How many bytes the format takes for this container.
+    #[total]
+    pub fn byte_len(&self) -> usize
+        ensures { result ≡ length (specs.container_bytes self.now) }
+    {
+        match &self.store {
+            Store::Array(a) => {
+                a.check();
+                2 * a.len()
+            }
+            Store::Bitset(b) => {
+                b.check();
+                8192
+            }
+            Store::Run(r) => {
+                r.check();
+                2 + 4 * r.runs_len()
+            }
+        }
+    }
+
+    /// Appends the container's bytes in the format.
+    pub fn write_to(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
+    {
+        match &self.store {
+            Store::Array(a) => a.write_to(out),
+            Store::Bitset(b) => b.write_to(out),
+            Store::Run(r) => r.write_to(out),
+        }
+    }
+
     /// Is this an array?
     #[total]
     fn is_array(&self) -> bool {

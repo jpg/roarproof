@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Words in the portable format: little endian, as `specs.le_bytes` writes
+//! them.
+
+use std::vec::Vec;
+
+/// Appends `v` in two bytes.
+#[total]
+pub fn put_u16(out: &mut Vec<u8>, v: u16)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 2 v }
+{
+    out.push((v % 256) as u8);
+    out.push(((v / 256) % 256) as u8);
+}
+
+/// Appends `v` in four bytes.
+#[total]
+pub fn put_u32(out: &mut Vec<u8>, v: u32)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 4 v }
+{
+    put_u16(out, (v % 65536) as u16);
+    put_u16(out, (v / 65536) as u16);
+}
+
+/// Appends `v` in eight bytes.
+#[total]
+pub fn put_u64(out: &mut Vec<u8>, v: u64)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 8 v }
+{
+    put_u32(out, (v % 4294967296) as u32);
+    put_u32(out, (v / 4294967296) as u32);
+}

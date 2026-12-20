@@ -102,6 +102,22 @@ impl RunStore {
         }
     }
 
+    /// Appends the number of runs, then each run's start and length minus one,
+    /// two bytes each (`specs.container_bytes`).
+    pub fn write_to(&self, out: &mut Vec<u8>)
+        requires { length (runs_of self.now) ≤ 2047 }
+        ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
+    {
+        crate::serial::put_u16(out, self.runs.len() as u16);
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            crate::serial::put_u16(out, s);
+            crate::serial::put_u16(out, l);
+            i += 1;
+        }
+    }
+
     /// Whether run `i - 1` ends just before `x`.
     #[total]
     fn joins_prev(&self, i: usize, x: u16) -> bool

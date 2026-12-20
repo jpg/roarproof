@@ -120,6 +120,16 @@ pub from Rattle.roarproof.crate.proofs.BitmapOps use
     bitmap-impl-RoaringBitmap-andnot-loop-i-preserved, bitmap-impl-RoaringBitmap-andnot-left-preserved,
     bitmap-impl-RoaringBitmap-andnot-returns
 
+pub mod Serial
+pub from Rattle.roarproof.crate.proofs.Serial use
+    serial-put_u16-returns, serial-put_u32-returns, serial-put_u64-returns,
+    array-impl-ArrayStore-write_to-loop-i-init, array-impl-ArrayStore-write_to-loop-i-preserved,
+    array-impl-ArrayStore-write_to-returns,
+    bitset-impl-BitsetStore-write_to-loop-i-init, bitset-impl-BitsetStore-write_to-loop-i-preserved,
+    bitset-impl-BitsetStore-write_to-returns,
+    run-impl-RunStore-write_to-loop-i-init, run-impl-RunStore-write_to-loop-i-preserved,
+    run-impl-RunStore-write_to-returns, container-impl-Container-byte_len-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
