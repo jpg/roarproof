@@ -41,6 +41,7 @@ impl Model for Container {
 }
 
 impl Container {
+    #[total]
     pub fn new() -> Container
         ensures { specs.values result ≡ [] }
     {
@@ -60,6 +61,7 @@ impl Container {
         }
     }
 
+    #[total]
     pub fn len(&self) -> usize
         ensures { result ≡ length (specs.values self.now) }
     {
