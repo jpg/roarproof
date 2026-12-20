@@ -72,6 +72,12 @@ SHA-256 in the report.
 - *Counts:* the libraries' count-only calls (`roaring_bitmap_and_cardinality`,
   `intersection_len`, `AndCardinality`), and roarproof's `and_len`, which task
   06a adds: it counts without building the result.
+- *In place (from task 06d):* the same successive operations through each
+  library's in-place call: CRoaring's `roaring_bitmap_and_inplace`,
+  `_or_inplace`, `_xor_inplace` and `_andnot_inplace`; roaring-rs's `&=`, `|=`,
+  `^=` and `-=`; and Go's `And`, `Or`, `Xor` and `AndNot` methods. Each pass
+  works on copies of the inputs, made before it and outside the timed region.
+  roarproof has no in-place calls, so its usual time stands beside these.
 
 **2. Writing an existing bitmap**
 - Bitmaps are built (and run-optimized) before timing. The timed part:
@@ -130,3 +136,10 @@ SHA-256 in the report.
 The README's tables, filled in: the medians, then a line per table on the
 minimum and maximum, the CPU model, the seed and the input hashes. Targets stay
 as they were pencilled in; the "What we found" lines are written last.
+
+**The overall number,** from task 06d on: over every comparison, the geometric
+mean of roarproof's median time divided by the fastest library's, counting
+each build of CRoaring as a library. Give it per workload too, and divided by
+each library's time. For writing, divide times, not GB/s. A second number
+takes, for the successive operations, each library's faster call, usual or in
+place.

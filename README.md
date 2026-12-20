@@ -408,10 +408,11 @@ costs here. _To come (task 06b)._
 5. **Portable format:** validation and round-trip proofs. Go public here.
    *Done* ([report][serial]).
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
-   benchmarks. *In progress* as three tasks:
+   benchmarks. *In progress* as four tasks:
    [benchmarks](docs/tasks/06a-benchmarks.md) first, then
-   [the direct encoder](docs/tasks/06b-direct-encoder.md) and
-   [dense kernels](docs/tasks/06c-dense-kernels.md).
+   [the direct encoder](docs/tasks/06b-direct-encoder.md),
+   [dense kernels](docs/tasks/06c-dense-kernels.md), and
+   [array and run kernels](docs/tasks/06d-array-run-kernels.md).
 
 ## Layout
 
