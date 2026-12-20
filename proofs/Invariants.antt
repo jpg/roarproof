@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given,run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
+    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given, run-impl-RunStore-and_runs-given,run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
     bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
     merge-and-given, merge-and_len-given,merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
@@ -54,7 +54,7 @@ from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
 from Rattle.roarproof.specs.Containers use
     BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
 from Rattle.roarproof.specs.Format use WriterForm
-from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
+from Rattle.roarproof.specs.Model use All, and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
@@ -372,6 +372,16 @@ run-impl-RunStore-and_len_merge = record {
       × (now.count + length (and (runs_values (drop now.i now.fields_of-self.runs))
           (runs_values (drop now.j now.fields_of-other.runs)))
         ≡ length (and (runs_values now.fields_of-self.runs) (runs_values now.fields_of-other.runs)));
+}
+
+abbrev pub run-impl-RunStore-and_runs {𝓁} : run-impl-RunStore-and_runs-given {𝓁, _}
+run-impl-RunStore-and_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × (values now.out ++ and (runs_values (drop now.i now.fields_of-self.runs))
+          (runs_values (drop now.j now.fields_of-other.runs))
+        ≡ and (runs_values now.fields_of-self.runs) (runs_values now.fields_of-other.runs))
+      × All (λ y. All (λ z. y + 1 < z) (and (runs_values (drop now.i now.fields_of-self.runs))
+          (runs_values (drop now.j now.fields_of-other.runs)))) (values now.out);
 }
 
 abbrev pub run-impl-RunStore-to_vec {𝓁} : run-impl-RunStore-to_vec-given {𝓁, _}

@@ -244,6 +244,55 @@ impl RunStore {
         count
     }
 
+    /// Adds the run from `s` to `s + l`, which starts at least two above
+    /// every value, at the end.
+    pub(crate) fn push_run(&mut self, s: u16, l: u16)
+        requires { specs.All (λ y. y + 1 < s) (specs.values self.old) }
+        requires { s + l < 65536 }
+        ensures values { specs.values self.new ≡ specs.values self.old ++ specs.interval s (l + 1) }
+    {
+        self.runs.push((s, l));
+    }
+
+    /// The values both run stores hold, as runs, by one walk over both lists
+    /// of runs: each overlap of two runs is a run of the result, and the run
+    /// that ends first is done.
+    pub(crate) fn and_runs(&self, other: &RunStore) -> RunStore
+        ensures { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
+    {
+        // Reading a field lets the proof see the other store's invariant.
+        let _ = other.runs.len();
+        let mut out = RunStore::new();
+        let mut i = 0;
+        let mut j = 0;
+        while i < self.runs.len() && j < other.runs.len() {
+            let (sa, la) = self.runs[i];
+            let (sb, lb) = other.runs[j];
+            let a = sa as u32;
+            let b = sb as u32;
+            let ea = a + la as u32;
+            let eb = b + lb as u32;
+            if ea < b {
+                i += 1;
+            } else if eb < a {
+                j += 1;
+            } else {
+                let lo = if a < b { b } else { a };
+                let hi = if ea < eb { ea } else { eb };
+                out.push_run(lo as u16, (hi - lo) as u16);
+                if ea < eb {
+                    i += 1;
+                } else if eb < ea {
+                    j += 1;
+                } else {
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        out
+    }
+
     /// Appends the number of runs, then each run's start and length minus one,
     /// two bytes each (`specs.container_bytes`).
     pub fn write_to(&self, out: &mut Vec<u8>)

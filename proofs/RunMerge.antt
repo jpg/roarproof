@@ -13,9 +13,18 @@ from RattleGenerated.Prelude use
     ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
     run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a-goal,
-    run-impl-RunStore-and_len_merge-loop-i-preserved-goal, run-impl-RunStore-and_len_merge-returns-goal
+    run-impl-RunStore-and_len_merge-loop-i-preserved-goal, run-impl-RunStore-and_len_merge-returns-goal,
+    run-impl-RunStore-push_run-invariant_of-self-goal, run-impl-RunStore-push_run-returns-clause-values-goal,
+    run-impl-RunStore-and_runs-push_run-requires-goal, run-impl-RunStore-and_runs-loop-i-preserved-goal,
+    run-impl-RunStore-and_runs-returns-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.roarproof.crate.proofs.AndLen use length_filter
+from Rattle.roarproof.crate.proofs.AndLen use length_filter, run_fits
+from Rattle.roarproof.specs.Containers use StartsAfter
+from Rattle.roarproof.specs.Lemmas.Merge use asc_and
+from Rattle.roarproof.specs.Lemmas.Model use by_cond, contains_and, ext
+from Rattle.roarproof.specs.Lemmas.Normalize use contains_interval
+from Rattle.roarproof.specs.Lemmas.Runs use runs_values_append
+from std.List use append-nil, append_assoc
 from Rattle.roarproof.crate.proofs.RunCount use below_count, below_span, span_all, span_none, span_part
 from Rattle.roarproof.specs.Containers use RunsOk, interval, runs_values, values
 from Rattle.roarproof.specs.Lemmas.Containers use interval_all, interval_ascending, runs_after, runs_ascending
@@ -99,18 +108,22 @@ drop_second X J Y q hX hJ =
 
 -- A first stretch at or below `e`, against a second list whose rest is above
 -- `e`: what it shares is what it shares with the second list's first stretch.
-take_first : (I X J Y : List ℕ) (e : ℕ) → All (λ y. y ≤ e) I → All (λ z. e < z) Y
-    → length (and (I ++ X) (J ++ Y)) ≡ length (and I J) + length (and X (J ++ Y))
-take_first I X J Y e hI hY =
+take_first_l : (I X J Y : List ℕ) (e : ℕ) → All (λ y. y ≤ e) I → All (λ z. e < z) Y
+    → and (I ++ X) (J ++ Y) ≡ and I J ++ and X (J ++ Y)
+take_first_l I X J Y e hI hY =
     let fs : filter (λ y. contains (J ++ Y) y) I ≡ filter (λ y. contains J y) I =
         filter_same (λ y. contains (J ++ Y) y) (λ y. contains J y) I
           (all_mono (λ y. y ≤ e) (λ y. contains (J ++ Y) y ≡ contains J y)
             (λ y h. contains_append J Y y
               ∙ ap (λ b. contains J y || b) (not_in Y y (λ z. e < z) hY (λ g. omega only (h, g)))
               ∙ or_false (contains J y)) I hI) in
-    ap length (filter_append (λ y. contains (J ++ Y) y) I X
-      ∙ ap (λ l. l ++ filter (λ y. contains (J ++ Y) y) X) fs)
-    ∙ length-append (and I J) (and X (J ++ Y))
+    filter_append (λ y. contains (J ++ Y) y) I X
+    ∙ ap (λ l. l ++ filter (λ y. contains (J ++ Y) y) X) fs
+
+take_first : (I X J Y : List ℕ) (e : ℕ) → All (λ y. y ≤ e) I → All (λ z. e < z) Y
+    → length (and (I ++ X) (J ++ Y)) ≡ length (and I J) + length (and X (J ++ Y))
+take_first I X J Y e hI hY =
+    ap length (take_first_l I X J Y e hI hY) ∙ length-append (and I J) (and X (J ++ Y))
 
 lc : (X Y : List ℕ) → Ascending X → Ascending Y → length (and X Y) ≡ length (and Y X)
 lc X Y hx hy = ap length (and_comm X Y hx hy)
@@ -319,3 +332,358 @@ run-impl-RunStore-and_len_merge-returns known =
     let sb : values known.args.other.now ≡ runs_values rsB = ap values known.fields_of-other.is in
     omega only (inv.2, rest) ∙ ap (λ l. length (and l (runs_values rsB))) (sym sa)
     ∙ ap (λ l. length (and (values known.args.self.now) l)) (sym sb)
+
+-- RunStore::push_run
+
+all_right : (P : ℕ → Type 0) (s t : List ℕ) → All P (s ++ t) → All P t
+all_right P [] t h = h
+all_right P (x ∷ r) t h = all_right P r t h.1
+
+all_left : (P : ℕ → Type 0) (s t : List ℕ) → All P (s ++ t) → All P s
+all_left P [] t h = tt
+all_left P (x ∷ r) t h = (h.0, all_left P r t h.1)
+
+sa_snoc : (e : ℕ) (rest : List (ℕ × ℕ)) (s l : ℕ) → StartsAfter e rest → suc e < s
+    → StartsAfter e (rest ++ [ (s, l) ])
+sa_snoc e [] s l h lt = lt
+sa_snoc e (q ∷ t) s l h lt = h
+
+runs_snoc : (rs : List (ℕ × ℕ)) (s l : ℕ) → RunsOk rs → All (λ y. y + 1 < s) (runs_values rs) → s + l < 65536
+    → RunsOk (rs ++ [ (s, l) ])
+runs_snoc [] s l ok h fit = (fit, tt, tt)
+runs_snoc (r ∷ rest) s l ok h fit =
+    let I = interval r.0 (suc r.1) in
+    let hI : All (λ y. y + 1 < s) I = all_left (λ y. y + 1 < s) I (runs_values rest) h in
+    let top : r.0 + r.1 + 1 < s =
+        all_contains (λ y. y + 1 < s) I (r.0 + r.1) hI (contains_interval r.0 (suc r.1) (r.0 + r.1) (omega) (omega)) in
+    (ok.0, sa_snoc (r.0 + r.1) rest s l ok.1 (omega only (top)),
+     runs_snoc rest s l ok.2 (all_right (λ y. y + 1 < s) I (runs_values rest) h) fit)
+
+pub run-impl-RunStore-push_run-invariant_of-self {𝓁} : run-impl-RunStore-push_run-invariant_of-self-goal {𝓁}
+run-impl-RunStore-push_run-invariant_of-self known =
+    let rs = known.fields_of-self.runs in
+    let s = known.args.s in
+    let l = known.args.l in
+    let olds : values known.args.self.old ≡ runs_values rs = ap values known.fields_of-self.is in
+    let h : All (λ y. y + 1 < s) (runs_values rs) = subst (All (λ y. y + 1 < s)) olds known.requires.unnamed-1 in
+    record { ok = subst RunsOk (sym known.push.ensures.value)
+        (runs_snoc rs s l known.invariant_of-self.ok h known.requires.unnamed-2); }
+
+pub run-impl-RunStore-push_run-returns-clause-values {𝓁} : run-impl-RunStore-push_run-returns-clause-values-goal {𝓁}
+run-impl-RunStore-push_run-returns-clause-values known =
+    let rs = known.fields_of-self.runs in
+    let s = known.args.s in
+    let l = known.args.l in
+    let olds : values known.args.self.old ≡ runs_values rs = ap values known.fields_of-self.is in
+    let e : suc l ≡ l + 1 = omega in
+    ap values known.end-self ∙ ap runs_values known.push.ensures.value ∙ runs_values_append rs [ (s, l) ]
+    ∙ ap (λ L. runs_values rs ++ L) (append-nil (interval s (suc l)))
+    ∙ ap (λ n. runs_values rs ++ interval s n) e
+    ∙ ap (λ L. L ++ interval s (l + 1)) (sym olds)
+
+-- RunStore::and_runs
+
+and_false : (b : Bool) → (b && false) ≡ false
+and_false true = refl
+and_false false = refl
+
+iv_out : (a n y : ℕ) → ((a ≤ y) × (y < a + n) → ⊥) → contains (interval a n) y ≡ false
+iv_out a n y np = not_in (interval a n) y (λ z. (a ≤ z) × (z < a + n)) (interval_all (λ z. (a ≤ z) × (z < a + n)) a n (λ z p q. (p, q))) np
+
+all_filter : (P : ℕ → Type 0) (p : ℕ → Bool) (s : List ℕ) → All P s → All P (filter p s)
+all_filter P p [] h = tt
+all_filter P p (x ∷ r) h =
+    by_cond (λ l. All P l) (p x) (x ∷ filter p r) (filter p r) (λ _. (h.0, all_filter P p r h.1)) (λ _. all_filter P p r h.1)
+
+all_and_right : (P : ℕ → Type 0) (X Y : List ℕ) → All P Y → All P (and X Y)
+all_and_right P [] Y h = tt
+all_and_right P (x ∷ r) Y h =
+    elim (contains Y x) as (λ b. contains Y x ≡ b → All P (cond b (x ∷ and r Y) (and r Y))) [
+      true ↦ λ e. (all_contains P Y x h e, all_and_right P r Y h)
+    | false ↦ λ _. all_and_right P r Y h
+    ] refl
+
+-- Two intervals that meet share the interval from the higher start to the
+-- lower end.
+iv : (sa n sb m lo k : ℕ) → sa ≤ lo → sb ≤ lo → (lo ≡ sa) ⊎ (lo ≡ sb) → lo + k ≤ sa + n → lo + k ≤ sb + m
+    → (lo + k ≡ sa + n) ⊎ (lo + k ≡ sb + m) → and (interval sa n) (interval sb m) ≡ interval lo k
+iv sa n sb m lo k h1 h2 h3 h4 h5 h6 =
+    let I = interval sa n in
+    let J = interval sb m in
+    ext (and I J) (interval lo k) (asc_and I J (interval_ascending sa n) (interval_ascending sb m))
+      (interval_ascending lo k) (λ y.
+        let c = contains_and I J y in
+        let c1 : (y < lo) ⊎ (lo ≤ y) = omega in
+        elim c1 [
+          inl below ↦
+            let ck = iv_out lo k y (λ p. omega only (p, below)) in
+            elim h3 [
+              inl e ↦ c ∙ ap (λ b. b && contains J y) (iv_out sa n y (λ p. omega only (p, below, e))) ∙ sym ck
+            | inr e ↦ c ∙ ap (λ b. contains I y && b) (iv_out sb m y (λ p. omega only (p, below, e)))
+                ∙ and_false (contains I y) ∙ sym ck
+            ]
+        | inr from ↦
+            let c2 : (y < lo + k) ⊎ (lo + k ≤ y) = omega in
+            elim c2 [
+              inl inside ↦
+                let ci = contains_interval sa n y (omega only (from, h1)) (omega only (inside, h4)) in
+                let cj = contains_interval sb m y (omega only (from, h2)) (omega only (inside, h5)) in
+                let ck = contains_interval lo k y from inside in
+                c ∙ ap (λ b. b && contains J y) ci ∙ cj ∙ sym ck
+            | inr above ↦
+                let ck = iv_out lo k y (λ p. omega only (p, above)) in
+                elim h6 [
+                  inl e ↦ c ∙ ap (λ b. b && contains J y) (iv_out sa n y (λ p. omega only (p, above, e))) ∙ sym ck
+                | inr e ↦ c ∙ ap (λ b. contains I y && b) (iv_out sb m y (λ p. omega only (p, above, e)))
+                    ∙ and_false (contains I y) ∙ sym ck
+                ]
+            ]
+        ])
+
+abbrev LoIs : ℕ → ℕ → ℕ → Type 0
+LoIs sa sb lo = ((sa < sb) × (lo ≡ sb)) ⊎ ((sb ≤ sa) × (lo ≡ sa))
+
+abbrev HiIs : ℕ → ℕ → ℕ → Type 0
+HiIs ea eb hi = ((ea < eb) × (hi ≡ ea)) ⊎ ((eb ≤ ea) × (hi ≡ eb))
+
+lohi : (sa la sb lb lo hi : ℕ) → sb ≤ sa + la → sa ≤ sb + lb → LoIs sa sb lo → HiIs (sa + la) (sb + lb) hi
+    → (lo ≤ hi) × (hi ≤ sa + la) × (hi ≤ sb + lb) × (sa ≤ lo) × (sb ≤ lo)
+lohi sa la sb lb lo hi m1 m2 hlo hhi = elim hlo [
+    inl l ↦ elim hhi [ inl h ↦ omega only (m1, m2, l, h) | inr h ↦ omega only (m1, m2, l, h) ]
+  | inr l ↦ elim hhi [ inl h ↦ omega only (m1, m2, l, h) | inr h ↦ omega only (m1, m2, l, h) ]
+  ]
+
+iv2 : (sa la sb lb lo hi : ℕ) → sb ≤ sa + la → sa ≤ sb + lb → LoIs sa sb lo → HiIs (sa + la) (sb + lb) hi
+    → and (interval sa (suc la)) (interval sb (suc lb)) ≡ interval lo ((hi - lo) + 1)
+iv2 sa la sb lb lo hi m1 m2 hlo hhi =
+    let k = (hi - lo) + 1 in
+    elim hlo [
+      inl l ↦ elim hhi [
+          inl h ↦ iv sa (suc la) sb (suc lb) lo k (omega only (l)) (omega only (l)) (inr l.1)
+            (omega only (m1, m2, l, h)) (omega only (m1, m2, l, h)) (inl (omega only (m1, m2, l, h)))
+        | inr h ↦ iv sa (suc la) sb (suc lb) lo k (omega only (l)) (omega only (l)) (inr l.1)
+            (omega only (m1, m2, l, h)) (omega only (m1, m2, l, h)) (inr (omega only (m1, m2, l, h)))
+        ]
+    | inr l ↦ elim hhi [
+          inl h ↦ iv sa (suc la) sb (suc lb) lo k (omega only (l)) (omega only (l)) (inl l.1)
+            (omega only (m1, m2, l, h)) (omega only (m1, m2, l, h)) (inl (omega only (m1, m2, l, h)))
+        | inr h ↦ iv sa (suc la) sb (suc lb) lo k (omega only (l)) (omega only (l)) (inl l.1)
+            (omega only (m1, m2, l, h)) (omega only (m1, m2, l, h)) (inr (omega only (m1, m2, l, h)))
+        ]
+    ]
+
+abbrev Gap : List ℕ → List ℕ → Type 0
+Gap R V = All (λ y. All (λ z. y + 1 < z) R) V
+
+skipped_inv : (V R R' T : List ℕ) → V ++ R ≡ T → Gap R V → R ≡ R' → (V ++ R' ≡ T) × Gap R' V
+skipped_inv V R R' T h1 h2 e = (ap (λ L. V ++ L) (sym e) ∙ h1, subst (λ L. Gap L V) e h2)
+
+pushed_inv : (V V2 R P R' T : List ℕ) (lo k : ℕ) → V ++ R ≡ T → Gap R V → R ≡ P ++ R' → P ≡ interval lo k
+    → V2 ≡ V ++ P → All (λ z. lo + k < z) R' → (V2 ++ R' ≡ T) × Gap R' V2
+pushed_inv V V2 R P R' T lo k h1 h2 eR eP hV2 hR =
+    ( ap (λ L. L ++ R') hV2 ∙ append_assoc V P R' ∙ ap (λ L. V ++ L) (sym eR) ∙ h1
+    , subst (λ L. Gap R' L) (sym hV2)
+        (all_append (λ y. All (λ z. y + 1 < z) R') V P
+          (all_mono (λ y. All (λ z. y + 1 < z) R) (λ y. All (λ z. y + 1 < z) R')
+            (λ y h. all_right (λ z. y + 1 < z) P R' (subst (λ L. All (λ z. y + 1 < z) L) eR h)) V h2)
+          (subst (λ L. All (λ y. All (λ z. y + 1 < z) R') L) (sym eP)
+            (interval_all (λ y. All (λ z. y + 1 < z) R') lo k
+              (λ y p q. all_mono (λ z. lo + k < z) (λ z. y + 1 < z) (λ z h. omega only (h, q)) R' hR)))) )
+
+pub run-impl-RunStore-and_runs-push_run-requires {𝓁} : run-impl-RunStore-and_runs-push_run-requires-goal {𝓁}
+run-impl-RunStore-and_runs-push_run-requires known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let fb : get_elem? rsB j ≡ Some rb = grind only (known.element-value-2.is, known.deref-sb.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let XA = runs_values (drop i rsA) in
+    let XB = runs_values (drop j rsB) in
+    let XA' = runs_values (drop (i + 1) rsA) in
+    let XB' = runs_values (drop (j + 1) rsB) in
+    let ha = known.a.is in
+    let hb = known.b.is in
+    let ea = known.ea.is in
+    let eb = known.eb.is in
+    let lo = known.if-a-b.lo in
+    let hi = known.if-ea-eb.hi in
+    let hlo : LoIs ra.0 rb.0 lo = elim known.if-a-b.branch [
+          inl w ↦ inl (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, hb))
+        | inr w ↦ inr (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, ha))
+        ] in
+    let hhi : HiIs (ra.0 + ra.1) (rb.0 + rb.1) hi = elim known.if-ea-eb.branch [
+          inl w ↦ inl (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, ha, ea))
+        | inr w ↦ inr (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, hb, eb))
+        ] in
+    let m1 : rb.0 ≤ ra.0 + ra.1 = omega only (known.if-ea-b.is, ha, hb, ea) in
+    let m2 : ra.0 ≤ rb.0 + rb.1 = omega only (known.if-eb-a.is, ha, hb, eb) in
+    let H = lohi ra.0 ra.1 rb.0 rb.1 lo hi m1 m2 hlo hhi in
+    let mA : contains XA lo ≡ true =
+        ap (λ L. contains L lo) (head_split rsA i ra fa) ∙ contains_append (interval ra.0 (suc ra.1)) XA' lo
+        ∙ ap (λ b. b || contains XA' lo) (contains_interval ra.0 (suc ra.1) lo (omega only (H)) (omega only (H))) in
+    let mB : contains XB lo ≡ true =
+        ap (λ L. contains L lo) (head_split rsB j rb fb) ∙ contains_append (interval rb.0 (suc rb.1)) XB' lo
+        ∙ ap (λ b. b || contains XB' lo) (contains_interval rb.0 (suc rb.1) lo (omega only (H)) (omega only (H))) in
+    let mem : contains (and XA XB) lo ≡ true = contains_and XA XB lo ∙ ap (λ b. b && contains XB lo) mA ∙ mB in
+    let fits = run_fits rsA i ra known.invariant_of-self.ok fa in
+    record {
+      unnamed-1 = all_mono (λ y. All (λ z. y + 1 < z) (and XA XB)) (λ y. y + 1 < lo)
+        (λ y h. all_contains (λ z. y + 1 < z) (and XA XB) lo h mem) (values known.loop-i.out) inv.3;
+      unnamed-2 = omega only (H, fits);
+    }
+
+pub run-impl-RunStore-and_runs-loop-i-preserved {𝓁} : run-impl-RunStore-and_runs-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-and_runs-loop-i-preserved known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let fb : get_elem? rsB j ≡ Some rb = grind only (known.element-value-2.is, known.deref-sb.ensures.value) in
+    let la : i < length rsA = grind only (known.if-i-len.is, known.len-2.ensures.value) in
+    let lb : j < length rsB = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let V = values known.loop-i.out in
+    let T = and (runs_values rsA) (runs_values rsB) in
+    let XA = runs_values (drop i rsA) in
+    let XB = runs_values (drop j rsB) in
+    let XA' = runs_values (drop (i + 1) rsA) in
+    let XB' = runs_values (drop (j + 1) rsB) in
+    let IA = interval ra.0 (suc ra.1) in
+    let IB = interval rb.0 (suc rb.1) in
+    let R = and XA XB in
+    let sA : XA ≡ IA ++ XA' = head_split rsA i ra fa in
+    let sB : XB ≡ IB ++ XB' = head_split rsB j rb fb in
+    let aA' = rest_above rsA i ra okA fa in
+    let aB' = rest_above rsB j rb okB fb in
+    let wA = whole_above rsA i ra okA fa in
+    let wB = whole_above rsB j rb okB fb in
+    let iA : All (λ y. y ≤ ra.0 + ra.1) IA = interval_all (λ y. y ≤ ra.0 + ra.1) ra.0 (suc ra.1) (λ y p q. omega only (q)) in
+    let iB : All (λ y. y ≤ rb.0 + rb.1) IB = interval_all (λ y. y ≤ rb.0 + rb.1) rb.0 (suc rb.1) (λ y p q. omega only (q)) in
+    let ea = known.ea.is in
+    let eb = known.eb.is in
+    let ha = known.a.is in
+    let hb = known.b.is in
+    elim known.if-ea-b.branch [
+      inl way ↦
+        let hI : All (λ y. y < rb.0) IA =
+            all_mono (λ y. y ≤ ra.0 + ra.1) (λ y. y < rb.0) (λ y h. omega only (h, way.if-ea-b.is, ea, ha, hb)) IA iA in
+        let e : R ≡ and XA' XB = ap (λ l. and l XB) sA ∙ skip_first IA XA' XB rb.0 hI wB in
+        let S = skipped_inv V R (and XA' XB) T inv.2 inv.3 e in
+        rw (way.out-is, way.j-is, way.i-is, way.i.is) (omega only (la), omega only (lb), S.0, S.1)
+    | inr way ↦ elim way.if-eb-a.branch [
+          inl w2 ↦
+            let hX : All (λ y. rb.0 + rb.1 < y) XA =
+                all_mono (λ z. ra.0 ≤ z) (λ y. rb.0 + rb.1 < y) (λ y h. omega only (h, w2.if-eb-a.is, eb, ha, hb)) XA wA in
+            let e : R ≡ and XA XB' = ap (λ l. and XA l) sB ∙ drop_second XA IB XB' (rb.0 + rb.1) hX iB in
+            let S = skipped_inv V R (and XA XB') T inv.2 inv.3 e in
+            rw (way.out-is, way.j-is, way.i-is, w2.out-is, w2.i-is, w2.j-is, w2.j.is)
+              (omega only (la), omega only (lb), S.0, S.1)
+        | inr w2 ↦
+            let lo = w2.if-a-b.lo in
+            let hi = w2.if-ea-eb.hi in
+            let hlo : LoIs ra.0 rb.0 lo = elim w2.if-a-b.branch [
+                  inl w ↦ inl (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, hb))
+                | inr w ↦ inr (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, ha))
+                ] in
+            let hhi : HiIs (ra.0 + ra.1) (rb.0 + rb.1) hi = elim w2.if-ea-eb.branch [
+                  inl w ↦ inl (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, ha, ea))
+                | inr w ↦ inr (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, hb, eb))
+                ] in
+            let m1 : rb.0 ≤ ra.0 + ra.1 = omega only (way.if-ea-b.is, ha, hb, ea) in
+            let m2 : ra.0 ≤ rb.0 + rb.1 = omega only (w2.if-eb-a.is, ha, hb, eb) in
+            let H = lohi ra.0 ra.1 rb.0 rb.1 lo hi m1 m2 hlo hhi in
+            let k = (hi - lo) + 1 in
+            let P = and IA IB in
+            let eP : P ≡ interval lo k = iv2 ra.0 ra.1 rb.0 rb.1 lo hi m1 m2 hlo hhi in
+            let hV2 : values w2.borrow-push_run.new ≡ V ++ P =
+                w2.push_run.ensures.values ∙ ap (λ L. V ++ L) (sym eP) in
+            let L : R ≡ and (IA ++ XA') (IB ++ XB') = ap (λ l. and l XB) sA ∙ ap (λ l. and (IA ++ XA') l) sB in
+            let ascA = asc_drop rsA i okA in
+            let ascB = asc_drop rsB j okB in
+            let ascA' = asc_drop rsA (i + 1) okA in
+            let ascB' = asc_drop rsB (j + 1) okB in
+            elim w2.if-ea-eb-else-eb-a.branch [
+              inl w3 ↦
+                let hY : All (λ z. ra.0 + ra.1 < z) XB' =
+                    all_mono (λ z. suc (rb.0 + rb.1) < z) (λ z. ra.0 + ra.1 < z)
+                      (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, ea, eb, ha, hb)) XB' aB' in
+                let e : R ≡ P ++ and XA' XB =
+                    L ∙ take_first_l IA XA' IB XB' (ra.0 + ra.1) iA hY ∙ ap (λ l. P ++ and XA' l) (sym sB) in
+                let hR : All (λ z. lo + k < z) (and XA' XB) =
+                    all_filter (λ z. lo + k < z) (λ y. contains XB y) XA'
+                      (all_mono (λ z. suc (ra.0 + ra.1) < z) (λ z. lo + k < z) (λ z h. omega only (h, H)) XA' aA') in
+                let S = pushed_inv V (values w2.borrow-push_run.new) R P (and XA' XB) T lo k inv.2 inv.3 e eP hV2 hR in
+                rw (way.out-is, way.j-is, way.i-is, w2.out-is, w2.i-is, w2.j-is, w3.i-is, w3.i.is, w3.j-is)
+                  (omega only (la), omega only (lb), S.0, S.1)
+            | inr w3 ↦ elim w3.if-eb-ea.branch [
+                  inl w4 ↦
+                    let hY : All (λ z. rb.0 + rb.1 < z) XA' =
+                        all_mono (λ z. suc (ra.0 + ra.1) < z) (λ z. rb.0 + rb.1 < z)
+                          (λ z h. omega only (h, w4.if-eb-ea.is, ea, eb, ha, hb)) XA' aA' in
+                    let e : R ≡ P ++ and XA XB' =
+                        and_comm XA XB ascA ascB
+                        ∙ ap (λ l. and l XA) sB ∙ ap (λ l. and (IB ++ XB') l) sA
+                        ∙ take_first_l IB XB' IA XA' (rb.0 + rb.1) iB hY
+                        ∙ ap (λ l. l ++ and XB' (IA ++ XA'))
+                            (and_comm IB IA (interval_ascending rb.0 (suc rb.1)) (interval_ascending ra.0 (suc ra.1)))
+                        ∙ ap (λ l. P ++ and XB' l) (sym sA)
+                        ∙ ap (λ l. P ++ l) (and_comm XB' XA ascB' ascA) in
+                    let hR : All (λ z. lo + k < z) (and XA XB') =
+                        all_and_right (λ z. lo + k < z) XA XB'
+                          (all_mono (λ z. suc (rb.0 + rb.1) < z) (λ z. lo + k < z) (λ z h. omega only (h, H)) XB' aB') in
+                    let S = pushed_inv V (values w2.borrow-push_run.new) R P (and XA XB') T lo k inv.2 inv.3 e eP hV2 hR in
+                    rw (way.out-is, way.j-is, way.i-is, w2.out-is, w2.i-is, w2.j-is, w3.i-is, w3.j-is,
+                        w4.i-is, w4.j-is, w4.j.is)
+                      (omega only (la), omega only (lb), S.0, S.1)
+                | inr w4 ↦
+                    let hY : All (λ z. ra.0 + ra.1 < z) XB' =
+                        all_mono (λ z. suc (rb.0 + rb.1) < z) (λ z. ra.0 + ra.1 < z)
+                          (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, w4.if-eb-ea.is, ea, eb, ha, hb)) XB' aB' in
+                    let hX : All (λ y. rb.0 + rb.1 < y) XA' =
+                        all_mono (λ z. suc (ra.0 + ra.1) < z) (λ y. rb.0 + rb.1 < y)
+                          (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, w4.if-eb-ea.is, ea, eb, ha, hb)) XA' aA' in
+                    let e : R ≡ P ++ and XA' XB' =
+                        L ∙ take_first_l IA XA' IB XB' (ra.0 + ra.1) iA hY
+                        ∙ ap (λ l. P ++ l) (drop_second XA' IB XB' (rb.0 + rb.1) hX iB) in
+                    let hR : All (λ z. lo + k < z) (and XA' XB') =
+                        all_filter (λ z. lo + k < z) (λ y. contains XB' y) XA'
+                          (all_mono (λ z. suc (ra.0 + ra.1) < z) (λ z. lo + k < z) (λ z h. omega only (h, H)) XA' aA') in
+                    let S = pushed_inv V (values w2.borrow-push_run.new) R P (and XA' XB') T lo k inv.2 inv.3 e eP hV2 hR in
+                    rw (way.out-is, way.j-is, way.i-is, w2.out-is, w2.i-is, w2.j-is, w3.i-is, w3.j-is,
+                        w4.i-is, w4.i.is, w4.j-is, w4.j.is)
+                      (omega only (la), omega only (lb), S.0, S.1)
+                ]
+            ]
+        ]
+    ]
+
+pub run-impl-RunStore-and_runs-returns {𝓁} : run-impl-RunStore-and_runs-returns-goal {𝓁}
+run-impl-RunStore-and_runs-returns known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let inv = known.loop-i.invariant in
+    let V = values known.loop-i.out in
+    let XA = runs_values (drop known.loop-i.i rsA) in
+    let XB = runs_values (drop known.loop-i.j rsB) in
+    let rest : and XA XB ≡ [] = elim known.not-then-i-len.branch [
+        inl w ↦
+          let d : drop known.loop-i.i rsA ≡ [] = drop_of_length-le rsA (omega only (w.if-i-len.is, known.len-2.ensures.value)) in
+          ap (λ l. and (runs_values l) XB) d
+      | inr w ↦
+          let d : drop known.loop-i.j rsB ≡ [] =
+              drop_of_length-le rsB (omega only (w.if-j-len.is, w.len-then-i-len.ensures.value)) in
+          ap (λ l. and XA (runs_values l)) d ∙ and_nil XA
+      ] in
+    let sa : values known.args.self.now ≡ runs_values rsA = ap values known.fields_of-self.is in
+    let sb : values known.args.other.now ≡ runs_values rsB = ap values known.fields_of-other.is in
+    sym (append-nil V) ∙ ap (λ L. V ++ L) (sym rest) ∙ inv.2
+    ∙ ap (λ l. and l (runs_values rsB)) (sym sa) ∙ ap (λ l. and (values known.args.self.now) l) (sym sb)

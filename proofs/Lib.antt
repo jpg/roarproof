@@ -264,7 +264,10 @@ pub from Rattle.roarproof.crate.proofs.Expand use
 pub mod RunMerge
 pub from Rattle.roarproof.crate.proofs.RunMerge use
     run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a, run-impl-RunStore-and_len_merge-loop-i-preserved,
-    run-impl-RunStore-and_len_merge-returns
+    run-impl-RunStore-and_len_merge-returns,
+    run-impl-RunStore-push_run-invariant_of-self, run-impl-RunStore-push_run-returns-clause-values,
+    run-impl-RunStore-and_runs-push_run-requires, run-impl-RunStore-and_runs-loop-i-preserved,
+    run-impl-RunStore-and_runs-returns
 pub mod RunCount
 pub from Rattle.roarproof.crate.proofs.RunCount use
     run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,
