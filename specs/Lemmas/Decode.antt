@@ -1,0 +1,269 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a reader that succeeds tells about what it read, and from that,
+-- `DecodeIsWellFormed`: a valid buffer decodes to a well-formed bitmap.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, array, bitset, keys, run, runs_values,
+    values, words_values
+from Rattle.roarproof.specs.Format use
+    DecodeIsWellFormed, Header, Reader, array_container, ascending_b, bitset_container, container,
+    containers, decode, descriptive, entries, finished, first_flag, header, many, offset_header, pair16,
+    parse, positions, run_container, runs_cardinality, runs_ok_b, same_list, then, u16, u32, u64, u8
+from Rattle.roarproof.specs.Lemmas.Checks use
+    ascending_b_true, runs_cardinality_values, runs_ok_b_true
+from Rattle.roarproof.specs.Lemmas.Model use and_true
+from Rattle.roarproof.specs.Model use All, Ascending
+from native.Bool use eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Options
+
+abbrev is_some : {A : Type 0} → Option A → Type 0
+is_some None = ⊥
+is_some (Some _) = ⊤
+
+pub none_some : {A : Type 0} (a : A) → None ≡ Some a → ⊥
+none_some a h = subst is_some (sym h) tt
+
+abbrev get_some : {A : Type 0} → A → Option A → A
+get_some d None = d
+get_some d (Some x) = x
+
+pub some_inj : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+some_inj a b h = ap (get_some a) h
+
+pub then_some : {A B : Type 0} (o : Option A) (k : A → Option B) (b : B) → then o k ≡ Some b
+    → (a : A) × (o ≡ Some a) × (k a ≡ Some b)
+then_some None k b h = absurd (none_some b h)
+then_some (Some a) k b h = (a, refl, h)
+
+pub cond_some : {B : Type 0} (c : Bool) (x : Option B) (b : B) → cond c x None ≡ Some b
+    → (c ≡ true) × (x ≡ Some b)
+cond_some true x b h = (refl, h)
+cond_some false x b h = absurd (none_some b h)
+
+-- Every member of a list satisfies `P`, for lists of anything.
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each P [] = ⊤
+Each P (x ∷ rest) = P x × Each P rest
+
+pub each_all : (P : ℕ → Type 0) (xs : List ℕ) → Each P xs → All P xs
+each_all P [] h = tt
+each_all P (x ∷ rest) h = (h.0, each_all P rest h.1)
+
+-- Readers
+
+pub u8_some : (bytes : List ℕ) (p : ℕ × List ℕ) → u8 bytes ≡ Some p → p.0 < 256
+u8_some [] p h = absurd (none_some p h)
+u8_some (b ∷ rest) p h =
+    let c = cond_some (ltb b 256) (Some (b, rest)) p h in
+    let lt : b < 256 = (ltb-eq-true_iff b 256).0 c.0 in
+    let e : b ≡ p.0 = ap (λ q. q.0) (some_inj (b, rest) p c.1) in
+    omega
+
+pub u16_some : (bytes : List ℕ) (p : ℕ × List ℕ) → u16 bytes ≡ Some p → p.0 < 65536
+u16_some bytes p h =
+    let t1 = then_some (u8 bytes) (λ lo. then (u8 lo.1) (λ hi. Some (lo.0 + 256 * hi.0, hi.1))) p h in
+    let lo = t1.0 in
+    let t2 = then_some (u8 lo.1) (λ hi. Some (lo.0 + 256 * hi.0, hi.1)) p t1.2 in
+    let hi = t2.0 in
+    let a = u8_some bytes lo t1.1 in
+    let b = u8_some lo.1 hi t2.1 in
+    let e : lo.0 + 256 * hi.0 ≡ p.0 = ap (λ q. q.0) (some_inj (lo.0 + 256 * hi.0, hi.1) p t2.2) in
+    omega
+
+pub u32_some : (bytes : List ℕ) (p : ℕ × List ℕ) → u32 bytes ≡ Some p → p.0 < 4294967296
+u32_some bytes p h =
+    let t1 = then_some (u16 bytes) (λ lo. then (u16 lo.1) (λ hi. Some (lo.0 + 65536 * hi.0, hi.1))) p h in
+    let lo = t1.0 in
+    let t2 = then_some (u16 lo.1) (λ hi. Some (lo.0 + 65536 * hi.0, hi.1)) p t1.2 in
+    let hi = t2.0 in
+    let a = u16_some bytes lo t1.1 in
+    let b = u16_some lo.1 hi t2.1 in
+    let e : lo.0 + 65536 * hi.0 ≡ p.0 = ap (λ q. q.0) (some_inj (lo.0 + 65536 * hi.0, hi.1) p t2.2) in
+    omega
+
+pub u64_some : (bytes : List ℕ) (p : ℕ × List ℕ) → u64 bytes ≡ Some p → p.0 < 2 ^ 64
+u64_some bytes p h =
+    let t1 = then_some (u32 bytes)
+        (λ lo. then (u32 lo.1) (λ hi. Some (lo.0 + 4294967296 * hi.0, hi.1))) p h in
+    let lo = t1.0 in
+    let t2 = then_some (u32 lo.1) (λ hi. Some (lo.0 + 4294967296 * hi.0, hi.1)) p t1.2 in
+    let hi = t2.0 in
+    let a = u32_some bytes lo t1.1 in
+    let b = u32_some lo.1 hi t2.1 in
+    let e : lo.0 + 4294967296 * hi.0 ≡ p.0 =
+        ap (λ q. q.0) (some_inj (lo.0 + 4294967296 * hi.0, hi.1) p t2.2) in
+    let big : 2 ^ 64 ≡ 18446744073709551616 = refl in
+    omega
+
+pub pair16_some : (bytes : List ℕ) (p : (ℕ × ℕ) × List ℕ) → pair16 bytes ≡ Some p
+    → (p.0.0 < 65536) × (p.0.1 < 65536)
+pair16_some bytes p h =
+    let t1 = then_some (u16 bytes) (λ a. then (u16 a.1) (λ b. Some ((a.0, b.0), b.1))) p h in
+    let a = t1.0 in
+    let t2 = then_some (u16 a.1) (λ b. Some ((a.0, b.0), b.1)) p t1.2 in
+    let b = t2.0 in
+    let e = some_inj ((a.0, b.0), b.1) p t2.2 in
+    let ha = u16_some bytes a t1.1 in
+    let hb = u16_some a.1 b t2.1 in
+    subst (λ q. (q.0.0 < 65536) × (q.0.1 < 65536)) e (ha, hb)
+
+-- What `many` reads: `n` values, each one that `read` gives.
+pub many_some : {A : Type 0} (P : A → Type 0) (read : Reader A)
+    → ((bytes : List ℕ) (q : A × List ℕ) → read bytes ≡ Some q → P q.0)
+    → (n : ℕ) (bytes : List ℕ) (p : List A × List ℕ) → many n read bytes ≡ Some p
+    → Each P p.0 × (length p.0 ≡ n)
+many_some P read r zero bytes p h =
+    subst (λ q. Each P q.0 × (length q.0 ≡ zero)) (some_inj ([], bytes) p h) (tt, refl)
+many_some P read r (suc n) bytes p h =
+    let t1 = then_some (read bytes) (λ a. then (many n read a.1) (λ s. Some (a.0 ∷ s.0, s.1))) p h in
+    let a = t1.0 in
+    let t2 = then_some (many n read a.1) (λ s. Some (a.0 ∷ s.0, s.1)) p t1.2 in
+    let s = t2.0 in
+    let ih = many_some P read r n a.1 s t2.1 in
+    subst (λ q. Each P q.0 × (length q.0 ≡ suc n)) (some_inj (a.0 ∷ s.0, s.1) p t2.2)
+      ((r bytes a t1.1, ih.0), ap suc ih.1)
+
+-- Containers
+
+-- A container is well formed and not empty.
+abbrev pub Good : Container → Type 0
+Good c = ContainerOk c × (0 < length (values c))
+
+array_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card → card ≤ 4096
+    → array_container card bytes ≡ Some p → Good p.0
+array_good card bytes p pos le h =
+    let t = then_some (many card u16 bytes)
+        (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None) p h in
+    let vs = t.0 in
+    let c = cond_some (ascending_b vs.0) (Some (array vs.0, vs.1)) p t.2 in
+    let m = many_some (λ v. v < 65536) u16 u16_some card bytes vs t.1 in
+    let len = m.1 in
+    subst (λ q. Good q.0) (some_inj (array vs.0, vs.1) p c.1)
+      ( ( (ascending_b_true vs.0 c.0, each_all (λ v. v < 65536) vs.0 m.0), omega ), omega )
+
+bitset_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 4096 < card
+    → bitset_container card bytes ≡ Some p → Good p.0
+bitset_good card bytes p gt h =
+    let t = then_some (many 1024 u64 bytes)
+        (λ ws. cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None) p h in
+    let ws = t.0 in
+    let c = cond_some (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) p t.2 in
+    let m = many_some (λ w. w < 2 ^ 64) u64 u64_some 1024 bytes ws t.1 in
+    let card_is : length (words_values 0 ws.0) ≡ card = (eqb-eq-true_iff (length (words_values 0 ws.0)) card).0 c.0 in
+    subst (λ q. Good q.0) (some_inj (bitset ws.0, ws.1) p c.1)
+      ((m.1, each_all (λ w. w < 2 ^ 64) ws.0 m.0, omega), omega)
+
+run_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card
+    → run_container card bytes ≡ Some p → Good p.0
+run_good card bytes p pos h =
+    let t1 = then_some (u16 bytes) (λ n. then (many n.0 pair16 n.1) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) p h in
+    let n = t1.0 in
+    let t2 = then_some (many n.0 pair16 n.1) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None) p t1.2 in
+    let rs = t2.0 in
+    let c = cond_some (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) p t2.2 in
+    let both = and_true (runs_ok_b rs.0) (eqb (runs_cardinality rs.0) card) c.0 in
+    let card_is : runs_cardinality rs.0 ≡ card = (eqb-eq-true_iff (runs_cardinality rs.0) card).0 both.1 in
+    let len = runs_cardinality_values rs.0 in
+    subst (λ q. Good q.0) (some_inj (run rs.0, rs.1) p c.1) (runs_ok_b_true rs.0 both.0, omega)
+
+container_false : (b : Bool) (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card
+    → leb card 4096 ≡ b → cond b (array_container card bytes) (bitset_container card bytes) ≡ Some p
+    → Good p.0
+container_false true card bytes p pos e h =
+    array_good card bytes p pos ((leb-eq-true_iff card 4096).0 e) h
+container_false false card bytes p pos e h =
+    bitset_good card bytes p ((leb-eq-false_iff card 4096).0 e) h
+
+pub container_good : (flag : Bool) (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card
+    → container flag card bytes ≡ Some p → Good p.0
+container_good true card bytes p pos h = run_good card bytes p pos h
+container_good false card bytes p pos h = container_false (leb card 4096) card bytes p pos refl h
+
+-- The keys of a descriptive header.
+abbrev pub dkeys : List (ℕ × ℕ) → List ℕ
+dkeys [] = []
+dkeys (d ∷ rest) = d.0 ∷ dkeys rest
+
+pub containers_good : (total : ℕ) (ds : List (ℕ × ℕ)) (flags : List Bool) (bytes : List ℕ)
+    (p : List ((ℕ × Container) × ℕ) × List ℕ) → containers total ds flags bytes ≡ Some p
+    → ContainersOk (entries p.0) × (keys (entries p.0) ≡ dkeys ds)
+containers_good total [] flags bytes p h =
+    subst (λ q. ContainersOk (entries q.0) × (keys (entries q.0) ≡ dkeys [])) (some_inj ([], bytes) p h)
+      (tt, refl)
+containers_good total (d ∷ ds) flags bytes p h =
+    let t1 = then_some (container (first_flag flags) (suc d.1) bytes) (λ c.
+        then (containers total ds (drop 1 flags) c.1) (λ r.
+        Some (((d.0, c.0), total - length bytes) ∷ r.0, r.1))) p h in
+    let c = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 flags) c.1) (λ r.
+        Some (((d.0, c.0), total - length bytes) ∷ r.0, r.1)) p t1.2 in
+    let r = t2.0 in
+    let g = container_good (first_flag flags) (suc d.1) bytes c (omega) t1.1 in
+    let ih = containers_good total ds (drop 1 flags) c.1 r t2.1 in
+    subst (λ q. ContainersOk (entries q.0) × (keys (entries q.0) ≡ dkeys (d ∷ ds)))
+      (some_inj (((d.0, c.0), total - length bytes) ∷ r.0, r.1) p t2.2)
+      ((g.0, g.1, ih.0), ap (λ l. d.0 ∷ l) ih.1)
+
+pub each_dkeys : (ds : List (ℕ × ℕ)) → Each (λ d. (d.0 < 65536) × (d.1 < 65536)) ds
+    → All (λ k. k < 65536) (dkeys ds)
+each_dkeys [] h = tt
+each_dkeys (d ∷ rest) h = (h.0.0, each_dkeys rest h.1)
+
+-- `parse` gives a well-formed bitmap.
+pub parse_good : (bytes : List ℕ) (p : Bitmap × List ℕ) → parse bytes ≡ Some p → BitmapOk p.0
+parse_good bytes p h =
+    let t1 = then_some (header bytes) (λ h.
+        then (descriptive h.0.count h.1) (λ d.
+        then (offset_header h.0.offsets h.0.count d.1) (λ o.
+        then (containers (length bytes) d.0 h.0.runs o.1) (λ cs.
+        cond (ascending_b (keys (entries cs.0)) && (not h.0.offsets || same_list o.0 (positions cs.0)))
+          (Some (entries cs.0, cs.1))
+          None)))) p h in
+    let hd = t1.0 in
+    let t2 = then_some (descriptive hd.0.count hd.1) (λ d.
+        then (offset_header hd.0.offsets hd.0.count d.1) (λ o.
+        then (containers (length bytes) d.0 hd.0.runs o.1) (λ cs.
+        cond (ascending_b (keys (entries cs.0)) && (not hd.0.offsets || same_list o.0 (positions cs.0)))
+          (Some (entries cs.0, cs.1))
+          None))) p t1.2 in
+    let d = t2.0 in
+    let t3 = then_some (offset_header hd.0.offsets hd.0.count d.1) (λ o.
+        then (containers (length bytes) d.0 hd.0.runs o.1) (λ cs.
+        cond (ascending_b (keys (entries cs.0)) && (not hd.0.offsets || same_list o.0 (positions cs.0)))
+          (Some (entries cs.0, cs.1))
+          None)) p t2.2 in
+    let o = t3.0 in
+    let t4 = then_some (containers (length bytes) d.0 hd.0.runs o.1) (λ cs.
+        cond (ascending_b (keys (entries cs.0)) && (not hd.0.offsets || same_list o.0 (positions cs.0)))
+          (Some (entries cs.0, cs.1))
+          None) p t3.2 in
+    let cs = t4.0 in
+    let c = cond_some (ascending_b (keys (entries cs.0)) && (not hd.0.offsets || same_list o.0 (positions cs.0)))
+        (Some (entries cs.0, cs.1)) p t4.2 in
+    let both = and_true (ascending_b (keys (entries cs.0)))
+        (not hd.0.offsets || same_list o.0 (positions cs.0)) c.0 in
+    let g = containers_good (length bytes) d.0 hd.0.runs o.1 cs t4.1 in
+    let m = many_some (λ q. (q.0 < 65536) × (q.1 < 65536)) pair16 pair16_some hd.0.count hd.1 d t2.1 in
+    let below : All (λ k. k < 65536) (keys (entries cs.0)) =
+        subst (All (λ k. k < 65536)) (sym g.1) (each_dkeys d.0 m.0) in
+    subst (λ q. BitmapOk q.0) (some_inj (entries cs.0, cs.1) p c.1)
+      (ascending_b_true (keys (entries cs.0)) both.0, below, g.0)
+
+finished_some : (p : Bitmap × List ℕ) (bm : Bitmap) → finished p ≡ Some bm → p.0 ≡ bm
+finished_some (b, []) bm h = some_inj b bm h
+finished_some (b, x ∷ xs) bm h = absurd (none_some bm h)
+
+-- Milestone 5: a valid buffer decodes to a well-formed bitmap.
+pub decode_is_well_formed : DecodeIsWellFormed
+decode_is_well_formed bytes v =
+    let t = then_some (parse bytes) finished v.0 v.1 in
+    subst BitmapOk (finished_some t.0 v.0 t.2) (parse_good bytes t.0 t.1)
