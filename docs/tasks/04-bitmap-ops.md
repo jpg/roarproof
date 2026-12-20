@@ -8,7 +8,7 @@ container kinds.
 
 ## Read first
 
-1. The reading list in `CLAUDE.md`, and the `rattle` skill in full.
+1. The reading list in `AGENTS.md`, and the `rattle` skill in full.
 2. `docs/reports/03-containers.md`: what task 03 built and how. Task 03 built
    `ArrayStore`, `BitsetStore` and `RunStore`, the enum `Store` over them, and
    `Container` (a `Store` with the ghost invariants `ContainerOk` and

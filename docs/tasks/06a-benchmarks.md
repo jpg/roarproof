@@ -14,7 +14,7 @@ direct encoder, and task 06c the dense kernels.
    record in the report anything that you had to decide where it is silent.
    `README.md`, "How fast could it be?", has the tables to fill in and the
    pencilled-in targets.
-2. The reading list in `CLAUDE.md`, and the `rattle` skill.
+2. The reading list in `AGENTS.md`, and the `rattle` skill.
 3. The reports of tasks 03, 04 and 05, above all their lists of what milestone
    6 should make faster.
 

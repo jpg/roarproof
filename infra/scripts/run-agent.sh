@@ -118,7 +118,7 @@ export CLAUDE_CODE_OAUTH_TOKEN
 cd "$repo"
 git switch -q -c "$branch" origin/main
 
-prompt="Read CLAUDE.md, then carry out the task in ${task}. Commit your work on the \
+prompt="Read AGENTS.md, then carry out the task in ${task}. Commit your work on the \
 current branch as you go. Finish by writing and committing the report the task asks for. \
 You run unattended for up to ${max_hours} hours and nobody can approve a command. If a \
 command is refused, find an allowed way: one simple command per call, the Write and Edit \

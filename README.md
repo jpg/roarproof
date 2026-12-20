@@ -357,7 +357,7 @@ costs here. _To come._
 | `docs/tasks/` | Briefs for agent runs, one per file |
 | `docs/reports/` | What each run did, what is still open, and how long it took |
 | `infra/` | The AWS dev box (a SAM/CloudFormation stack) and the agent runner |
-| `CLAUDE.md` | Rules for agents working in this repo |
+| `AGENTS.md` | Rules for agents working in this repo |
 
 ## How to check our claims
 
