@@ -93,6 +93,12 @@ pub from Rattle.roarproof.crate.proofs.Bitmap use
     bitmap-impl-RoaringBitmap-from_slice-loop-i-preserved,
     bitmap-impl-RoaringBitmap-run_optimize-loop-i-preserved
 
+pub mod FastPaths
+pub from Rattle.roarproof.crate.proofs.FastPaths use
+    container-impl-Container-keep_in-loop-i-preserved, container-impl-Container-keep_in-from_sorted-requires,
+    container-impl-Container-keep_in-returns-clause-values,
+    container-impl-Container-and-returns-then-is_array-2-clause-values
+
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
     bitmap-impl-RoaringBitmap-or-loop-i-preserved, bitmap-impl-RoaringBitmap-or-left-preserved,

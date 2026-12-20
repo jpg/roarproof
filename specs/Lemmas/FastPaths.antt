@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Lemmas for the fast paths of the container operations: keeping the values
+-- of one container that the other holds (`and` with an array), one value at
+-- a time, and `and` taken the other way round.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, length, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Lemmas.Merge use asc_and
+from Rattle.roarproof.specs.Lemmas.Model use contains_and, ext
+from Rattle.roarproof.specs.Model use Ascending, and, contains, filter
+from native.List use get_elem?
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub filter_append : (p : ℕ → Bool) (s t : List ℕ) → filter p (s ++ t) ≡ filter p s ++ filter p t
+filter_append p [] t = refl
+filter_append p (x ∷ rest) t =
+    let ih = filter_append p rest t in
+    elim (p x) as (λ b. cond b (x ∷ filter p (rest ++ t)) (filter p (rest ++ t))
+                        ≡ cond b (x ∷ filter p rest) (filter p rest) ++ filter p t) [
+      true ↦ ap (λ l. x ∷ l) ih
+    | false ↦ ih
+    ]
+
+-- One more value looked at: kept, or not.
+
+pub filter_keep : (p : ℕ → Bool) (s : List ℕ) (i x : ℕ) → get_elem? s i ≡ Some x → p x ≡ true
+    → filter p (take (i + 1) s) ≡ filter p (take i s) ++ [ x ]
+filter_keep p s i x found hp =
+    ap (filter p) (take_next s i found) ∙ filter_append p (take i s) [ x ]
+    ∙ ap (λ b. filter p (take i s) ++ cond b [ x ] []) hp
+
+pub filter_skip : (p : ℕ → Bool) (s : List ℕ) (i x : ℕ) → get_elem? s i ≡ Some x → p x ≡ false
+    → filter p (take (i + 1) s) ≡ filter p (take i s)
+filter_skip p s i x found hp =
+    ap (filter p) (take_next s i found) ∙ filter_append p (take i s) [ x ]
+    ∙ ap (λ b. filter p (take i s) ++ cond b [ x ] []) hp ∙ append-nil (filter p (take i s))
+
+and_bool : (a b : Bool) → (a && b) ≡ (b && a)
+and_bool true true = refl
+and_bool true false = refl
+and_bool false true = refl
+and_bool false false = refl
+
+pub and_comm : (s t : List ℕ) → Ascending s → Ascending t → and s t ≡ and t s
+and_comm s t hs ht =
+    ext (and s t) (and t s) (asc_and s t hs ht) (asc_and t s ht hs)
+      (λ y. contains_and s t y ∙ and_bool (contains s y) (contains t y) ∙ sym (contains_and t s y))

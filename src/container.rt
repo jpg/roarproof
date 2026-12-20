@@ -233,12 +233,50 @@ impl Container {
         Container::from_sorted(self.to_vec())
     }
 
-    /// The values in both containers.
+    /// Is this an array?
+    #[total]
+    fn is_array(&self) -> bool {
+        match &self.store {
+            Store::Array(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The values of `a` that `b` holds, by asking `b` about each value of
+    /// `a`. When `a` is an array this is quick, and the result is an array.
+    fn keep_in(a: &Container, b: &Container) -> Container
+        ensures values { specs.values result ≡ specs.and (specs.values a.now) (specs.values b.now) }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        a.check();
+        let vals = a.to_vec();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < vals.len() {
+            if b.contains(vals[i]) {
+                out.push(vals[i]);
+            }
+            i += 1;
+        }
+        Container::from_sorted(out)
+    }
+
+    /// The values in both containers. With an array on either side, keep
+    /// the array's values that the other side holds; else merge the values.
     pub fn and(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
         ensures ok { specs.ContainerOk result }
         ensures writer { specs.ContainerWriterForm result }
     {
+        if self.is_array() {
+            return Container::keep_in(self, other);
+        }
+        if other.is_array() {
+            self.check();
+            other.check();
+            return Container::keep_in(other, self);
+        }
         self.check();
         other.check();
         let a = self.to_vec();
