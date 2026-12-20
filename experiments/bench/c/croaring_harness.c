@@ -24,6 +24,8 @@
 #include <malloc.h>
 #include <sched.h>
 #include <sys/resource.h>
+#include <sys/utsname.h>
+#include <unistd.h>
 
 #include "experiments/bench/c/common.h"
 #include "experiments/bench/croaring/roaring.h"
@@ -405,6 +407,21 @@ int main(int argc, char **argv) {
     fprintf(stderr, "keepmem: trim and mmap thresholds 1 GiB\n");
     argv++;
     argc--;
+  }
+  if (argc > 1 && !strcmp(argv[1], "machine")) {
+    // The CPU model and the kernel, for the report.
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    char line[512];
+    while (f && fgets(line, sizeof line, f))
+      if (!strncmp(line, "model name", 10) || !strncmp(line, "flags", 5)) {
+        fputs(line, stdout);
+        if (line[0] == 'f') break;
+      }
+    if (f) fclose(f);
+    struct utsname u;
+    if (!uname(&u)) printf("kernel: %s %s %s\n", u.sysname, u.release, u.machine);
+    printf("online CPUs: %ld\n", sysconf(_SC_NPROCESSORS_ONLN));
+    return 0;
   }
   install_hooks();
   fprintf(stderr, "%s: croaring_hardware_support() = %d (1 AVX2, 2 AVX-512, 3 both)\n", VARIANT,
