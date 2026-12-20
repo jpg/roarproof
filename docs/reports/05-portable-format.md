@@ -1,11 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Report: task 05, the portable format
 
-Parts A, B and C are done, and every goal is closed. Nothing is assumed:
-there is no `unproved`, `proved = False`, `axioms` or `--unproved` anywhere in
-the repository, and no file is left out of the build. Part D (the borrowed
-view) is described under its own heading below. The published verdict
-(`--define checked=off`) is at the end.
+All four parts are done, the optional Part D included, and every goal is
+closed. Nothing is assumed: there is no `unproved`, `proved = False`, `axioms`
+or `--unproved` anywhere in the repository, and no file is left out of the
+build. The published verdict (`--define checked=off`) is at the end.
 
 ## How to check it
 
@@ -16,8 +15,8 @@ bazel build //...
 This exits 0. It checks the crate (`//:roarproof`, specs, code and proofs) and
 the interop binary (`//experiments/interop`, whose own code is proved too: it
 has a tactic, `experiments/interop/proofs/Lib.antt`, and no goals open). On
-this box a warm `infra/scripts/measure.sh warm //...` takes 15–16 s wall clock
-(11 s critical path) and about 1.3 GB.
+this box a warm `infra/scripts/measure.sh warm //...` takes 10–16 s wall clock
+(the last one 9.98 s) and about 1.3 GB.
 
 **What is kept out of the build:** nothing. `BUILD.bazel` builds every file
 under `src/`, `specs/` and `proofs/`; `experiments/interop` is a target of
@@ -104,6 +103,7 @@ from RoaringFormatSpec at commit e7b5d62c.
 
 - that `validate` accepts the file and rejects it one byte short and one byte
   long;
+- that `View::contains` (Part D) agrees with the expected bitmap;
 - that `deserialize` accepts it;
 - that its values are exactly those of the bitmap built with `insert` from the
   README's rule;
@@ -126,6 +126,8 @@ cookie: SERIAL_COOKIE_NO_RUNCONTAINER, 11 containers, offset header: true
   key 12: 13568 values, bitset container
 validate: true
 validate, without the last byte: false; with a byte more: false
+view: contains agrees with the expected bitmap on every value in [0, 900000)
+small bitmap (23 bytes, no offset header): view contains agrees on every value in [0, 140000)
 deserialize: accepted, 200100 values
 expected bitmap: 200100 values
 values: the same
@@ -149,6 +151,8 @@ cookie: SERIAL_COOKIE, 11 containers, offset header: true
   key 12: 13568 values, run container
 validate: true
 validate, without the last byte: false; with a byte more: false
+view: contains agrees with the expected bitmap on every value in [0, 900000)
+small bitmap (23 bytes, no offset header): view contains agrees on every value in [0, 140000)
 deserialize: accepted, 200100 values
 expected bitmap: 200100 values
 values: the same
@@ -189,10 +193,79 @@ The sizes check by hand:
 
 Both files round-trip byte for byte, so our encoder and Java's agree on them.
 
-## Part D
+## Part D: a validated buffer, read in place
 
-Not started at the time of this commit (Parts A to C came first). A later
-commit updates this section.
+`src/view.rt`, with answers in `proofs/View.antt` and lemmas in
+`specs/Lemmas/View.antt`:
+
+```
+pub struct View<'a> {
+    bytes: &'a [u8], count, has_runs, flags_at, has_offsets, p1, p2, p3,
+    ghost ok: { ViewOk bytes.now count has_runs flags_at has_offsets p1 p2 p3 },
+}
+impl<'a> Model for View<'a> { Value = specs.Bitmap; View = λ bytes …. or_empty (specs.decode bytes.now) }
+
+View::new(bytes: &'a [u8]) -> Option<View<'a>>   ensures { result ≡ specs.decode bytes.now }
+View::contains(&self, x: u32) -> bool            ensures { result ≡ specs.bitmap_contains self.now x }
+```
+
+**The invariant.** `ViewOk` says that `decode` succeeds on the bytes: there
+are entries `cs` with `decode bytes ≡ Some (entries cs)`, and the walk over
+the containers from `p3` gives exactly `cs` and ends at the end of the buffer.
+It also gives the bounds that reading in place needs. When there is an offset
+header, it says that the offsets at `p2` are `same_list` with the containers'
+positions.
+
+**How a view is made.** `View::new` is the only way to make one. It runs the
+same checks as `validate` and builds the view only when they succeed. The
+ghost field is proved from them (`validate_ok`).
+
+**What `self.now` is.** As a bitmap, a view is `or_empty (decode bytes)`.
+Under the invariant that is the decoded bitmap `d`, so `View::new`'s
+`result ≡ specs.decode bytes.now` says that `Some v` means `v.now ≡ d`.
+
+**`contains`, with an offset header** (`jump_has`):
+1. `find_key` scans the descriptive header in place for the key.
+2. `u32_at` reads that container's offset.
+3. `container_has` reads the container at that offset in place:
+   - `arr_has` scans an array;
+   - `bits_has` tests one bit of one word;
+   - `runs_has` scans the runs.
+
+The proof uses three facts:
+- `walk_at`: in a walk that succeeds, entry `i`'s container is what `container`
+  reads at `positions cs [i]`.
+- `same_list_get`: offset `i` is that position.
+- `member_at` and `member_absent` from task 04, on the `BitmapOk` that
+  `decode_is_well_formed` gives: keys are unique, so only entry `i` can hold
+  `x`.
+
+**Without an offset header** (`walk_contains`: the run cookie and fewer than
+four containers), it walks the containers with `skip_container`. It looks
+inside the one whose key matches, and keeps `found ≡ bitmap_contains (entries
+cs_so_far) x` as its invariant.
+
+**Nothing is allocated.** Every read is `u16_at`, `u32_at` or `u64_at` on the
+borrowed slice.
+
+**Interop checks.** The binary also checks `View::contains` against the
+expected bitmap's `contains`:
+- on every value in [0, 900,000) of both test files. Both have offset headers,
+  so this exercises the jump.
+- on every value in [0, 140,000) of a small run-cookie bitmap with two
+  containers (23 bytes, no offset header), built and serialized by the
+  binary. This exercises the walk.
+
+All three agree:
+
+```
+view: contains agrees with the expected bitmap on every value in [0, 900000)
+small bitmap (23 bytes, no offset header): view contains agrees on every value in [0, 140000)
+```
+
+**Not done.** `find_key` is a linear scan of the descriptive header, not a
+binary search. A binary search would need the keys' ascending order in the
+invariant (it is in `BitmapOk`), and it is left for later.
 
 ## Which proofs were hard, and what they cost
 
@@ -223,12 +296,25 @@ dispatchers by itself. I checked once that this was real: a deliberately wrong
   - care with `w * suc k` (`mul_suc`).
 
   About 6 runs. After that, every in-place reader was short.
+- **Part D: the view's invariant (`ViewOk`).** `View::new` must build an
+  8-part ghost record from `validate`'s facts (`validate_ok`, `offs_ok`). Each
+  time the invariant grew (for example, adding the offsets for the jump), `new`
+  needed a new component. About 10 runs over the view proofs.
+- **Part D: jumping to container `i`.** `walk_at` proves that the bytes at the
+  `i`-th stored offset parse as the `i`-th container. It goes through
+  `walk_at_step`, `same_list_get` and the `Rest` lemmas (`arr_rest`,
+  `bs_rest`, `run_rest`), which say where each kind of container ends. Then
+  `jump_found` / `jump_absent` connect it to `bitmap_contains`. This took
+  about 8 runs, mostly on matching the shape of the `i`/offset pattern.
+- **Part D: membership inside a container.** `arr_has`, `runs_has` and
+  `bits_has` each needed a loop invariant tying the scan to `has_in`, with
+  `contains_step`, `run_step_has` and `bc_snoc`. Each took about 3 runs.
 - **Run flags.** `flag_in` reads bit `i % 8` of byte `i / 8` by halving.
   Relating that to `first_flag (drop i (take count (all_bits flags)))` needed
   `bits_get`, `all_bits_get` and `flag_bit`; about 5 runs.
 
 No single run was long: the longest was the first cold build of the session,
-about 43 s. A warm `//...` verdict is 15–16 s.
+about 43 s. A warm `//...` verdict took 10–16 s.
 
 ## Anything awkward in `specs/Format.antt` (described, not changed)
 
@@ -254,21 +340,28 @@ about 43 s. A warm `//...` verdict is 15–16 s.
 
 ## Open goals and blockers
 
-None in Parts A to C. See Part D for what is open there, if anything.
+None. Every goal in Parts A to D is closed, with no `unproved`, `axioms` or
+`proved = False`. The only part of Part D left undone is a binary-search
+`find_key`; see Part D.
 
 ## Time and proof runs
 
 - Started at 07:04 UTC. Part A was done by 07:29, `serialize` by 07:42,
-  `deserialize` by 08:27, Part C by 08:30, and `validate` by 08:57.
-- About 130 proof runs, counting both `.dev` iterations and `bazel build`
+  `deserialize` by 08:27, Part C by 08:30, and `validate` by 08:57. Part D
+  (walking) was done by 09:15, and the offset jump by 09:23.
+- About 150 proof runs, counting both `.dev` iterations and `bazel build`
   checks. A typical `.dev` run took 1–12 s; a warm `//...` build took
-  15–16 s.
+  10–16 s.
 
 ## What the next run (milestone 6) should do first
 
 - Start from `specs/Lemmas/InPlace.antt`. Its lemmas (`vals_at`,
   `many_fixed`, `walk_in_step`, `walk_view`) are what any further in-place
-  reader needs, such as the Part D view or a 64-bit extension.
+  reader needs, such as a 64-bit extension. `specs/Lemmas/View.antt` adds
+  membership in place (`has_in`, `walk_at`, `jump_found`).
+- If lookups in the view matter, make `find_key` a binary search. Its
+  invariant would need the keys' ascending order, which `ViewOk` could carry
+  from `decode` (`BitmapOk`).
 - Two of the lemma files are long: `specs/Lemmas/Reading.antt` (855 lines) and
   `InPlace.antt` (about 650). Their sections are independent, so they could be
   split by topic before they grow.
@@ -277,4 +370,17 @@ None in Parts A to C. See Part D for what is open there, if anything.
 
 ## The published verdict
 
-To be run once after the last code commit; a later commit records it here.
+Run once, after the last code commit (f683e21), from a clean tree:
+
+```
+bazel build --define checked=off //...
+```
+
+- Exit status: **0** ("Build completed successfully, 31 total actions").
+- Elapsed time: 283.5 s (critical path 282.7 s). It started at 09:23:18 UTC
+  and finished at 09:28:05 UTC.
+- It was slow because `checked=off` is a new configuration: it re-checked
+  `@rattle//library/core` cold, and that took most of the time. It had 59
+  action cache hits.
+
+This commit changes only this report.
