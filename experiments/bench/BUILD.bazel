@@ -19,6 +19,7 @@ filegroup(
     srcs = [
         ":bench_croaring_avx2",
         ":bench_croaring_default",
+        ":bench_c_encoder",
         ":data",
         ":report",
         ":scripts",
@@ -83,6 +84,45 @@ cc_library(
 cc_library(
     name = "common",
     hdrs = ["c/common.h"],
+)
+
+# The C port of task 06b's direct encoder, with the CRoaring harness's -O3.
+# Only its AVX2 run count is compiled for AVX2, by a target attribute on that
+# one function, and it is picked at run time.
+cc_library(
+    name = "c_encoder",
+    srcs = ["c/encoder.c"],
+    hdrs = ["c/encoder.h"],
+    copts = ["-O3"],
+    tags = MANUAL,
+)
+
+# Workload 3 (build) for the C port: `suite DIR build R`, `build SET.bin`,
+# and `dump SET.bin OUT` for byte-for-byte comparisons.
+cc_binary(
+    name = "bench_c_encoder",
+    srcs = ["c/encoder_harness.c"],
+    copts = ["-O3"],
+    tags = MANUAL,
+    deps = [
+        ":c_encoder",
+        ":common",
+    ],
+)
+
+# The C port's tests, decoded with CRoaring: `encoder_test` (examples,
+# boundaries, random sets) and `encoder_test sizes DIR` (every input, and the
+# bytes against CRoaring's).
+cc_binary(
+    name = "encoder_test",
+    srcs = ["c/encoder_test.c"],
+    copts = ["-O3"],
+    tags = MANUAL,
+    deps = [
+        ":c_encoder",
+        ":common",
+        ":croaring_avx2",
+    ],
 )
 
 # The seeded generator of the synthetic inputs and of the scripts.

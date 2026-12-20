@@ -10,6 +10,7 @@ The results and the decisions that the protocol leaves open are in
 | `rust/` | roaring-rs 0.12.0 (`bench_roaring_rs`), through rules_rust and crate_universe, `-Copt-level=3`, default features |
 | `go/` | Roaring for Go v2.34.0 (`bench_go`), through rules_go, default build |
 | `roarproof/` | roarproof (`bench_roarproof`), a `rattle_binary` with `o3 = True`, in the Rust dialect: only its own bookkeeping is unproved code; every call it times is roarproof's verified code |
+| `c/encoder.c` | Task 06b's direct encoder ported to C (`bench_c_encoder`: workload 3 only, as `c-encoder`, plus `dump SET OUT`); `encoder_test` checks it against CRoaring's reader, and `encoder_test sizes DIR` compares its bytes with CRoaring's |
 | `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
 | `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
 | `c/report.c` | Makes the tables from the harnesses' output |
