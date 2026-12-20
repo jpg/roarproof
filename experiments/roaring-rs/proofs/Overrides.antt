@@ -1,0 +1,75 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- roaring-rs overrides `count`, `nth` and `nth_back` on its iterators. Those owe
+-- the trait's `ensures`, and since its `next` says nothing of what it yields,
+-- core's `skips_anyhow` and `counts_anyhow` answer them.
+
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.alloc.contracts use vec-into_iter-IntoIter-read-Hidden
+mod Overrides {𝓁} ⦃this_target : ThisTarget⦄
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄ where
+from Rattle.core.specs.Lemmas.Traits.Skipping use skips_anyhow, counts_anyhow
+use Rattle.roaring.crate.needs {𝓁} as needs
+from std.Option use some, none
+
+-- ---- nth and nth_back
+
+pub bitmap-container-impl-Iterator-for-Iter-nth-returns : needs.bitmap-container-impl-Iterator-for-Iter-nth-returns-goal
+bitmap-container-impl-Iterator-for-Iter-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-store-impl-Iterator-for-Iter-nth-returns : needs.bitmap-store-impl-Iterator-for-Iter-nth-returns-goal
+bitmap-store-impl-Iterator-for-Iter-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-Iterator-for-Iter-nth-returns-in-Some : needs.bitmap-iter-impl-Iterator-for-Iter-nth-returns-in-Some-goal
+bitmap-iter-impl-Iterator-for-Iter-nth-returns-in-Some _ known =
+    skips_anyhow known.args.self.old known.args.n (some known.in-Some.field-0) known.args.self.new
+
+pub bitmap-iter-impl-Iterator-for-Iter-nth-returns-then-n-len : needs.bitmap-iter-impl-Iterator-for-Iter-nth-returns-then-n-len-goal
+bitmap-iter-impl-Iterator-for-Iter-nth-returns-then-n-len _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-Iterator-for-Iter-nth-returns : needs.bitmap-iter-impl-Iterator-for-Iter-nth-returns-goal
+bitmap-iter-impl-Iterator-for-Iter-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-in-Some : needs.bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-in-Some-goal
+bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-in-Some _ known =
+    skips_anyhow known.args.self.old known.args.n (some known.in-Some.field-0) known.args.self.new
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-then-n-len : needs.bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-then-n-len-goal
+bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-then-n-len _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns : needs.bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns-goal
+bitmap-iter-impl-DoubleEndedIterator-for-Iter-nth_back-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-in-Some : needs.bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-in-Some-goal
+bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-in-Some _ known =
+    skips_anyhow known.args.self.old known.args.n (some known.in-Some.field-0) known.args.self.new
+
+pub bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-then-n-len : needs.bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-then-n-len-goal
+bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-then-n-len _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-Iterator-for-IntoIter-nth-returns : needs.bitmap-iter-impl-Iterator-for-IntoIter-nth-returns-goal
+bitmap-iter-impl-Iterator-for-IntoIter-nth-returns _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-in-Some : needs.bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-in-Some-goal
+bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-in-Some _ known =
+    skips_anyhow known.args.self.old known.args.n (some known.in-Some.field-0) known.args.self.new
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-then-n-len : needs.bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-then-n-len-goal
+bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-then-n-len _ _ = skips_anyhow _ _ _ _
+
+pub bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns : needs.bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns-goal
+bitmap-iter-impl-DoubleEndedIterator-for-IntoIter-nth_back-returns _ _ = skips_anyhow _ _ _ _
+
+-- ---- count, whose items are numbers, so 0 is an item
+
+pub bitmap-container-impl-Iterator-for-Iter-count-returns : needs.bitmap-container-impl-Iterator-for-Iter-count-returns-goal
+bitmap-container-impl-Iterator-for-Iter-count-returns _ _ = counts_anyhow 0 _ _
+
+pub bitmap-store-impl-Iterator-for-Iter-count-returns : needs.bitmap-store-impl-Iterator-for-Iter-count-returns-goal
+bitmap-store-impl-Iterator-for-Iter-count-returns _ _ = counts_anyhow 0 _ _
+
+pub bitmap-iter-impl-Iterator-for-Iter-count-returns : needs.bitmap-iter-impl-Iterator-for-Iter-count-returns-goal
+bitmap-iter-impl-Iterator-for-Iter-count-returns _ _ = counts_anyhow 0 _ _
+
+pub bitmap-iter-impl-Iterator-for-IntoIter-count-returns : needs.bitmap-iter-impl-Iterator-for-IntoIter-count-returns-goal
+bitmap-iter-impl-Iterator-for-IntoIter-count-returns _ _ = counts_anyhow 0 _ _
