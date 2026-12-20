@@ -21,7 +21,22 @@ pub mod Run
 pub from Rattle.roarproof.crate.proofs.Run use
     run-impl-RunStore-len-returns, run-impl-RunStore-search-loop-i-preserved,
     run-impl-RunStore-search-returns-clause-member, run-impl-RunStore-search-returns-clause-missing,
-    run-impl-RunStore-search-returns-then-x-l-clause-member
+    run-impl-RunStore-search-returns-then-x-l-clause-member, run-impl-RunStore-search-returns-clause-sorted,
+    run-impl-RunStore-search-returns-then-x-l-clause-sorted, run-impl-RunStore-search-returns-then-x-s-clause-sorted
+pub mod RunEdit
+pub from Rattle.roarproof.crate.proofs.RunEdit use
+    run-impl-RunStore-insert_at-invariant_of-self, run-impl-RunStore-insert_at-invariant_of-self-2,
+    run-impl-RunStore-insert_at-invariant_of-self-then-next, run-impl-RunStore-insert_at-invariant_of-self-then-prev,
+    run-impl-RunStore-insert_at-returns, run-impl-RunStore-insert_at-returns-then-next-2,
+    run-impl-RunStore-insert_at-returns-then-next, run-impl-RunStore-insert_at-returns-then-prev,
+    run-impl-RunStore-joins_next-returns-then-i-len-clause-no
+pub mod RunRemoveAt
+pub from Rattle.roarproof.crate.proofs.RunRemoveAt use
+    run-impl-RunStore-remove_at-invariant_of-self, run-impl-RunStore-remove_at-invariant_of-self-2,
+    run-impl-RunStore-remove_at-invariant_of-self-then-x-l, run-impl-RunStore-remove_at-invariant_of-self-then-x-s,
+    run-impl-RunStore-remove_at-overflow_add-deref_mut, run-impl-RunStore-remove_at-overflow_add-x,
+    run-impl-RunStore-remove_at-returns, run-impl-RunStore-remove_at-returns-then-l-eq0,
+    run-impl-RunStore-remove_at-returns-then-x-l, run-impl-RunStore-remove_at-returns-then-x-s
 pub mod Bitset
 pub from Rattle.roarproof.crate.proofs.Bitset use
     bitset-impl-BitsetStore-insert-invariant_of-self, bitset-impl-BitsetStore-insert-overflow_add-count,

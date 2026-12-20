@@ -1,0 +1,191 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the run store's edits: each return point cites its case lemma
+-- from specs/Lemmas/RunEdits.antt or RunRemove.antt.
+from RattleGenerated.Prelude use ThisTarget
+mod RunEdit ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ, ⊤,
+    ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-insert_at-invariant_of-self-goal, run-impl-RunStore-insert_at-invariant_of-self-2-goal,
+    run-impl-RunStore-insert_at-invariant_of-self-then-next-goal,
+    run-impl-RunStore-insert_at-invariant_of-self-then-prev-goal, run-impl-RunStore-insert_at-returns-goal,
+    run-impl-RunStore-insert_at-returns-then-next-2-goal, run-impl-RunStore-insert_at-returns-then-next-goal,
+    run-impl-RunStore-insert_at-returns-then-prev-goal, run-impl-RunStore-joins_next-returns-then-i-len-clause-no-goal
+from Rattle.roarproof.specs.Containers use RunsOk, runs_values, values
+from Rattle.roarproof.specs.Lemmas.RunEdits use ins_merge, ins_new, ins_next, ins_prev
+from Rattle.roarproof.specs.Lemmas.Runs use MissRuns, runs_of
+from Rattle.roarproof.specs.Model use add, remove
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub run-impl-RunStore-joins_next-returns-then-i-len-clause-no {𝓁}
+    : run-impl-RunStore-joins_next-returns-then-i-len-clause-no-goal {𝓁}
+run-impl-RunStore-joins_next-returns-then-i-len-clause-no known _ n got =
+    let olds : runs_of known.args.self.now ≡ known.fields_of-self.runs = ap runs_of known.fields_of-self.is in
+    let b = at_bound (runs_of known.args.self.now) known.args.i got in
+    let len = known.len.ensures.value in
+    let le = known.if-i-len.is in
+    let lens : length (runs_of known.args.self.now) ≡ length known.fields_of-self.runs = ap length olds in
+    absurd (omega)
+
+-- Merging the runs on both sides.
+
+pub run-impl-RunStore-insert_at-invariant_of-self {𝓁} : run-impl-RunStore-insert_at-invariant_of-self-goal {𝓁}
+run-impl-RunStore-insert_at-invariant_of-self known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let yes_p = known.joins_prev-prev.ensures.yes known.if-prev.is in
+    let yes_n = known.joins_next-next.ensures.yes known.if-next.is in
+    let p = known.element-value.value in
+    let n = known.element-value-2.value in
+    let pfound : get_elem? rs (i - 1) ≡ Some p = grind only (known.element-value.is, known.deref-ps.ensures.value) in
+    let nfound : get_elem? rs i ≡ Some n = grind only (known.element-value-2.is, known.deref-nl.ensures.value) in
+    let pj = yes_p.1 p (ap (λ l. get_elem? l (i - 1)) olds ∙ pfound) in
+    let nj = yes_n.1 n (ap (λ l. get_elem? l i) olds ∙ nfound) in
+    let m : ℕ × ℕ = (p.0, p.1 + n.1 + 2) in
+    let mid : known.borrow-deref_mut.new ≡ set rs (i - 1) m =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let new : known.borrow-remove.new ≡ take i (set rs (i - 1) m) ++ drop (i + 1) (set rs (i - 1) m) =
+        known.remove.ensures.rest ∙ ap (λ l. take i l ++ drop (i + 1) l) mid in
+    let res = ins_merge x i rs p n known.invariant_of-self.ok miss yes_p.0 pfound pj nfound nj in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-insert_at-returns-then-next {𝓁} : run-impl-RunStore-insert_at-returns-then-next-goal {𝓁}
+run-impl-RunStore-insert_at-returns-then-next known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let yes_p = known.joins_prev-prev.ensures.yes known.if-prev.is in
+    let yes_n = known.joins_next-next.ensures.yes known.if-next.is in
+    let p = known.element-value.value in
+    let n = known.element-value-2.value in
+    let pfound : get_elem? rs (i - 1) ≡ Some p = grind only (known.element-value.is, known.deref-ps.ensures.value) in
+    let nfound : get_elem? rs i ≡ Some n = grind only (known.element-value-2.is, known.deref-nl.ensures.value) in
+    let pj = yes_p.1 p (ap (λ l. get_elem? l (i - 1)) olds ∙ pfound) in
+    let nj = yes_n.1 n (ap (λ l. get_elem? l i) olds ∙ nfound) in
+    let m : ℕ × ℕ = (p.0, p.1 + n.1 + 2) in
+    let mid : known.borrow-deref_mut.new ≡ set rs (i - 1) m =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let new : known.borrow-remove.new ≡ take i (set rs (i - 1) m) ++ drop (i + 1) (set rs (i - 1) m) =
+        known.remove.ensures.rest ∙ ap (λ l. take i l ++ drop (i + 1) l) mid in
+    let res = ins_merge x i rs p n known.invariant_of-self.ok miss yes_p.0 pfound pj nfound nj in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. add x (values c)) (sym known.fields_of-self.is)
+
+-- Growing the run before the gap.
+
+pub run-impl-RunStore-insert_at-invariant_of-self-then-prev {𝓁}
+    : run-impl-RunStore-insert_at-invariant_of-self-then-prev-goal {𝓁}
+run-impl-RunStore-insert_at-invariant_of-self-then-prev known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let yes_p = known.joins_prev-prev.ensures.yes known.if-prev.is in
+    let no_n = known.joins_next-next.ensures.no known.if-next.is in
+    let p = known.element-value.value in
+    let pfound : get_elem? rs (i - 1) ≡ Some p = grind only (known.element-value.is, known.deref-ps.ensures.value) in
+    let pj = yes_p.1 p (ap (λ l. get_elem? l (i - 1)) olds ∙ pfound) in
+    let new : known.borrow-deref_mut-then-prev.new ≡ set rs (i - 1) (p.0, p.1 + 1) =
+        grind only (known.deref_mut-then-prev.ensures.before, known.deref_mut-then-prev.ensures.after, known.end-value) in
+    let res = ins_prev x i rs p known.invariant_of-self.ok known.ranges.x miss yes_p.0 pfound pj
+          (λ n got. no_n n (ap (λ l. get_elem? l i) olds ∙ got)) in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-insert_at-returns-then-prev {𝓁} : run-impl-RunStore-insert_at-returns-then-prev-goal {𝓁}
+run-impl-RunStore-insert_at-returns-then-prev known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let yes_p = known.joins_prev-prev.ensures.yes known.if-prev.is in
+    let no_n = known.joins_next-next.ensures.no known.if-next.is in
+    let p = known.element-value.value in
+    let pfound : get_elem? rs (i - 1) ≡ Some p = grind only (known.element-value.is, known.deref-ps.ensures.value) in
+    let pj = yes_p.1 p (ap (λ l. get_elem? l (i - 1)) olds ∙ pfound) in
+    let new : known.borrow-deref_mut-then-prev.new ≡ set rs (i - 1) (p.0, p.1 + 1) =
+        grind only (known.deref_mut-then-prev.ensures.before, known.deref_mut-then-prev.ensures.after, known.end-value) in
+    let res = ins_prev x i rs p known.invariant_of-self.ok known.ranges.x miss yes_p.0 pfound pj
+          (λ n got. no_n n (ap (λ l. get_elem? l i) olds ∙ got)) in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. add x (values c)) (sym known.fields_of-self.is)
+
+-- Growing the run after the gap.
+
+pub run-impl-RunStore-insert_at-invariant_of-self-then-next {𝓁}
+    : run-impl-RunStore-insert_at-invariant_of-self-then-next-goal {𝓁}
+run-impl-RunStore-insert_at-invariant_of-self-then-next known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let no_p = known.joins_prev-prev.ensures.no known.if-prev.is in
+    let yes_n = known.joins_next-next.ensures.yes known.if-next-2.is in
+    let n = known.element-value.value in
+    let nfound : get_elem? rs i ≡ Some n = grind only (known.element-value.is, known.deref-nl-then-next.ensures.value) in
+    let nj = yes_n.1 n (ap (λ l. get_elem? l i) olds ∙ nfound) in
+    let new : known.borrow-deref_mut-then-next.new ≡ set rs i (x, n.1 + 1) =
+        grind only (known.deref_mut-then-next.ensures.before, known.deref_mut-then-next.ensures.after, known.end-value) in
+    let res = ins_next x i rs n known.invariant_of-self.ok miss
+          (λ p pos got. no_p p pos (ap (λ l. get_elem? l (i - 1)) olds ∙ got)) nfound nj in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-insert_at-returns-then-next-2 {𝓁} : run-impl-RunStore-insert_at-returns-then-next-2-goal {𝓁}
+run-impl-RunStore-insert_at-returns-then-next-2 known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let no_p = known.joins_prev-prev.ensures.no known.if-prev.is in
+    let yes_n = known.joins_next-next.ensures.yes known.if-next-2.is in
+    let n = known.element-value.value in
+    let nfound : get_elem? rs i ≡ Some n = grind only (known.element-value.is, known.deref-nl-then-next.ensures.value) in
+    let nj = yes_n.1 n (ap (λ l. get_elem? l i) olds ∙ nfound) in
+    let new : known.borrow-deref_mut-then-next.new ≡ set rs i (x, n.1 + 1) =
+        grind only (known.deref_mut-then-next.ensures.before, known.deref_mut-then-next.ensures.after, known.end-value) in
+    let res = ins_next x i rs n known.invariant_of-self.ok miss
+          (λ p pos got. no_p p pos (ap (λ l. get_elem? l (i - 1)) olds ∙ got)) nfound nj in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. add x (values c)) (sym known.fields_of-self.is)
+
+-- A new run.
+
+pub run-impl-RunStore-insert_at-invariant_of-self-2 {𝓁} : run-impl-RunStore-insert_at-invariant_of-self-2-goal {𝓁}
+run-impl-RunStore-insert_at-invariant_of-self-2 known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let no_p = known.joins_prev-prev.ensures.no known.if-prev.is in
+    let no_n = known.joins_next-next.ensures.no known.if-next-2.is in
+    let res = ins_new x i rs known.invariant_of-self.ok known.ranges.x miss
+          (λ p pos got. no_p p pos (ap (λ l. get_elem? l (i - 1)) olds ∙ got))
+          (λ n got. no_n n (ap (λ l. get_elem? l i) olds ∙ got)) in
+    record { ok = subst RunsOk (sym known.insert.ensures.value) res.0 }
+
+pub run-impl-RunStore-insert_at-returns {𝓁} : run-impl-RunStore-insert_at-returns-goal {𝓁}
+run-impl-RunStore-insert_at-returns known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let olds : runs_of known.args.self.old ≡ rs = ap runs_of known.fields_of-self.is in
+    let miss : MissRuns x i rs = subst (λ l. MissRuns x i l) olds known.requires in
+    let no_p = known.joins_prev-prev.ensures.no known.if-prev.is in
+    let no_n = known.joins_next-next.ensures.no known.if-next-2.is in
+    let res = ins_new x i rs known.invariant_of-self.ok known.ranges.x miss
+          (λ p pos got. no_p p pos (ap (λ l. get_elem? l (i - 1)) olds ∙ got))
+          (λ n got. no_n n (ap (λ l. get_elem? l i) olds ∙ got)) in
+    ap values known.end-self ∙ ap runs_values known.insert.ensures.value ∙ res.1
+    ∙ ap (λ c. add x (values c)) (sym known.fields_of-self.is)
