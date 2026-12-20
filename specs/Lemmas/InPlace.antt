@@ -1,0 +1,230 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading the format in place, with nothing allocated: every value the format
+-- repeats has a fixed width, so `many n R` from position `p` reads the values
+-- at `p`, `p + w`, `p + 2 w`, ... when they fit, and fails when they don't.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤, ◌%◌,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.roarproof.specs.Format use Reader, all_bits, bits, many, pair16, then, u16, u32, u64, u8
+from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj
+from Rattle.roarproof.specs.Lemmas.Readers use then_eq
+from Rattle.roarproof.specs.Lemmas.Reading use seq, seq_none1, seq_none2, seq_some, u8_at, u8_end
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+from native.Nat use mul-add, mul-one
+
+-- The bytes of a buffer, as the code sees them: each below 256.
+abbrev pub Bytes : List ℕ → Type 0
+Bytes bs = (q b : ℕ) → get_elem? bs q ≡ Some b → b < 256
+
+-- The byte at `q`, or 0 past the end.
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte [] q = 0
+byte (x ∷ r) zero = x
+byte (x ∷ r) (suc q) = byte r q
+
+pub found_byte : (bs : List ℕ) (q : ℕ) → q < length bs → get_elem? bs q ≡ Some (byte bs q)
+found_byte [] q lt = absurd (omega)
+found_byte (x ∷ r) zero lt = refl
+found_byte (x ∷ r) (suc q) lt = found_byte r q (omega)
+
+pub byte_eq : (bs : List ℕ) (q b : ℕ) → get_elem? bs q ≡ Some b → byte bs q ≡ b
+byte_eq [] q b h = absurd (none_some b h)
+byte_eq (x ∷ r) zero b h = some_inj x b h
+byte_eq (x ∷ r) (suc q) b h = byte_eq r q b h
+
+-- A reader of `w` bytes, whose value at `q` is `f q`.
+abbrev pub Fixed : {A : Type 0} → Reader A → ℕ → (ℕ → A) → List ℕ → Type 0
+Fixed R w f bs = (q : ℕ) → q + w ≤ length bs → R (drop q bs) ≡ Some (f q, drop (q + w) bs)
+
+-- ... which fails when its bytes run past the end.
+abbrev pub Short : {A : Type 0} → Reader A → ℕ → List ℕ → Type 0
+Short R w bs = (q : ℕ) → q ≤ length bs → length bs < q + w → R (drop q bs) ≡ None
+
+pub u8_fixed : (bs : List ℕ) → Bytes bs → Fixed u8 1 (byte bs) bs
+u8_fixed bs h q le =
+    let lt : q < length bs = omega in
+    u8_at bs q (byte bs q) (found_byte bs q lt) (h q (byte bs q) (found_byte bs q lt))
+
+pub u8_short : (bs : List ℕ) → Short u8 1 bs
+u8_short bs q le lt = u8_end bs q (omega)
+
+pub seq_fixed : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (g : A → B → C) (w1 w2 : ℕ)
+    (f1 : ℕ → A) (f2 : ℕ → B) (bs : List ℕ)
+    → Fixed r1 w1 f1 bs → Fixed r2 w2 f2 bs → Fixed (seq r1 r2 g) (w1 + w2) (λ q. g (f1 q) (f2 (q + w1))) bs
+seq_fixed r1 r2 g w1 w2 f1 f2 bs h1 h2 q le =
+    seq_some r1 r2 g (drop q bs) (drop (q + w1) bs) (drop (q + w1 + w2) bs) (f1 q) (f2 (q + w1))
+      (h1 q (omega)) (h2 (q + w1) (omega))
+    ∙ ap (λ k. Some (g (f1 q) (f2 (q + w1)), drop k bs)) (let e : q + w1 + w2 ≡ q + (w1 + w2) = omega in e)
+
+pub seq_short : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (g : A → B → C) (w1 w2 : ℕ)
+    (f1 : ℕ → A) (bs : List ℕ)
+    → Fixed r1 w1 f1 bs → Short r1 w1 bs → Short r2 w2 bs → Short (seq r1 r2 g) (w1 + w2) bs
+seq_short r1 r2 g w1 w2 f1 bs h1 s1 s2 q le lt =
+    let cases : (q + w1 ≤ length bs) ⊎ (length bs < q + w1) = omega in
+    elim cases [
+      inl fits ↦
+        seq_none2 r1 r2 g (drop q bs) (drop (q + w1) bs) (f1 q) (h1 q fits) (s2 (q + w1) fits (omega))
+    | inr short ↦ seq_none1 r1 r2 g (drop q bs) (s1 q le short)
+    ]
+
+mul_step : (w k : ℕ) → w * (k + 1) ≡ w * k + w
+mul_step w k = let a = mul-add w k 1 in let b = mul-one w in omega
+
+mul_suc : (w k : ℕ) → w * suc k ≡ w * k + w
+mul_suc w k = ap (λ j. w * j) (let e : suc k ≡ k + 1 = omega in e) ∙ mul_step w k
+
+-- The values at `p`, `p + w`, ..., `n` of them.
+abbrev pub vals_at : {A : Type 0} → (ℕ → A) → ℕ → ℕ → ℕ → List A
+vals_at f p w zero = []
+vals_at f p w (suc n) = f p ∷ vals_at f (p + w) w n
+
+pub vals_length : {A : Type 0} (f : ℕ → A) (p w n : ℕ) → length (vals_at f p w n) ≡ n
+vals_length f p w zero = refl
+vals_length f p w (suc n) = ap suc (vals_length f (p + w) w n)
+
+pub vals_get : {A : Type 0} (f : ℕ → A) (p w n k : ℕ) → k < n → get_elem? (vals_at f p w n) k ≡ Some (f (p + w * k))
+vals_get f p w zero k lt = absurd (omega)
+vals_get f p w (suc n) zero lt = ap (λ j. Some (f j)) (let e : p ≡ p + w * 0 = omega in e)
+vals_get f p w (suc n) (suc k) lt =
+    let m = mul_suc w k in
+    vals_get f (p + w) w n k (omega) ∙ ap (λ j. Some (f j)) (let e : p + w + w * k ≡ p + w * suc k = omega in e)
+
+pub many_fixed : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs
+    → (n p : ℕ) → p + w * n ≤ length bs
+    → many n R (drop p bs) ≡ Some (vals_at f p w n, drop (p + w * n) bs)
+many_fixed R w f bs h zero p le = ap (λ k. Some ([], drop k bs)) (let e : p ≡ p + w * 0 = omega in e)
+many_fixed R w f bs h (suc n) p le =
+    let m = mul_suc w n in
+    let ih = many_fixed R w f bs h n (p + w) (omega) in
+    then_eq (R (drop p bs)) (f p, drop (p + w) bs) (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))
+      (h p (omega))
+    ∙ then_eq (many n R (drop (p + w) bs)) (vals_at f (p + w) w n, drop (p + w + w * n) bs)
+        (λ r. Some (f p ∷ r.0, r.1)) ih
+    ∙ ap (λ k. Some (f p ∷ vals_at f (p + w) w n, drop k bs)) (let e : p + w + w * n ≡ p + w * suc n = omega in e)
+
+pub many_short : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs
+    → Short R w bs → (n p : ℕ) → p ≤ length bs → length bs < p + w * n
+    → many n R (drop p bs) ≡ None
+many_short R w f bs h s zero p le lt = absurd (omega)
+many_short R w f bs h s (suc n) p le lt =
+    let m = mul_suc w n in
+    let cases : (p + w ≤ length bs) ⊎ (length bs < p + w) = omega in
+    elim cases [
+      inl fits ↦
+        then_eq (R (drop p bs)) (f p, drop (p + w) bs) (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))
+          (h p fits)
+        ∙ ap (λ o. then o (λ r. Some (f p ∷ r.0, r.1))) (many_short R w f bs h s n (p + w) fits (omega))
+    | inr short ↦
+        ap (λ o. then o (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))) (s p le short)
+    ]
+
+-- The format's readers, in place
+
+abbrev pub u16v : List ℕ → ℕ → ℕ
+u16v bs q = byte bs q + 256 * byte bs (q + 1)
+
+abbrev pub u32v : List ℕ → ℕ → ℕ
+u32v bs q = u16v bs q + 65536 * u16v bs (q + 2)
+
+abbrev pub u64v : List ℕ → ℕ → ℕ
+u64v bs q = u32v bs q + 4294967296 * u32v bs (q + 4)
+
+abbrev pub pairv : List ℕ → ℕ → ℕ × ℕ
+pairv bs q = (u16v bs q, u16v bs (q + 2))
+
+pub u16_fixed : (bs : List ℕ) → Bytes bs → Fixed u16 2 (u16v bs) bs
+u16_fixed bs h = seq_fixed u8 u8 (λ a b. a + 256 * b) 1 1 (byte bs) (byte bs) bs (u8_fixed bs h) (u8_fixed bs h)
+
+pub u16_short : (bs : List ℕ) → Bytes bs → Short u16 2 bs
+u16_short bs h = seq_short u8 u8 (λ a b. a + 256 * b) 1 1 (byte bs) bs (u8_fixed bs h) (u8_short bs) (u8_short bs)
+
+pub u32_fixed : (bs : List ℕ) → Bytes bs → Fixed u32 4 (u32v bs) bs
+u32_fixed bs h =
+    seq_fixed u16 u16 (λ a b. a + 65536 * b) 2 2 (u16v bs) (u16v bs) bs (u16_fixed bs h) (u16_fixed bs h)
+
+pub u32_short : (bs : List ℕ) → Bytes bs → Short u32 4 bs
+u32_short bs h =
+    seq_short u16 u16 (λ a b. a + 65536 * b) 2 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) (u16_short bs h)
+
+pub u64_fixed : (bs : List ℕ) → Bytes bs → Fixed u64 8 (u64v bs) bs
+u64_fixed bs h =
+    seq_fixed u32 u32 (λ a b. a + 4294967296 * b) 4 4 (u32v bs) (u32v bs) bs (u32_fixed bs h) (u32_fixed bs h)
+
+pub u64_short : (bs : List ℕ) → Bytes bs → Short u64 8 bs
+u64_short bs h =
+    seq_short u32 u32 (λ a b. a + 4294967296 * b) 4 4 (u32v bs) bs (u32_fixed bs h) (u32_short bs h)
+      (u32_short bs h)
+
+pub pair16_fixed : (bs : List ℕ) → Bytes bs → Fixed pair16 4 (pairv bs) bs
+pair16_fixed bs h = seq_fixed u16 u16 (λ a b. (a, b)) 2 2 (u16v bs) (u16v bs) bs (u16_fixed bs h) (u16_fixed bs h)
+
+pub pair16_short : (bs : List ℕ) → Bytes bs → Short pair16 4 bs
+pair16_short bs h = seq_short u16 u16 (λ a b. (a, b)) 2 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) (u16_short bs h)
+
+-- The run flags, bit by bit
+
+-- Bit `j` of `b`, as `bits` reads it.
+abbrev pub bit_of : ℕ → ℕ → Bool
+bit_of b zero = eqb (b % 2) 1
+bit_of b (suc j) = bit_of (b / 2) j
+
+pub bits_get : (n b j : ℕ) → j < n → get_elem? (bits n b) j ≡ Some (bit_of b j)
+bits_get zero b j lt = absurd (omega)
+bits_get (suc n) b zero lt = refl
+bits_get (suc n) b (suc j) lt = bits_get n (b / 2) j (omega)
+
+pub bits_length : (n b : ℕ) → length (bits n b) ≡ n
+bits_length zero b = refl
+bits_length (suc n) b = ap suc (bits_length n (b / 2))
+
+get_left : {A : Type 0} (xs ys : List A) (i : ℕ) → i < length xs → get_elem? (xs ++ ys) i ≡ get_elem? xs i
+get_left [] ys i lt = absurd (omega)
+get_left (x ∷ r) ys zero lt = refl
+get_left (x ∷ r) ys (suc i) lt = get_left r ys i (omega)
+
+get_right : {A : Type 0} (xs ys : List A) (i : ℕ) → length xs ≤ i
+    → get_elem? (xs ++ ys) i ≡ get_elem? ys (i - length xs)
+get_right [] ys i le = ap (get_elem? ys) (let e : i ≡ i - 0 = omega in e)
+get_right (x ∷ r) ys zero le = absurd (omega)
+get_right (x ∷ r) ys (suc i) le =
+    get_right r ys i (omega) ∙ ap (get_elem? ys) (let e : i - length r ≡ suc i - suc (length r) = omega in e)
+
+pub all_bits_get : (fl : List ℕ) (i : ℕ) → i < 8 * length fl
+    → get_elem? (all_bits fl) i ≡ Some (bit_of (byte fl (i / 8)) (i % 8))
+all_bits_get [] i lt = absurd (omega)
+all_bits_get (x ∷ r) i lt =
+    let l8 = bits_length 8 x in
+    let cases : (i < 8) ⊎ (8 ≤ i) = omega in
+    elim cases [
+      inl small ↦
+        get_left (bits 8 x) (all_bits r) i (omega) ∙ bits_get 8 x i small
+        ∙ ap (λ k. Some (bit_of x k)) (let e : i ≡ i % 8 = omega in e)
+        ∙ ap (λ k. Some (bit_of (byte (x ∷ r) k) (i % 8))) (let e : 0 ≡ i / 8 = omega in e)
+    | inr big ↦
+        get_right (bits 8 x) (all_bits r) i (omega)
+        ∙ ap (get_elem? (all_bits r)) (let e : i - length (bits 8 x) ≡ i - 8 = omega in e)
+        ∙ all_bits_get r (i - 8) (omega)
+        ∙ ap (λ k. Some (bit_of (byte r ((i - 8) / 8)) k)) (let e : (i - 8) % 8 ≡ i % 8 = omega in e)
+        ∙ ap (λ k. Some (bit_of (byte (x ∷ r) k) (i % 8))) (let e : suc ((i - 8) / 8) ≡ i / 8 = omega in e)
+    ]
+
+-- The run flags of a header whose flag bytes start at `at`.
+abbrev pub flag_bits : List ℕ → ℕ → ℕ → List Bool
+flag_bits bs at size = all_bits (vals_at (byte bs) at 1 ((size + 7) / 8))
+
+pub vals_byte : (bs : List ℕ) (at n k : ℕ) → k < n → byte (vals_at (byte bs) at 1 n) k ≡ byte bs (at + k)
+vals_byte bs at n k lt =
+    byte_eq (vals_at (byte bs) at 1 n) k (byte bs (at + 1 * k)) (vals_get (byte bs) at 1 n k lt)
+    ∙ ap (byte bs) (let e : at + 1 * k ≡ at + k = omega in e)
+
+pub flag_bit : (bs : List ℕ) (at size i : ℕ) → i < size
+    → get_elem? (flag_bits bs at size) i ≡ Some (bit_of (byte bs (at + i / 8)) (i % 8))
+flag_bit bs at size i lt =
+    let n = (size + 7) / 8 in
+    let ln = vals_length (byte bs) at 1 n in
+    all_bits_get (vals_at (byte bs) at 1 n) i (omega)
+    ∙ ap (λ b. Some (bit_of b (i % 8))) (vals_byte bs at n (i / 8) (omega))
