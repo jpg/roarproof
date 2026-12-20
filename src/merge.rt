@@ -23,7 +23,7 @@ pub fn and(a: &[u16], b: &[u16]) -> Vec<u16>
     }
     let mut i: usize = 0;
     let mut j: usize = 0;
-    while i < a.len() && j < b.len() {
+    while i < n && j < m {
         let x = a[i];
         let y = b[j];
         if x < y {
@@ -44,10 +44,12 @@ pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
     requires { specs.Ascending a.now × specs.Ascending b.now }
     ensures { result ≡ length (specs.and a.now b.now) }
 {
+    let n = a.len();
+    let m = b.len();
     let mut count: usize = 0;
     let mut i: usize = 0;
     let mut j: usize = 0;
-    while i < a.len() && j < b.len() {
+    while i < n && j < m {
         let x = a[i];
         let y = b[j];
         if x < y {

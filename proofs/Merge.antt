@@ -52,8 +52,8 @@ merge-and-loop-i-preserved known =
     let x = known.element-a.value in
     let y = known.element-b.value in
     let inv = known.loop-i.invariant in
-    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
-    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let la : i < length a = grind only (known.if-i-n.is, known.len-n.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-m.is, known.len-m.ensures.value) in
     let ha = known.requires.0 in
     let hb = known.requires.1 in
     let fx = known.element-a.is in
@@ -79,9 +79,9 @@ merge-and-returns-clause-values known =
     let a = known.args.a.now in
     let b = known.args.b.now in
     let inv = known.loop-i.invariant in
-    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
-          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
-        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
         ] in
     ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over)
 
@@ -90,9 +90,9 @@ merge-and-returns-clause-sorted known =
     let a = known.args.a.now in
     let b = known.args.b.now in
     let inv = known.loop-i.invariant in
-    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
-          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
-        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
         ] in
     let e = ended known.loop-i.out _ (and a b) inv.2 (and_done_at a b known.loop-i.i known.loop-i.j over) in
     subst Ascending (sym e) (asc_and a b known.requires.0 known.requires.1)
@@ -337,8 +337,8 @@ merge-and_len-loop-i-preserved known =
     let x = known.element-a.value in
     let y = known.element-b.value in
     let inv = known.loop-i.invariant in
-    let la : i < length a = grind only (known.if-i-len.is, known.len.ensures.value) in
-    let lb : j < length b = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let la : i < length a = grind only (known.if-i-n.is, known.len-n.ensures.value) in
+    let lb : j < length b = grind only (known.if-j-m.is, known.len-m.ensures.value) in
     let ha = known.requires.0 in
     let hb = known.requires.1 in
     let fx = known.element-a.is in
@@ -363,9 +363,9 @@ merge-and_len-returns known =
     let a = known.args.a.now in
     let b = known.args.b.now in
     let inv = known.loop-i.invariant in
-    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-len.branch [
-          inl w ↦ inl (grind only (w.if-i-len.is, known.len.ensures.value))
-        | inr w ↦ inr (grind only (w.if-j-len.is, w.len-then-i-len.ensures.value))
+    let over : (length a ≤ known.loop-i.i) ⊎ (length b ≤ known.loop-i.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, known.len-n.ensures.value))
+        | inr w ↦ inr (grind only (w.if-j-m.is, known.len-m.ensures.value))
         ] in
     let e = ap length (and_done_at a b known.loop-i.i known.loop-i.j over) in
     omega only (inv.2, e)
