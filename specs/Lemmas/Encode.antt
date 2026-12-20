@@ -33,7 +33,12 @@ from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff
 from native.List use length-append
 from std.List use append-nil, append_assoc
+from std.Bool use false≢true
 from std.Path use ap, subst, sym, ◌∙◌
+
+or_false : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+or_false true b h = absurd (false≢true (sym h))
+or_false false b h = (refl, h)
 
 -- Lengths
 
@@ -326,3 +331,165 @@ run_header_read n fl rest pos le len =
       (many_flags ((n + 7) / 8) fl rest)
     ∙ ap (λ r. Some (record { count = n; runs = r; offsets = leb 4 n }, rest))
         (ap (λ k. take k (all_bits F)) (sym len) ∙ flags_read ((n + 7) / 8) fl (omega))
+
+-- The two cookies
+
+pub no_runs_flags : (bm : Bitmap) → any (run_flags bm) ≡ false → run_flags bm ≡ no_runs (length bm)
+no_runs_flags [] h = refl
+no_runs_flags (e ∷ rest) h =
+    let parts = or_false (is_run e.1) (any (run_flags rest)) h in
+    ap (λ b. b ∷ run_flags rest) parts.0 ∙ ap (λ l. false ∷ l) (no_runs_flags rest parts.1)
+
+pub length_run_flags : (bm : Bitmap) → length (run_flags bm) ≡ length bm
+length_run_flags [] = refl
+length_run_flags (e ∷ rest) = ap suc (length_run_flags rest)
+
+any_nonempty : (bm : Bitmap) → any (run_flags bm) ≡ true → 1 ≤ length bm
+any_nonempty [] h = absurd (false≢true h)
+any_nonempty (e ∷ rest) h = omega
+
+pub count_bound : (bm : Bitmap) → BitmapOk bm → length bm ≤ 65536
+count_bound bm ok =
+    let a = length_between 0 65536 (keys bm) ok.0 (all_always (λ y. 0 ≤ y) (λ y. omega) (keys bm)) ok.1 in
+    let b = length_keys bm in
+    omega
+
+offs_fit : (start : ℕ) (bm : Bitmap) → BitmapOk bm → WriterForm bm → start ≤ 600000
+    → All (λ o. o < 4294967296) (offs start bm)
+offs_fit start bm ok wf le =
+    let n = count_bound bm ok in
+    all_mono (λ o. o + 8192 ≤ start + 8192 * length bm) (λ o. o < 4294967296) (λ o p. omega)
+      (offs start bm) (offs_bound start bm ok.2 wf)
+
+desc_read : (bm : Bitmap) (rest : List ℕ) → BitmapOk bm
+    → descriptive (length bm) (descriptive_bytes bm ++ rest) ≡ Some (desc bm, rest)
+desc_read bm rest ok =
+    ap (λ l. many (length bm) pair16 (l ++ rest)) (descriptive_runs_bytes bm)
+    ∙ ap (λ m. many m pair16 (runs_bytes (desc bm) ++ rest)) (sym (length_desc bm))
+    ∙ many_pair16 (desc bm) rest (desc_pairs16 bm ok.1 ok.2)
+
+offsets_read : (start : ℕ) (bm : Bitmap) (rest : List ℕ) → BitmapOk bm → WriterForm bm → start ≤ 600000
+    → offset_header true (length bm) (offset_bytes start bm ++ rest) ≡ Some (offs start bm, rest)
+offsets_read start bm rest ok wf le =
+    ap (λ l. many (length bm) u32 (l ++ rest)) (offset_le_bytes start bm)
+    ∙ ap (λ m. many m u32 (all_le_bytes 4 (offs start bm) ++ rest)) (sym (length_offs start bm))
+    ∙ many_u32 (offs start bm) rest (offs_fit start bm ok wf le)
+
+containers_all : (total start : ℕ) (bm : Bitmap) → BitmapOk bm → WriterForm bm
+    → total ≡ start + length (containers_bytes bm)
+    → containers total (desc bm) (run_flags bm) (containers_bytes bm) ≡ Some (annot start bm, [])
+containers_all total start bm ok wf len =
+    let K = containers_bytes bm in
+    ap (containers total (desc bm) (run_flags bm)) (sym (append-nil K))
+    ∙ containers_read total start bm [] ok.2 wf (len ∙ ap (λ l. start + length l) (sym (append-nil K)))
+
+-- The bytes of each branch of `write`.
+abbrev pub norun_bytes : Bitmap → List ℕ
+norun_bytes bm =
+    let n = length bm in
+    le_bytes 4 12346 ++ le_bytes 4 n ++ descriptive_bytes bm ++ offset_bytes (8 + 8 * n) bm ++ containers_bytes bm
+
+abbrev pub run_bytes : Bitmap → Bool → List ℕ
+run_bytes bm b =
+    let n = length bm in
+    let flags = flag_bytes ((n + 7) / 8) (run_flags bm) in
+    le_bytes 4 (12347 + 65536 * (n - 1)) ++ flags ++ descriptive_bytes bm
+    ++ cond b (offset_bytes (4 + length flags + 8 * n) bm) [] ++ containers_bytes bm
+
+write_norun : (bm : Bitmap) → BitmapOk bm → WriterForm bm → any (run_flags bm) ≡ false
+    → decode (norun_bytes bm) ≡ Some bm
+write_norun bm ok wf none =
+    let n = length bm in
+    let D = descriptive_bytes bm in
+    let O = offset_bytes (8 + 8 * n) bm in
+    let K = containers_bytes bm in
+    let nb = count_bound bm ok in
+    let la = length-append (D ++ O) K in
+    let lb = length-append D O in
+    let lD = length_descriptive_bytes bm in
+    let lO = length_offset_bytes (8 + 8 * n) bm in
+    let total : length (norun_bytes bm) ≡ (8 + 8 * n) + length K = omega in
+    let flags = no_runs_flags bm none in
+    let hd : Header = record { count = n; runs = no_runs n; offsets = true } in
+    parse_written (norun_bytes bm) bm hd ((D ++ O) ++ K) (O ++ K) K (offs (8 + 8 * n) bm) (8 + 8 * n)
+      (no_run_header_read n ((D ++ O) ++ K) nb)
+      (ap (descriptive n) (append_assoc D O K) ∙ desc_read bm (O ++ K) ok)
+      (offsets_read (8 + 8 * n) bm K ok wf (omega))
+      (ap (λ fl. containers (length (norun_bytes bm)) (desc bm) fl K) (sym flags) ∙
+        containers_all (length (norun_bytes bm)) (8 + 8 * n) bm ok wf total)
+      (ascending_b_of (keys bm) ok.0)
+      (same_list_self (offs (8 + 8 * n) bm))
+
+write_run : (bm : Bitmap) (b : Bool) → BitmapOk bm → WriterForm bm → any (run_flags bm) ≡ true
+    → leb 4 (length bm) ≡ b → decode (run_bytes bm b) ≡ Some bm
+write_run bm true ok wf some off =
+    let n = length bm in
+    let F = flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let D = descriptive_bytes bm in
+    let S = 4 + length F + 8 * n in
+    let O = offset_bytes S bm in
+    let K = containers_bytes bm in
+    let C = 12347 + 65536 * (n - 1) in
+    let nb = count_bound bm ok in
+    let pos = any_nonempty bm some in
+    let la = length-append ((F ++ D) ++ O) K in
+    let lb = length-append (F ++ D) O in
+    let lc = length-append F D in
+    let lF = length_flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let lD = length_descriptive_bytes bm in
+    let lO = length_offset_bytes S bm in
+    let total : length (run_bytes bm true) ≡ S + length K = omega in
+    let hd : Header = record { count = n; runs = run_flags bm; offsets = true } in
+    let r1 = (D ++ O) ++ K in
+    parse_written (run_bytes bm true) bm hd r1 (O ++ K) K (offs S bm) S
+      (ap (λ l. header (le_bytes 4 C ++ l)) (ap (λ l. l ++ K) (append_assoc F D O) ∙ append_assoc F (D ++ O) K)
+        ∙ run_header_read n (run_flags bm) r1 pos nb (length_run_flags bm)
+        ∙ ap (λ x. Some (record { count = n; runs = run_flags bm; offsets = x }, r1)) off)
+      (ap (descriptive n) (append_assoc D O K) ∙ desc_read bm (O ++ K) ok)
+      (offsets_read S bm K ok wf (omega))
+      (containers_all (length (run_bytes bm true)) S bm ok wf total)
+      (ascending_b_of (keys bm) ok.0)
+      (same_list_self (offs S bm))
+write_run bm false ok wf some off =
+    let n = length bm in
+    let F = flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let D = descriptive_bytes bm in
+    let S = 4 + length F + 4 * n in
+    let K = containers_bytes bm in
+    let C = 12347 + 65536 * (n - 1) in
+    let nb = count_bound bm ok in
+    let pos = any_nonempty bm some in
+    let la = length-append ((F ++ D) ++ []) K in
+    let lb = length-append (F ++ D) [] in
+    let lc = length-append F D in
+    let lF = length_flag_bytes ((n + 7) / 8) (run_flags bm) in
+    let lD = length_descriptive_bytes bm in
+    let total : length (run_bytes bm false) ≡ S + length K = omega in
+    let hd : Header = record { count = n; runs = run_flags bm; offsets = false } in
+    parse_written (run_bytes bm false) bm hd (D ++ K) K K [] S
+      (ap (λ l. header (le_bytes 4 C ++ l)) (ap (λ l. l ++ K) (append-nil (F ++ D)) ∙ append_assoc F D K)
+        ∙ run_header_read n (run_flags bm) (D ++ K) pos nb (length_run_flags bm)
+        ∙ ap (λ x. Some (record { count = n; runs = run_flags bm; offsets = x }, D ++ K)) off)
+      (desc_read bm K ok)
+      refl
+      (containers_all (length (run_bytes bm false)) S bm ok wf total)
+      (ascending_b_of (keys bm) ok.0)
+      refl
+
+write_by : (bm : Bitmap) (a : Bool) → BitmapOk bm → WriterForm bm → any (run_flags bm) ≡ a
+    → decode (cond a (run_bytes bm (leb 4 (length bm))) (norun_bytes bm)) ≡ Some bm
+write_by bm true ok wf e = write_run bm (leb 4 (length bm)) ok wf e refl
+write_by bm false ok wf e = write_norun bm ok wf e
+
+-- `write` gives back a well-formed bitmap in `WriterForm`.
+pub write_exact : (bm : Bitmap) → BitmapOk bm → WriterForm bm → decode (write bm) ≡ Some bm
+write_exact bm ok wf = write_by bm (any (run_flags bm)) ok wf refl
+
+-- Milestone 5: a bitmap in `WriterForm` decodes back from its encoding,
+-- container for container.
+pub encode_is_exact : EncodeIsExact
+encode_is_exact bm ok wf = ap (λ b. decode (write b)) (normalize_id bm wf) ∙ write_exact bm ok wf
+
+-- Milestone 5: what the encoder writes is valid, and decodes to the same set.
+pub encode_is_valid : EncodeIsValid
+encode_is_valid = exact_gives_valid encode_is_exact
