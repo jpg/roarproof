@@ -2,6 +2,8 @@
 
 pub mod Model
 pub mod Containers
+pub mod Format
 pub mod Lemmas
 pub from Containers use *
+pub from Format use *
 pub from Model use *
