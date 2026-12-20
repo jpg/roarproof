@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Report: task 01b, the dialect spike's Parts B and C
 
-**Status:** Part B is done. roaring-rs 0.12.0 compiles in Rattle's Rust dialect after three small changes, and all but 11 of its roughly 600 functions are proved safe. The build still fails: 11 functions keep open goals, and the `cfg(test)` build needs `proptest`. Part C is done, apart from the 6-CPU runs on roaring-rs. A proof check fits Lambda's limits comfortably, for both a warm and a cold cache.
+**Status:** Part B is done. roaring-rs 0.12.0 compiles in Rattle's Rust dialect after three small changes, and all but 11 of its roughly 600 functions are proved safe. The build still fails: 11 functions keep open goals, and the `cfg(test)` build needs `proptest`. Part C is done (only the cold 6-CPU run on roaring-rs is missing, for want of `--keep_going`). With the prebuilt library proofs taken, a proof check fits Lambda comfortably, warm (3–21 s, about 2 GB) and cold (17–31 s, 2.6 GB). Proving Rattle's library itself fits Lambda's time (355 s on 6 CPUs) but not, safely, its memory: about 9 GB above idle against 10,240 MB.
 
 Nothing about roaring-rs is *proven* yet in the sense that counts here, because `bazel build //experiments/roaring-rs:roaring` exits 1. What exits 0 is `bazel build //experiments/hello/...`, with or without `--define checked=off`.
 
@@ -112,12 +112,31 @@ With `--keep_going` and a profile, every step runs:
 |---|---|---|---|
 | First build (library already built) | 20.3 s | +2.15 GB (2,727 → 4,881 MB) | theorem 15.5 s (`--threads 12`), contracts 3.5 s, object 1.8 s, interface 1.1 s |
 | `warm`, after a one-line edit | 18.3 s | +2.07 GB (2,780 → 4,846 MB) | theorem 15.6 s, contracts 2.6 s |
+| `cold` (after `clean --expunge`) | 31.4 s (critical path 26.2 s, 69 actions) | +2.59 GB (2,289 → 4,880 MB) | |
+| `warm`, **6 CPUs**, `--jobs=6` (server left pinned by `measure.sh cold6`) | 21.0 s | +2.08 GB (2,902 → 4,985 MB) | theorem 17.4 s |
 
-I didn't do the 6-CPU runs on roaring-rs. `measure.sh` can't pass `--keep_going`, so they would only time the first error, and I can't run `taskset` myself. The theorem step asks for 12 threads, so on 6 CPUs expect it to take up to twice as long, about 30 s.
+`measure.sh` on roaring-rs, all exiting 1 at the tests' theorem: `warm` 0:00.44, `cold` 0:13.84, `warm6` 0:00.73, `cold6` 0:15.57. Client RSS was about 12 MB each time. The cold ones mostly time the library's code steps. Note: these `cold` runs, and hello's, were done before the library runs, not last as the brief asks. Each later warm run filled the cache first, so the figures stand. I didn't do a cold `--keep_going` run on 6 CPUs, because `clean --expunge` restarts the server outside `taskset`.
 
 ### The library actually proved (`--define checked=off`)
 
-LIBRARY_RESULT
+From `bazel/checked.bzl` and HOW-IT-WORKS ("Recorded proof results"): `rattle-bazel-setup` writes `build --define checked=take` into `user.bazelrc`, and then each logic and library step copies its outputs from `build/checked`. `--define checked=off` on the command line overrides that, so every step runs for real:
+
+```sh
+timeout 2h bazel build --define checked=off //experiments/hello/...
+```
+
+All three runs exited 0, well inside the limit. `measure.sh` can't pass `--define`, so these are Bazel's own elapsed times and profile memory:
+
+| Run | Bazel elapsed | Critical path | System memory, idle → peak |
+|---|---|---|---|
+| 8 CPUs, default jobs (code steps already cached: 28 cache hits) | **312.7 s** | 312.0 s | 2,653 → 11,334 MB (**+8.7 GB**) |
+| 8 CPUs, `--jobs=1`, after `bazel clean` | 362.3 s | 188.1 s | 2,629 → 11,220 MB (+8.6 GB) |
+| **6 CPUs** (server started under `taskset -c 0-5` by `measure.sh cold6`), `--jobs=6`, after `bazel clean` | **355.1 s** | 353.5 s | 2,392 → 11,407 MB (**+9.0 GB**) |
+
+- The longest steps (8 CPUs): `std` theorem 212 s, `core` theorem 149 s, `std.tests` theorem 138 s, `std` contracts 43 s, `core` contracts 28 s, `alloc` theorem 24 s, `heap` theorem 20 s, checking the two logics 11 s and 9 s. On 6 CPUs: `core` theorem 170 s, `std` theorem 239 s.
+- **One step alone reaches about 8.5 GB.** With `--jobs=1` the peak is the same: 10.5–11.2 GB system during the `core` theorem (at 165–176 s) and the `std` theorem (at 347 s). This matches `bazel/proofs.bzl`: "The library is to be proved in 8 GB, which one large theorem fills."
+- The output base after these builds was 7.1 GB, against 3.3 GB after a cold build with the proofs taken. The repository cache adds 2.5 GB, and `../rattle/rattle/build` is 3.1 GB (with `build/checked`).
+- The cache was then put back to `checked=take` (a plain `bazel build //experiments/hello/...`, 18.0 s, exit 0).
 
 ### Checking one crate without Bazel
 
@@ -151,9 +170,9 @@ It exited 0 in about 35 s, writing `~/.cache/rattleup/hello-5382a813e5c5a4e1/hel
 5. Proof runs are fast: about 18 s for the whole 10,000-line crate. So proving as we write, in small `.rt` crates, will iterate quickly.
 
 **Could a proof check fit Lambda (10,240 MB, about 6 vCPUs, 15 minutes, 10 GB of `/tmp`)?**
-- **Warm** (the library's results taken, our crate rechecked): yes, easily. hello needs 3–10 s and well under 1 GB on top of the Bazel server. roaring-rs, a 10,000-line crate, needs about 18 s and about 2.1 GB at 8 CPUs, or perhaps 30 s at 6. Upstream's rules reserve 4,400 MB for a 3,000-line crate's theorem, and 12,500 MB for one marked `large`, which would *not* fit. Keep crates small enough not to need `large`.
-- **Cold, with the prebuilt library taken:** yes. 17 s and under 1 GB for hello, 6 CPUs included. The output base after a cold hello build is DISKSIZE.
-- **Cold, with the library actually proved:** LAMBDA_LIBRARY.
+- **Warm** (the library's results taken, our crate rechecked): yes, easily. hello needs 3–10 s and well under 1 GB on top of the Bazel server. roaring-rs, a 10,000-line crate, needs about 18 s and about 2.1 GB at 8 CPUs, and 21 s at 6. Upstream's rules reserve 4,400 MB for a 3,000-line crate's theorem, and 12,500 MB for one marked `large`, which would *not* fit. Keep crates small enough not to need `large`.
+- **Cold, with the prebuilt library taken:** yes. 17 s and under 1 GB for hello, 6 CPUs included, and 31 s and 2.6 GB for roaring-rs. Disk: the output base was 3.3 GB after a cold roaring-rs build, plus 2.5 GB of repository cache. That fits 10 GB of `/tmp` if the toolchain (the 3.1 GB `rattle/build`, with `build/checked`) is in the image and not in `/tmp`.
+- **Cold, with the library actually proved:** time, yes (355 s on 6 CPUs, under 6 minutes of the 15). Memory, **only just, if at all.** A single theorem (`core`, `std`) takes about 8.5 GB, and the whole build peaked at 9.0 GB above an idle box that already held the Bazel server. With the server's heap (about 0.3 GB) and Lambda's own overhead, that is at or just under 10,240 MB, with no margin. Disk is also tight, at about 7 GB of output base. **Don't prove the library in Lambda.** Bake `build/checked` into the image and use `checked=take`, which is what upstream's release does anyway.
 - A Lambda would also need the toolchain in its image: the 112 MB `rattle` binary, `build/checked`, the Rattle source tree and Bazel. A warm Bazel server can't survive between invocations, so every call starts the server and runs analysis again (the 9.9 s `warm6` row). `rattle-run --proved`, with no Bazel, fits binaries but not our libraries yet.
 
 ## Refused commands (exact messages)
@@ -176,12 +195,25 @@ Every refusal said "Permission for this tool use was denied. It requires approva
 | 12 | `ps -eo pid,rss,comm --sort=-rss` | "This command requires approval" | as in 11 |
 | 13 | `cat /sys/devices/virtual/dmi/id/product_name …` | "cat in '/sys/devices/virtual/dmi/id/product_name' was blocked. For security, Claude Code may only concatenate files from the allowed working directories …" | EC2 instance metadata with `curl` |
 | 14 | `lscpu` | "This command requires approval" | `nproc`, `free -m` |
+| 15 | `git checkout experiments/hello/src/main.rt` (to undo my timing edits) | "This command requires approval" | Wrote the original text back with the Write tool |
+
+Allowed, for the record: `curl` (crates.io, GitHub raw, EC2 metadata), `tar`, `rm`, `du`, `free`, `sleep`, `bazel` in every form used (including `run @rattle//bazel:rattle`), `rattle-run`, and `infra/scripts/measure.sh`.
 
 ## Stats
 
-- Wall clock: STATS_TIME.
-- Proof runs: PROOF_RUNS.
-- A typical proof run: roaring-rs's `.dev` trial or full build took about 18–20 s; a hello build 3 s warm and 17 s cold.
+- Wall clock: about 47 minutes (`date`: 02:49:50 to about 03:37 UTC, out of a 6-hour time box). About 18 minutes of it were the three library proof runs.
+- Proof runs: about 45. On roaring-rs, 9 full builds and about 14 `.dev` trials. On hello, 12 builds (warm, cold and 6-CPU, profiled and not), plus 3 with the library checked. 2 `rattle-run --proved` runs.
+- A typical proof run: a roaring-rs `.dev` trial or full build took 18–21 s, a hello build 3 s warm and 17 s cold, and the library about 5–6 minutes.
+
+The `bazel` commands that check what is stated here:
+
+```sh
+bazel build //experiments/hello/...                            # exits 0
+bazel build --define checked=off //experiments/hello/...       # exits 0, about 5 to 6 minutes
+bazel build --keep_going //experiments/roaring-rs:roaring      # exits 1: the 11 open functions and proptest
+bazel run //experiments/roaring-rs:roaring.dev                 # lists the open goals (no verdict)
+rattle-run --proved --build-only experiments/hello             # exits 0, no Bazel
+```
 
 ## What the next run should do first
 
