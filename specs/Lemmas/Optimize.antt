@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `Container::optimize` compares: the size of each kind of container in
+-- the portable format, and the number of runs that a set of values makes.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, length, refl, true, ℕ, ⊤, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌,
+    ◌≤◌
+from Rattle.roarproof.specs.Containers use Container, RunsOk, StartsAfter, array, bitset, interval, run, runs_values
+from native.Bool use eqb-eq-false_iff
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The bytes of each kind of container in the portable format: two per value
+-- for an array, 8,192 for a bitset, and two for the count plus four per run.
+abbrev pub size_of : Container → ℕ
+size_of (array vs) = 2 * length vs
+size_of (bitset _) = 8192
+size_of (run rs) = 2 + 4 * length rs
+
+-- Whether a list starts with `y`.
+abbrev pub starts_with : ℕ → List ℕ → Bool
+starts_with y [] = false
+starts_with y (z ∷ _) = eqb z y
+
+-- The number of runs of an ascending list: the members that the next one does
+-- not follow straight on, each of which ends a run.
+abbrev pub run_count : List ℕ → ℕ
+run_count [] = 0
+run_count (x ∷ rest) = cond (starts_with (suc x) rest) (run_count rest) (suc (run_count rest))
+
+-- A run followed by values that do not touch it adds one run.
+pub run_count_interval : (s l : ℕ) (t : List ℕ) → starts_with (suc (s + l)) t ≡ false
+    → run_count (interval s (suc l) ++ t) ≡ suc (run_count t)
+run_count_interval s zero t apart =
+    let same : suc (s + 0) ≡ suc s = omega in
+    let apart_s : starts_with (suc s) t ≡ false = subst (λ y. starts_with y t ≡ false) same apart in
+    ap (λ b. cond b (run_count t) (suc (run_count t))) apart_s
+run_count_interval s (suc l) t apart =
+    let same : suc (s + suc l) ≡ suc (suc s + l) = omega in
+    let apart_next = subst (λ y. starts_with y t ≡ false) same apart in
+    let follows : eqb (suc s) (suc s) ≡ true = grind in
+    ap (λ b. cond b (run_count (interval (suc s) (suc l) ++ t)) (suc (run_count (interval (suc s) (suc l) ++ t)))) follows
+    ∙ run_count_interval (suc s) l t apart_next
+
+-- The values of good runs do not start just after a run that they follow.
+apart_after : (e : ℕ) (rs : List (ℕ × ℕ)) → StartsAfter e rs → starts_with (suc e) (runs_values rs) ≡ false
+apart_after e [] _ = refl
+apart_after e (q ∷ rest) after = (eqb-eq-false_iff q.0 (suc e)).1 (omega)
+
+-- Good runs are as many as the runs that their values make.
+pub run_count_runs : (rs : List (ℕ × ℕ)) → RunsOk rs → run_count (runs_values rs) ≡ length rs
+run_count_runs [] _ = refl
+run_count_runs (r ∷ rest) ok =
+    run_count_interval r.0 r.1 (runs_values rest) (apart_after (r.0 + r.1) rest ok.1)
+    ∙ ap suc (run_count_runs rest ok.2)

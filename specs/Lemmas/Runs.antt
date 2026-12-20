@@ -1,0 +1,166 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a linear scan of a run list finds, for the run store, and what each
+-- edit of the list does to its values and to `RunsOk`.
+--
+-- A scan for `x` stops at index `i`. Either run `i` holds `x` (`Hit`), or every
+-- run before `i` ends below `x` and run `i`, if any, starts above it (`Miss`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, take_next
+from Rattle.roarproof.specs.Containers use
+    Container, RunsOk, StartsAfter, array, bitset, interval, run, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all, runs_after, runs_all, runs_wf
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_append, all_contains, all_mono, cardinality_below, contains_append, not_contains_below, or_true_left,
+    or_true_right
+from Rattle.roarproof.specs.Lemmas.Normalize use contains_interval, interval_append
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, filter, remove
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop-length, get_elem?, lengths, take-append-drop
+from std.Bool use false≢true
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The runs of a run container; none for the other kinds.
+abbrev pub runs_of : Container → List (ℕ × ℕ)
+runs_of (array _) = []
+runs_of (bitset _) = []
+runs_of (run rs) = rs
+
+-- Every run satisfies `P`.
+abbrev pub AllRuns : ((ℕ × ℕ) → Type 0) → List (ℕ × ℕ) → Type 0
+AllRuns P [] = ⊤
+AllRuns P (r ∷ rest) = P r × AllRuns P rest
+
+-- Every run ends below `x`.
+abbrev pub EndsBelow : ℕ → List (ℕ × ℕ) → Type 0
+EndsBelow x rs = AllRuns (λ r. r.0 + r.1 < x) rs
+
+abbrev pub HitRuns : ℕ → ℕ → List (ℕ × ℕ) → Type 0
+HitRuns x i rs = (i < length rs) × ((r : ℕ × ℕ) → get_elem? rs i ≡ Some r → (r.0 ≤ x) × (x ≤ r.0 + r.1))
+
+abbrev pub MissRuns : ℕ → ℕ → List (ℕ × ℕ) → Type 0
+MissRuns x i rs =
+    (i ≤ length rs) × EndsBelow x (take i rs) × ((r : ℕ × ℕ) → get_elem? rs i ≡ Some r → x < r.0)
+
+abbrev pub Hit : ℕ → ℕ → Container → Type 0
+Hit x i c = HitRuns x i (runs_of c)
+
+abbrev pub Miss : ℕ → ℕ → Container → Type 0
+Miss x i c = MissRuns x i (runs_of c)
+
+-- Lists of runs
+
+pub runs_values_append : (a b : List (ℕ × ℕ)) → runs_values (a ++ b) ≡ runs_values a ++ runs_values b
+runs_values_append [] b = refl
+runs_values_append (r ∷ rest) b =
+    ap (λ l. interval r.0 (suc r.1) ++ l) (runs_values_append rest b)
+    ∙ sym (append_assoc (interval r.0 (suc r.1)) (runs_values rest) (runs_values b))
+
+pub length_interval : (s n : ℕ) → length (interval s n) ≡ n
+length_interval s zero = refl
+length_interval s (suc n) = ap suc (length_interval (suc s) n)
+
+pub ends_zero : (x : ℕ) (rs : List (ℕ × ℕ)) → EndsBelow x (take 0 rs)
+ends_zero x rs = tt
+
+pub ends_next : (x : ℕ) (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → EndsBelow x (take i rs)
+    → get_elem? rs i ≡ Some r → r.0 + r.1 < x → EndsBelow x (take (i + 1) rs)
+ends_next x [] i r _ found _ = absurd (grind only found)
+ends_next x (q ∷ rest) zero r _ found lt =
+    let same : q ≡ r = grind only (found) in
+    (subst (λ p. p.0 + p.1 < x) (sym same) lt, tt)
+ends_next x (q ∷ rest) (suc i) r ends found lt =
+    let step = ends_next x rest i r ends.1 found lt in
+    let same : take (suc i + 1) (q ∷ rest) ≡ q ∷ take (i + 1) rest = grind in
+    subst (λ l. EndsBelow x l) (sym same) (ends.0, step)
+
+-- The values of runs that end below `x` are below `x`.
+pub ends_values : (x : ℕ) (rs : List (ℕ × ℕ)) → EndsBelow x rs → All (λ y. y < x) (runs_values rs)
+ends_values x [] _ = tt
+ends_values x (r ∷ rest) ends =
+    all_append (λ y. y < x) (interval r.0 (suc r.1)) (runs_values rest)
+      (interval_all (λ y. y < x) r.0 (suc r.1) (λ y ge lt. let e = ends.0 in omega))
+      (ends_values x rest ends.1)
+
+pub ok_drop : (i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → RunsOk (drop i rs)
+ok_drop zero rs ok = ok
+ok_drop (suc i) [] ok = tt
+ok_drop (suc i) (r ∷ rest) ok = ok_drop i rest ok.2
+
+-- The values of good runs that start above `x` are above `x`.
+pub runs_above : (x : ℕ) (r : ℕ × ℕ) (rest : List (ℕ × ℕ)) → RunsOk (r ∷ rest) → x < r.0
+    → All (λ y. x < y) (runs_values (r ∷ rest))
+runs_above x r rest ok lt =
+    all_append (λ y. x < y) (interval r.0 (suc r.1)) (runs_values rest)
+      (interval_all (λ y. x < y) r.0 (suc r.1) (λ y ge l. omega))
+      (all_mono (λ y. suc (r.0 + r.1) < y) (λ y. x < y) (λ y p. omega) (runs_values rest)
+        (runs_after (r.0 + r.1) rest ok.2 ok.1))
+
+-- What the scan's answer says of membership.
+
+pub hit_contains : (x i : ℕ) (rs : List (ℕ × ℕ)) → HitRuns x i rs → contains (runs_values rs) x ≡ true
+hit_contains x i [] hit = absurd (let l = hit.0 in omega)
+hit_contains x zero (r ∷ rest) hit =
+    let b = hit.1 r refl in
+    let inside : contains (interval r.0 (suc r.1)) x ≡ true = contains_interval r.0 (suc r.1) x b.0 (omega) in
+    contains_append (interval r.0 (suc r.1)) (runs_values rest) x
+    ∙ or_true_left (contains (interval r.0 (suc r.1)) x) (contains (runs_values rest) x) inside
+hit_contains x (suc i) (r ∷ rest) hit =
+    let later = hit_contains x i rest (omega only (hit.0), hit.1) in
+    contains_append (interval r.0 (suc r.1)) (runs_values rest) x
+    ∙ or_true_right (contains (interval r.0 (suc r.1)) x) (contains (runs_values rest) x) later
+
+pub miss_absent : (x i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → MissRuns x i rs
+    → contains (runs_values rs) x ≡ false
+miss_absent x i rs ok miss =
+    let whole : runs_values rs ≡ runs_values (take i rs) ++ runs_values (drop i rs) =
+        ap runs_values (sym (take-append-drop i rs)) ∙ runs_values_append (take i rs) (drop i rs) in
+    let low : All (λ y. y < x) (runs_values (take i rs)) = ends_values x (take i rs) miss.1 in
+    let low_out : contains (runs_values (take i rs)) x ≡ false =
+        elim (contains (runs_values (take i rs)) x)
+          as (λ b. contains (runs_values (take i rs)) x ≡ b → b ≡ false) [
+            true ↦ λ h. let lt = all_contains (λ y. y < x) (runs_values (take i rs)) x low h in absurd (omega)
+          | false ↦ λ _. refl
+          ] refl in
+    let high_out : contains (runs_values (drop i rs)) x ≡ false =
+        let cases : (i ≡ length rs) ⊎ (i < length rs) = omega only (miss.0) in
+        elim cases [
+          inl at_end ↦
+            let none : drop i rs ≡ [] = ap (λ k. drop k rs) at_end ∙ drop-length rs in
+            ap (λ l. contains (runs_values l) x) none
+        | inr inside ↦
+            let got = has_pair rs i inside in
+            let next : drop i rs ≡ got.0 ∷ drop (i + 1) rs = drop_next rs i got.1 in
+            let above = runs_above x got.0 (drop (i + 1) rs) (subst RunsOk next (ok_drop i rs ok)) (miss.2 got.0 got.1) in
+            ap (λ l. contains (runs_values l) x) next ∙ not_contains_below x (runs_values (got.0 ∷ drop (i + 1) rs)) above
+        ] in
+    ap (λ l. contains l x) whole ∙ contains_append (runs_values (take i rs)) (runs_values (drop i rs)) x
+    ∙ ap (λ c. c || contains (runs_values (drop i rs)) x) low_out ∙ high_out
+  where
+    has_pair : (l : List (ℕ × ℕ)) (k : ℕ) → k < length l → (p : ℕ × ℕ) × (get_elem? l k ≡ Some p)
+    has_pair [] k lt = absurd (omega)
+    has_pair (p ∷ _) zero _ = (p, refl)
+    has_pair (_ ∷ more) (suc k) lt = has_pair more k (omega)
+
+-- The count of values, run by run.
+
+pub count_next : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → get_elem? rs i ≡ Some r
+    → length (runs_values (take (i + 1) rs)) ≡ length (runs_values (take i rs)) + (r.1 + 1)
+count_next rs i r found =
+    let t : take (i + 1) rs ≡ take i rs ++ [ r ] = take_next rs i found in
+    let v : runs_values (take i rs ++ [ r ]) ≡ runs_values (take i rs) ++ runs_values [ r ] =
+        runs_values_append (take i rs) [ r ] in
+    let one : length (runs_values [ r ]) ≡ suc r.1 = grind (length_interval r.0 (suc r.1), lengths) in
+    grind (t, v, one, lengths)
+
+pub count_bound : (rs : List (ℕ × ℕ)) (i : ℕ) → RunsOk rs → length (runs_values (take i rs)) ≤ 65536
+count_bound rs i ok =
+    let whole : runs_values rs ≡ runs_values (take i rs) ++ runs_values (drop i rs) =
+        ap runs_values (sym (take-append-drop i rs)) ∙ runs_values_append (take i rs) (drop i rs) in
+    let all = cardinality_below 65536 (runs_values rs) (runs_wf rs ok) in
+    grind (whole, all, lengths)

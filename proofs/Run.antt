@@ -1,0 +1,112 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the run store.
+from RattleGenerated.Prelude use ThisTarget
+mod Run ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ, ⊤,
+    ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-len-returns-goal, run-impl-RunStore-runs_len-returns-clause-count-goal,
+    run-impl-RunStore-search-loop-i-preserved-goal,
+    run-impl-RunStore-search-returns-clause-member-goal, run-impl-RunStore-search-returns-clause-missing-goal,
+    run-impl-RunStore-search-returns-then-x-l-clause-member-goal,
+    run-impl-RunStore-search-returns-clause-sorted-goal, run-impl-RunStore-search-returns-then-x-l-clause-sorted-goal,
+    run-impl-RunStore-search-returns-then-x-s-clause-sorted-goal
+from Rattle.roarproof.specs.Containers use RunsOk, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use runs_ascending
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, run_count_runs
+from Rattle.roarproof.specs.Model use Ascending
+from Rattle.roarproof.specs.Lemmas.Runs use
+    EndsBelow, HitRuns, MissRuns, ends_next, hit_contains, miss_absent, runs_of
+from Rattle.roarproof.specs.Model use contains
+from native.List use get_elem?, take-length
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub run-impl-RunStore-runs_len-returns-clause-count {𝓁} : run-impl-RunStore-runs_len-returns-clause-count-goal {𝓁}
+run-impl-RunStore-runs_len-returns-clause-count known =
+    let runs = known.fields_of-self.runs in
+    let same : values known.args.self.now ≡ runs_values runs = ap values known.fields_of-self.is in
+    known.len.ensures.value ∙ sym (run_count_runs runs known.invariant_of-self.ok) ∙ ap run_count (sym same)
+
+-- Two reads of one place give one value.
+same_read : {A : Type 0} {l : List A} {i : ℕ} {a b : A} → get_elem? l i ≡ Some a → get_elem? l i ≡ Some b → a ≡ b
+same_read p q = cc (p, q)
+
+pub run-impl-RunStore-search-loop-i-preserved {𝓁} : run-impl-RunStore-search-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-search-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? rs i ≡ Some v = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let lt : v.0 + v.1 < known.args.x = omega only (known.if-x-s.is, known.if-x-l.is) in
+    let next : EndsBelow known.args.x (take (i + 1) rs) = ends_next known.args.x rs i v known.loop-i.invariant.1 found lt in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     subst (λ j. EndsBelow known.args.x (take j rs)) (sym known.i.is) next)
+
+pub run-impl-RunStore-search-returns-then-x-l-clause-member {𝓁}
+    : run-impl-RunStore-search-returns-then-x-l-clause-member-goal {𝓁}
+run-impl-RunStore-search-returns-then-x-l-clause-member known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? rs i ≡ Some v = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns known.args.x i rs =
+        ( at_bound rs i found
+        , λ r got. let e : v ≡ r = same_read {l = rs} {i = i} found got in
+            subst (λ p. (p.0 ≤ known.args.x) × (known.args.x ≤ p.0 + p.1)) e
+              (omega only (known.if-x-s.is), omega only (known.if-x-s.is, known.if-x-l.is)) ) in
+    ap (λ c. contains (values c) known.args.x) known.fields_of-self.is ∙ hit_contains known.args.x i rs hit
+
+end_miss : (x : ℕ) (rs : List (ℕ × ℕ)) (i : ℕ) → i ≤ length rs → length rs ≤ i → EndsBelow x (take i rs)
+    → MissRuns x i rs
+end_miss x rs i le ge ends = (le, ends, λ r got. let b = at_bound rs i got in absurd (omega))
+
+pub run-impl-RunStore-search-returns-clause-missing {𝓁} : run-impl-RunStore-search-returns-clause-missing-goal {𝓁}
+run-impl-RunStore-search-returns-clause-missing known j is =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let same : i ≡ j = cc (is) in
+    let miss : MissRuns known.args.x i rs =
+        end_miss known.args.x rs i known.loop-i.invariant.0
+          (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1 in
+    subst (λ c. MissRuns known.args.x j (runs_of c)) (sym known.fields_of-self.is)
+      (subst (λ k. MissRuns known.args.x k rs) same miss)
+
+pub run-impl-RunStore-search-returns-clause-member {𝓁} : run-impl-RunStore-search-returns-clause-member-goal {𝓁}
+run-impl-RunStore-search-returns-clause-member known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let miss : MissRuns known.args.x i rs =
+        end_miss known.args.x rs i known.loop-i.invariant.0
+          (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1 in
+    ap (λ c. contains (values c) known.args.x) known.fields_of-self.is
+    ∙ miss_absent known.args.x i rs known.invariant_of-self.ok miss
+
+pub run-impl-RunStore-search-returns-then-x-s-clause-sorted {𝓁}
+    : run-impl-RunStore-search-returns-then-x-s-clause-sorted-goal {𝓁}
+run-impl-RunStore-search-returns-then-x-s-clause-sorted known =
+    subst (λ c. Ascending (values c)) (sym known.fields_of-self.is)
+      (runs_ascending known.fields_of-self.runs known.invariant_of-self.ok)
+
+pub run-impl-RunStore-search-returns-then-x-l-clause-sorted {𝓁}
+    : run-impl-RunStore-search-returns-then-x-l-clause-sorted-goal {𝓁}
+run-impl-RunStore-search-returns-then-x-l-clause-sorted known =
+    subst (λ c. Ascending (values c)) (sym known.fields_of-self.is)
+      (runs_ascending known.fields_of-self.runs known.invariant_of-self.ok)
+
+pub run-impl-RunStore-search-returns-clause-sorted {𝓁} : run-impl-RunStore-search-returns-clause-sorted-goal {𝓁}
+run-impl-RunStore-search-returns-clause-sorted known =
+    subst (λ c. Ascending (values c)) (sym known.fields_of-self.is)
+      (runs_ascending known.fields_of-self.runs known.invariant_of-self.ok)
+
+pub run-impl-RunStore-len-returns {𝓁} : run-impl-RunStore-len-returns-goal {𝓁}
+run-impl-RunStore-len-returns known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let all : i ≡ length rs = omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+    let whole : take i rs ≡ rs = ap (λ k. take k rs) all ∙ take-length rs in
+    known.loop-i.invariant.1 ∙ ap (λ l. length (runs_values l)) whole ∙ ap (λ c. length (values c)) (sym known.fields_of-self.is)

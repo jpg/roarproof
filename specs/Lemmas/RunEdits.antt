@@ -1,0 +1,399 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The edits that the run store makes to its list, and that each keeps
+-- `RunsOk` and adds or removes exactly one value.
+--
+-- Every edit is local: it replaces run `i` (or the gap before it) and leaves
+-- `take i rs` and the runs after it alone. `ok_split` and `ok_join` take a
+-- good list apart at a run, and put one together.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same, drop_next, take_next
+from Rattle.roarproof.specs.Containers use RunsOk, StartsAfter, interval, runs_values
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all, runs_after
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, filter_all
+from Rattle.roarproof.specs.Lemmas.Normalize use filter_append, interval_append
+from Rattle.roarproof.specs.Lemmas.Runs use
+    AllRuns, EndsBelow, MissRuns, ends_values, ok_drop, runs_above, runs_values_append
+from Rattle.roarproof.specs.Model use All, add, filter, remove
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use
+    drop-length, drop-set_of_lt, get_elem?, get_or, get_or-set_same, length-set, lengths, set,
+    set-eq-take-append-cons-drop, take-append-drop, take-set_of_le, take-suc, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Every run ends at least two below `s`, so that a run at `s` neither
+-- overlaps nor touches it.
+abbrev pub Before : ℕ → List (ℕ × ℕ) → Type 0
+Before s a = AllRuns (λ q. suc (q.0 + q.1) < s) a
+
+pub allruns_mono : (P Q : (ℕ × ℕ) → Type 0) → ((r : ℕ × ℕ) → P r → Q r) → (a : List (ℕ × ℕ))
+    → AllRuns P a → AllRuns Q a
+allruns_mono P Q f [] _ = tt
+allruns_mono P Q f (r ∷ rest) h = (f r h.0, allruns_mono P Q f rest h.1)
+
+pub allruns_append : (P : (ℕ × ℕ) → Type 0) (a b : List (ℕ × ℕ)) → AllRuns P a → AllRuns P b
+    → AllRuns P (a ++ b)
+allruns_append P [] b _ hb = hb
+allruns_append P (r ∷ rest) b ha hb = (ha.0, allruns_append P rest b ha.1 hb)
+
+pub before_mono : (s t : ℕ) (a : List (ℕ × ℕ)) → s ≤ t → Before s a → Before t a
+before_mono s t a le = allruns_mono (λ q. suc (q.0 + q.1) < s) (λ q. suc (q.0 + q.1) < t) (λ q p. omega) a
+
+pub starts_mono : (e f : ℕ) (c : List (ℕ × ℕ)) → f ≤ e → StartsAfter e c → StartsAfter f c
+starts_mono e f [] _ _ = tt
+starts_mono e f (q ∷ _) le h = omega
+
+starts_prefix : (e : ℕ) (a b : List (ℕ × ℕ)) → StartsAfter e (a ++ b) → StartsAfter e a
+starts_prefix e [] b _ = tt
+starts_prefix e (q ∷ _) b h = h
+
+first_before : (e : ℕ) (a : List (ℕ × ℕ)) (r : ℕ × ℕ) (c : List (ℕ × ℕ)) → StartsAfter e (a ++ r ∷ c)
+    → Before r.0 a → suc e < r.0
+first_before e [] r c st _ = st
+first_before e (h ∷ _) r c st bef = let b = bef.0 in omega
+
+join_starts : (e : ℕ) (a : List (ℕ × ℕ)) (r : ℕ × ℕ) (c : List (ℕ × ℕ)) → StartsAfter e a → suc e < r.0
+    → StartsAfter e (a ++ r ∷ c)
+join_starts e [] r c _ lt = lt
+join_starts e (h ∷ _) r c st _ = st
+
+pub ok_split : (a : List (ℕ × ℕ)) (r : ℕ × ℕ) (c : List (ℕ × ℕ)) → RunsOk (a ++ r ∷ c)
+    → RunsOk a × Before r.0 a × RunsOk (r ∷ c)
+ok_split [] r c ok = (tt, tt, ok)
+ok_split (q ∷ a) r c ok =
+    let ih = ok_split a r c ok.2 in
+    ( (ok.0, starts_prefix (q.0 + q.1) a (r ∷ c) ok.1, ih.0)
+    , (first_before (q.0 + q.1) a r c ok.1 ih.1, ih.1)
+    , ih.2 )
+
+pub ok_join : (a : List (ℕ × ℕ)) (r : ℕ × ℕ) (c : List (ℕ × ℕ)) → RunsOk a → Before r.0 a → RunsOk (r ∷ c)
+    → RunsOk (a ++ r ∷ c)
+ok_join [] r c _ _ okr = okr
+ok_join (q ∷ a) r c oka bef okr =
+    (oka.0, join_starts (q.0 + q.1) a r c oka.1 bef.0, ok_join a r c oka.2 bef.1 okr)
+
+pub before_values : (s : ℕ) (a : List (ℕ × ℕ)) → Before s a → All (λ y. suc y < s) (runs_values a)
+before_values s a bef =
+    all_mono (λ y. y < s - 1) (λ y. suc y < s) (λ y p. omega) (runs_values a)
+      (ends_values (s - 1) a (allruns_mono (λ q. suc (q.0 + q.1) < s) (λ q. q.0 + q.1 < s - 1) (λ q p. omega) a bef))
+
+-- Lists by index
+
+pub split_at : (rs : List (ℕ × ℕ)) (j : ℕ) (r : ℕ × ℕ) → get_elem? rs j ≡ Some r
+    → rs ≡ take j rs ++ r ∷ drop (suc j) rs
+split_at rs j r found =
+    let next : j + 1 ≡ suc j = omega in
+    sym (take-append-drop j rs) ∙ ap (λ l. take j rs ++ l) (drop_next rs j found ∙ ap (λ k. r ∷ drop k rs) next)
+
+pub take_at : (rs : List (ℕ × ℕ)) (j : ℕ) (r : ℕ × ℕ) → get_elem? rs j ≡ Some r
+    → take (suc j) rs ≡ take j rs ++ [ r ]
+take_at rs j r found =
+    let next : suc j ≡ j + 1 = omega in
+    ap (λ k. take k rs) next ∙ take_next rs j found
+
+-- Setting run `j` and then cutting the list just after it.
+pub take_set : (rs : List (ℕ × ℕ)) (j : ℕ) (m : ℕ × ℕ) → j < length rs
+    → take (suc j) (set rs j m) ≡ take j rs ++ [ m ]
+take_set rs j m lt =
+    let len : j < length (set rs j m) = grind (length-set rs j m) in
+    take-suc (set rs j m) j m len
+    ∙ ap (λ l. l ++ [ get_or (set rs j m) j m ]) (take-set_of_le j rs j m (omega))
+    ∙ ap (λ v. take j rs ++ [ v ]) (get_or-set_same rs j m m lt)
+
+pub drop_set : (rs : List (ℕ × ℕ)) (j k : ℕ) (m : ℕ × ℕ) → j < k → drop k (set rs j m) ≡ drop k rs
+drop_set rs j k m lt = drop-set_of_lt k rs j m lt
+
+pub pair_at : (l : List (ℕ × ℕ)) (k : ℕ) → k < length l → (p : ℕ × ℕ) × (get_elem? l k ≡ Some p)
+pair_at [] k lt = absurd (omega)
+pair_at (p ∷ _) zero _ = (p, refl)
+pair_at (_ ∷ more) (suc k) lt = pair_at more k (omega)
+
+-- Values
+
+pub add_between : (x : ℕ) (l r : List ℕ) → All (λ y. y < x) l → All (λ y. x < y) r → add x (l ++ r) ≡ l ++ x ∷ r
+add_between x [] [] _ _ = refl
+add_between x [] (y ∷ r) _ above =
+    let lt : ltb x y ≡ true = (ltb-eq-true_iff x y).1 above.0 in
+    grind only (lt)
+add_between x (z ∷ l) r below above =
+    let zx = below.0 in
+    let nlt : ltb x z ≡ false = (ltb-eq-false_iff x z).1 (omega) in
+    let ne : eqb x z ≡ false = (eqb-eq-false_iff x z).1 (λ e. omega) in
+    let rec : add x (l ++ r) ≡ l ++ x ∷ r = add_between x l r below.1 above in
+    grind only (nlt, ne, rec)
+
+keeps_below : (x : ℕ) (l : List ℕ) → All (λ y. y < x) l → remove x l ≡ l
+keeps_below x l below =
+    filter_all (λ y. not (eqb y x)) l
+      (all_mono (λ y. y < x) (λ y. not (eqb y x) ≡ true)
+        (λ y lt. ap not ((eqb-eq-false_iff y x).1 (λ e. omega))) l below)
+
+keeps_above : (x : ℕ) (l : List ℕ) → All (λ y. x < y) l → remove x l ≡ l
+keeps_above x l above =
+    filter_all (λ y. not (eqb y x)) l
+      (all_mono (λ y. x < y) (λ y. not (eqb y x) ≡ true)
+        (λ y lt. ap not ((eqb-eq-false_iff y x).1 (λ e. omega))) l above)
+
+pub remove_interval : (s n x : ℕ) → s ≤ x → x < s + n
+    → remove x (interval s n) ≡ interval s (x - s) ++ interval (suc x) (s + n - suc x)
+remove_interval s n x ge lt =
+    let sizes : n ≡ (x - s) + suc (s + n - suc x) = omega in
+    let start : s + (x - s) ≡ x = omega in
+    let parts : interval s n ≡ interval s (x - s) ++ x ∷ interval (suc x) (s + n - suc x) =
+        ap (interval s) sizes ∙ interval_append s (x - s) (suc (s + n - suc x))
+        ∙ ap (λ b. interval s (x - s) ++ interval b (suc (s + n - suc x))) start in
+    let low : All (λ y. y < x) (interval s (x - s)) = interval_all (λ y. y < x) s (x - s) (λ y g l. omega) in
+    let high : All (λ y. x < y) (interval (suc x) (s + n - suc x)) =
+        interval_all (λ y. x < y) (suc x) (s + n - suc x) (λ y g l. omega) in
+    let gone : not (eqb x x) ≡ false = ap not ((eqb-eq-true_iff x x).1 refl) in
+    ap (remove x) parts
+    ∙ filter_append (λ y. not (eqb y x)) (interval s (x - s)) (x ∷ interval (suc x) (s + n - suc x))
+    ∙ ap (λ l. l ++ filter (λ y. not (eqb y x)) (x ∷ interval (suc x) (s + n - suc x))) (keeps_below x (interval s (x - s)) low)
+    ∙ ap (λ l. interval s (x - s) ++ l)
+        (ap (λ c. cond c (x ∷ remove x (interval (suc x) (s + n - suc x))) (remove x (interval (suc x) (s + n - suc x)))) gone
+         ∙ keeps_above x (interval (suc x) (s + n - suc x)) high)
+
+-- The values around a gap that a scan found.
+pub miss_low : (x i : ℕ) (rs : List (ℕ × ℕ)) → MissRuns x i rs → All (λ y. y < x) (runs_values (take i rs))
+miss_low x i rs miss = ends_values x (take i rs) miss.1
+
+pub miss_high : (x i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → MissRuns x i rs
+    → All (λ y. x < y) (runs_values (drop i rs))
+miss_high x i rs ok miss =
+    let cases : (i ≡ length rs) ⊎ (i < length rs) = omega only (miss.0) in
+    elim cases [
+      inl at_end ↦
+        let none : drop i rs ≡ [] = ap (λ k. drop k rs) at_end ∙ drop-length rs in
+        subst (λ d. All (λ y. x < y) (runs_values d)) (sym none) tt
+    | inr inside ↦
+        let got = pair_at rs i inside in
+        let next : drop i rs ≡ got.0 ∷ drop (i + 1) rs = drop_next rs i got.1 in
+        subst (λ d. All (λ y. x < y) (runs_values d)) (sym next)
+          (runs_above x got.0 (drop (i + 1) rs) (subst RunsOk next (ok_drop i rs ok)) (miss.2 got.0 got.1))
+    ]
+
+-- Inserting `x` into the gap at `i`: what any edit must come to.
+pub ins_values : (x i : ℕ) (rs new : List (ℕ × ℕ)) → RunsOk rs → MissRuns x i rs
+    → runs_values new ≡ runs_values (take i rs) ++ x ∷ runs_values (drop i rs)
+    → runs_values new ≡ add x (runs_values rs)
+ins_values x i rs new ok miss e =
+    e ∙ sym (add_between x (runs_values (take i rs)) (runs_values (drop i rs)) (miss_low x i rs miss) (miss_high x i rs ok miss))
+    ∙ ap (add x) (sym (runs_values_append (take i rs) (drop i rs)) ∙ ap runs_values (take-append-drop i rs))
+
+-- Removing `x` from run `i`: what any edit must come to.
+pub rem_values : (x i : ℕ) (rs new : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → r.0 ≤ x → x ≤ r.0 + r.1
+    → runs_values new ≡ runs_values (take i rs) ++ (interval r.0 (x - r.0) ++ (interval (suc x) (r.0 + r.1 - x)
+        ++ runs_values (drop (suc i) rs)))
+    → runs_values new ≡ remove x (runs_values rs)
+rem_values x i rs new r ok found ge le e =
+    let a = take i rs in
+    let c = drop (suc i) rs in
+    let whole : rs ≡ a ++ r ∷ c = split_at rs i r found in
+    let parts = ok_split a r c (subst RunsOk whole ok) in
+    let low : All (λ y. y < x) (runs_values a) =
+        all_mono (λ y. suc y < r.0) (λ y. y < x) (λ y p. omega) (runs_values a) (before_values r.0 a parts.1) in
+    let high : All (λ y. x < y) (runs_values c) =
+        all_mono (λ y. suc (r.0 + r.1) < y) (λ y. x < y) (λ y p. omega) (runs_values c)
+          (runs_after (r.0 + r.1) c parts.2.2 parts.2.1) in
+    let end : r.0 + suc r.1 - suc x ≡ r.0 + r.1 - x = omega in
+    let mid : remove x (interval r.0 (suc r.1)) ≡ interval r.0 (x - r.0) ++ interval (suc x) (r.0 + r.1 - x) =
+        remove_interval r.0 (suc r.1) x ge (omega) ∙ ap (λ k. interval r.0 (x - r.0) ++ interval (suc x) k) end in
+    let vs : runs_values rs ≡ runs_values a ++ (interval r.0 (suc r.1) ++ runs_values c) =
+        ap runs_values whole ∙ runs_values_append a (r ∷ c) in
+    e ∙ sym (ap (remove x) vs
+      ∙ filter_append (λ y. not (eqb y x)) (runs_values a) (interval r.0 (suc r.1) ++ runs_values c)
+      ∙ ap (λ l. l ++ remove x (interval r.0 (suc r.1) ++ runs_values c)) (keeps_below x (runs_values a) low)
+      ∙ ap (λ l. runs_values a ++ l)
+          (filter_append (λ y. not (eqb y x)) (interval r.0 (suc r.1)) (runs_values c)
+           ∙ ap (λ l. l ++ remove x (runs_values c)) mid
+           ∙ ap (λ l. (interval r.0 (x - r.0) ++ interval (suc x) (r.0 + r.1 - x)) ++ l) (keeps_above x (runs_values c) high)
+           ∙ append_assoc (interval r.0 (x - r.0)) (interval (suc x) (r.0 + r.1 - x)) (runs_values c)))
+
+-- Pieces for the cases
+
+pub allruns_last : (P : (ℕ × ℕ) → Type 0) (a : List (ℕ × ℕ)) (p : ℕ × ℕ) → AllRuns P (a ++ [ p ]) → P p
+allruns_last P [] p h = h.0
+allruns_last P (q ∷ rest) p h = allruns_last P rest p h.1
+
+pub ok_take : (i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → RunsOk (take i rs)
+ok_take i rs ok =
+    let cases : (i < length rs) ⊎ (length rs ≤ i) = omega in
+    elim cases [
+      inl lt ↦
+        let got = pair_at rs i lt in
+        (ok_split (take i rs) got.0 (drop (suc i) rs) (subst RunsOk (split_at rs i got.0 got.1) ok)).0
+    | inr ge ↦ subst RunsOk (sym (take_of_length-le rs ge)) ok
+    ]
+
+pub values_take_at : (rs : List (ℕ × ℕ)) (j : ℕ) (p : ℕ × ℕ) → get_elem? rs j ≡ Some p
+    → runs_values (take (suc j) rs) ≡ runs_values (take j rs) ++ interval p.0 (suc p.1)
+values_take_at rs j p found =
+    ap runs_values (take_at rs j p found) ∙ runs_values_append (take j rs) [ p ]
+    ∙ ap (λ l. runs_values (take j rs) ++ l) (append-nil (interval p.0 (suc p.1)))
+
+pub values_drop_at : (rs : List (ℕ × ℕ)) (i : ℕ) (n : ℕ × ℕ) → get_elem? rs i ≡ Some n
+    → runs_values (drop i rs) ≡ interval n.0 (suc n.1) ++ runs_values (drop (suc i) rs)
+values_drop_at rs i n found =
+    let next : i + 1 ≡ suc i = omega in
+    ap runs_values (drop_next rs i found ∙ ap (λ k. n ∷ drop k rs) next)
+
+reassoc : (a p d : List ℕ) (x : ℕ) → a ++ ((p ++ [ x ]) ++ d) ≡ (a ++ p) ++ x ∷ d
+reassoc a p d x = ap (λ l. a ++ l) (append_assoc p [ x ] d) ∙ sym (append_assoc a p (x ∷ d))
+
+-- The run before the gap, if any, ends at least two below `x`.
+pub before_gap : (x i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → MissRuns x i rs
+    → ((p : ℕ × ℕ) → 0 < i → get_elem? rs (i - 1) ≡ Some p → suc (p.0 + p.1) ≢ x)
+    → Before x (take i rs)
+before_gap x zero rs ok miss prev = tt
+before_gap x (suc j) rs ok miss prev =
+    let got = pair_at rs j (omega only (miss.0)) in
+    let p = got.0 in
+    let t : take (suc j) rs ≡ take j rs ++ [ p ] = take_at rs j p got.1 in
+    let ends : EndsBelow x (take j rs ++ [ p ]) = subst (EndsBelow x) t miss.1 in
+    let pend : p.0 + p.1 < x = allruns_last (λ r. r.0 + r.1 < x) (take j rs) p ends in
+    let back : suc j - 1 ≡ j = omega in
+    let apart : suc (p.0 + p.1) ≢ x = prev p (omega) (ap (λ k. get_elem? rs k) back ∙ got.1) in
+    let parts = ok_split (take j rs) p (drop (suc j) rs) (subst RunsOk (split_at rs j p got.1) ok) in
+    let early : Before x (take j rs) = before_mono p.0 x (take j rs) (omega) parts.1 in
+    subst (Before x) (sym t) (allruns_append (λ q. suc (q.0 + q.1) < x) (take j rs) [ p ] early (omega, tt))
+
+-- The run after the gap, if any, starts at least two above `x`.
+pub after_gap : (x i : ℕ) (rs : List (ℕ × ℕ)) → MissRuns x i rs
+    → ((n : ℕ × ℕ) → get_elem? rs i ≡ Some n → n.0 ≢ suc x)
+    → StartsAfter x (drop i rs)
+after_gap x i rs miss next =
+    let cases : (i ≡ length rs) ⊎ (i < length rs) = omega only (miss.0) in
+    elim cases [
+      inl at_end ↦
+        let none : drop i rs ≡ [] = ap (λ k. drop k rs) at_end ∙ drop-length rs in
+        subst (StartsAfter x) (sym none) tt
+    | inr inside ↦
+        let got = pair_at rs i inside in
+        let n = got.0 in
+        let d : drop i rs ≡ n ∷ drop (i + 1) rs = drop_next rs i got.1 in
+        let lt = miss.2 n got.1 in
+        let ne = next n got.1 in
+        subst (StartsAfter x) (sym d) (omega)
+    ]
+
+-- Insertion, case by case. Each gives a good list with `x` added.
+
+-- A new run `(x, 0)` in the gap.
+pub ins_new : (x i : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → x < 65536 → MissRuns x i rs
+    → ((p : ℕ × ℕ) → 0 < i → get_elem? rs (i - 1) ≡ Some p → suc (p.0 + p.1) ≢ x)
+    → ((n : ℕ × ℕ) → get_elem? rs i ≡ Some n → n.0 ≢ suc x)
+    → RunsOk (take i rs ++ (x, 0) ∷ drop i rs)
+      × (runs_values (take i rs ++ (x, 0) ∷ drop i rs) ≡ add x (runs_values rs))
+ins_new x i rs ok xlt miss prev next =
+    let after = after_gap x i rs miss next in
+    let okr : RunsOk ((x, 0) ∷ drop i rs) =
+        (omega, starts_mono x (x + 0) (drop i rs) (omega) after, ok_drop i rs ok) in
+    ( ok_join (take i rs) (x, 0) (drop i rs) (ok_take i rs ok) (before_gap x i rs ok miss prev) okr
+    , ins_values x i rs (take i rs ++ (x, 0) ∷ drop i rs) ok miss
+        (runs_values_append (take i rs) ((x, 0) ∷ drop i rs)) )
+
+-- The run before the gap grows by one, up to `x`.
+pub ins_prev : (x i : ℕ) (rs : List (ℕ × ℕ)) (p : ℕ × ℕ) → RunsOk rs → x < 65536 → MissRuns x i rs → 0 < i
+    → get_elem? rs (i - 1) ≡ Some p → suc (p.0 + p.1) ≡ x
+    → ((n : ℕ × ℕ) → get_elem? rs i ≡ Some n → n.0 ≢ suc x)
+    → RunsOk (set rs (i - 1) (p.0, p.1 + 1)) × (runs_values (set rs (i - 1) (p.0, p.1 + 1)) ≡ add x (runs_values rs))
+ins_prev x i rs p ok xlt miss pos found joins next =
+    let j = i - 1 in
+    let ij : suc j ≡ i = omega in
+    let m : ℕ × ℕ = (p.0, p.1 + 1) in
+    let jlt : j < length rs = at_bound rs j found in
+    let shape : set rs j m ≡ take j rs ++ m ∷ drop i rs =
+        set-eq-take-append-cons-drop rs j m jlt ∙ ap (λ k. take j rs ++ m ∷ drop k rs) ij in
+    let parts = ok_split (take j rs) p (drop (suc j) rs) (subst RunsOk (split_at rs j p found) ok) in
+    let after = after_gap x i rs miss next in
+    let okm : RunsOk (m ∷ drop i rs) = (omega, starts_mono x (p.0 + (p.1 + 1)) (drop i rs) (omega) after, ok_drop i rs ok) in
+    let one_more : suc (p.1 + 1) ≡ suc p.1 + 1 = omega in
+    let grow : interval p.0 (suc (p.1 + 1)) ≡ interval p.0 (suc p.1) ++ [ x ] =
+        ap (interval p.0) one_more
+        ∙ interval_append p.0 (suc p.1) 1 ∙ ap (λ s. interval p.0 (suc p.1) ++ interval s 1) (omega) in
+    let takes : runs_values (take i rs) ≡ runs_values (take j rs) ++ interval p.0 (suc p.1) =
+        ap (λ k. runs_values (take k rs)) (sym ij) ∙ values_take_at rs j p found in
+    let vals : runs_values (set rs j m) ≡ runs_values (take i rs) ++ x ∷ runs_values (drop i rs) =
+        ap runs_values shape ∙ runs_values_append (take j rs) (m ∷ drop i rs)
+        ∙ ap (λ l. runs_values (take j rs) ++ (l ++ runs_values (drop i rs))) grow
+        ∙ reassoc (runs_values (take j rs)) (interval p.0 (suc p.1)) (runs_values (drop i rs)) x
+        ∙ ap (λ l. l ++ x ∷ runs_values (drop i rs)) (sym takes) in
+    ( subst RunsOk (sym shape) (ok_join (take j rs) m (drop i rs) parts.0 parts.1 okm)
+    , ins_values x i rs (set rs j m) ok miss vals )
+
+-- The run after the gap grows by one, down to `x`.
+pub ins_next : (x i : ℕ) (rs : List (ℕ × ℕ)) (n : ℕ × ℕ) → RunsOk rs → MissRuns x i rs
+    → ((p : ℕ × ℕ) → 0 < i → get_elem? rs (i - 1) ≡ Some p → suc (p.0 + p.1) ≢ x)
+    → get_elem? rs i ≡ Some n → n.0 ≡ suc x
+    → RunsOk (set rs i (x, n.1 + 1)) × (runs_values (set rs i (x, n.1 + 1)) ≡ add x (runs_values rs))
+ins_next x i rs n ok miss prev found joins =
+    let m : ℕ × ℕ = (x, n.1 + 1) in
+    let ilt : i < length rs = at_bound rs i found in
+    let shape : set rs i m ≡ take i rs ++ m ∷ drop (suc i) rs = set-eq-take-append-cons-drop rs i m ilt in
+    let parts = ok_split (take i rs) n (drop (suc i) rs) (subst RunsOk (split_at rs i n found) ok) in
+    let nok = parts.2 in
+    let okm : RunsOk (m ∷ drop (suc i) rs) =
+        (let e = nok.0 in omega, starts_mono (n.0 + n.1) (x + (n.1 + 1)) (drop (suc i) rs) (omega) nok.1, nok.2) in
+    let one_more : n.1 + 1 ≡ suc n.1 = omega in
+    let grow : interval x (suc (n.1 + 1)) ≡ x ∷ interval n.0 (suc n.1) =
+        ap (λ l. x ∷ l) (ap (λ s. interval s (n.1 + 1)) (sym joins) ∙ ap (interval n.0) one_more) in
+    let vals : runs_values (set rs i m) ≡ runs_values (take i rs) ++ x ∷ runs_values (drop i rs) =
+        ap runs_values shape ∙ runs_values_append (take i rs) (m ∷ drop (suc i) rs)
+        ∙ ap (λ l. runs_values (take i rs) ++ (l ++ runs_values (drop (suc i) rs))) grow
+        ∙ ap (λ l. runs_values (take i rs) ++ x ∷ l) (sym (values_drop_at rs i n found)) in
+    ( subst RunsOk (sym shape) (ok_join (take i rs) m (drop (suc i) rs) (ok_take i rs ok) (before_gap x i rs ok miss prev) okm)
+    , ins_values x i rs (set rs i m) ok miss vals )
+
+-- `x` joins the runs on both sides of the gap into one.
+pub ins_merge : (x i : ℕ) (rs : List (ℕ × ℕ)) (p n : ℕ × ℕ) → RunsOk rs → MissRuns x i rs → 0 < i
+    → get_elem? rs (i - 1) ≡ Some p → suc (p.0 + p.1) ≡ x
+    → get_elem? rs i ≡ Some n → n.0 ≡ suc x
+    → RunsOk (take i (set rs (i - 1) (p.0, p.1 + n.1 + 2)) ++ drop (i + 1) (set rs (i - 1) (p.0, p.1 + n.1 + 2)))
+      × (runs_values (take i (set rs (i - 1) (p.0, p.1 + n.1 + 2)) ++ drop (i + 1) (set rs (i - 1) (p.0, p.1 + n.1 + 2)))
+          ≡ add x (runs_values rs))
+ins_merge x i rs p n ok miss pos pfound pjoins nfound njoins =
+    let j = i - 1 in
+    let ij : suc j ≡ i = omega in
+    let m : ℕ × ℕ = (p.0, p.1 + n.1 + 2) in
+    let jlt : j < length rs = at_bound rs j pfound in
+    let front : take i (set rs j m) ≡ take j rs ++ [ m ] =
+        ap (λ k. take k (set rs j m)) (sym ij) ∙ take_set rs j m jlt in
+    let next : i + 1 ≡ suc i = omega in
+    let back : drop (i + 1) (set rs j m) ≡ drop (suc i) rs =
+        drop_set rs j (i + 1) m (omega) ∙ ap (λ k. drop k rs) next in
+    let shape : take i (set rs j m) ++ drop (i + 1) (set rs j m) ≡ take j rs ++ m ∷ drop (suc i) rs =
+        ap (λ l. l ++ drop (i + 1) (set rs j m)) front ∙ ap (λ l. (take j rs ++ [ m ]) ++ l) back
+        ∙ append_assoc (take j rs) [ m ] (drop (suc i) rs) in
+    let pparts = ok_split (take j rs) p (drop (suc j) rs) (subst RunsOk (split_at rs j p pfound) ok) in
+    let nparts = ok_split (take i rs) n (drop (suc i) rs) (subst RunsOk (split_at rs i n nfound) ok) in
+    let nok = nparts.2 in
+    let okm : RunsOk (m ∷ drop (suc i) rs) =
+        (let e = nok.0 in omega, starts_mono (n.0 + n.1) (p.0 + (p.1 + n.1 + 2)) (drop (suc i) rs) (omega) nok.1, nok.2) in
+    let split : suc (p.1 + n.1 + 2) ≡ suc p.1 + suc (suc n.1) = omega in
+    let mid : p.0 + suc p.1 ≡ x = omega in
+    let grow : interval p.0 (suc (p.1 + n.1 + 2)) ≡ interval p.0 (suc p.1) ++ x ∷ interval n.0 (suc n.1) =
+        ap (interval p.0) split ∙ interval_append p.0 (suc p.1) (suc (suc n.1))
+        ∙ ap (λ s. interval p.0 (suc p.1) ++ interval s (suc (suc n.1))) mid
+        ∙ ap (λ s. interval p.0 (suc p.1) ++ x ∷ interval s (suc n.1)) (sym njoins) in
+    let takes : runs_values (take i rs) ≡ runs_values (take j rs) ++ interval p.0 (suc p.1) =
+        ap (λ k. runs_values (take k rs)) (sym ij) ∙ values_take_at rs j p pfound in
+    let a = runs_values (take j rs) in
+    let pv = interval p.0 (suc p.1) in
+    let nv = interval n.0 (suc n.1) in
+    let c = runs_values (drop (suc i) rs) in
+    let vals : runs_values (take i (set rs j m) ++ drop (i + 1) (set rs j m))
+          ≡ runs_values (take i rs) ++ x ∷ runs_values (drop i rs) =
+        ap runs_values shape ∙ runs_values_append (take j rs) (m ∷ drop (suc i) rs)
+        ∙ ap (λ l. a ++ (l ++ c)) grow
+        ∙ ap (λ l. a ++ l) (append_assoc pv (x ∷ nv) c)
+        ∙ sym (append_assoc a pv (x ∷ (nv ++ c)))
+        ∙ ap (λ l. l ++ x ∷ (nv ++ c)) (sym takes)
+        ∙ ap (λ l. runs_values (take i rs) ++ x ∷ l) (sym (values_drop_at rs i n nfound)) in
+    ( subst RunsOk (sym shape) (ok_join (take j rs) m (drop (suc i) rs) pparts.0 pparts.1 okm)
+    , ins_values x i rs (take i (set rs j m) ++ drop (i + 1) (set rs j m)) ok miss vals )

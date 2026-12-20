@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A container: one of the three stores, kept in the form that `encode`
+//! writes unchanged. An array holds at most 4,096 values and a bitset more
+//! (`specs.ContainerOk`), and a run store has at most 2,047 runs
+//! (`specs.ContainerWriterForm`).
+
+use core::marker::Model;
+
+use crate::array::ArrayStore;
+use crate::bitset::BitsetStore;
+use crate::run::RunStore;
+
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count, size_of };
+
+/// The store that a container holds.
+#[derive(Drop)]
+pub enum Store {
+    Array(ArrayStore),
+    Bitset(BitsetStore),
+    Run(RunStore),
+}
+
+impl Model for Store {
+    ghost Value = { specs.Container };
+    ghost Array = { λ s. s };
+    ghost Bitset = { λ s. s };
+    ghost Run = { λ s. s };
+}
+
+#[derive(Drop)]
+pub struct Container {
+    store: Store,
+    ghost ok: { specs.ContainerOk store },
+    ghost writer: { specs.ContainerWriterForm store },
+}
+
+impl Model for Container {
+    ghost Value = { specs.Container };
+    ghost Container = { λ store. store };
+}
+
+impl Container {
+    #[total]
+    pub fn new() -> Container
+        ensures { specs.values result ≡ [] }
+    {
+        let a = ArrayStore::new();
+        a.check();
+        Container { store: Store::Array(a) }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures ok { specs.ContainerOk self.now }
+        ensures writer { specs.ContainerWriterForm self.now }
+    {
+        let _ = &self.store;
+    }
+
+    #[total]
+    pub fn contains(&self, x: u16) -> bool
+        ensures { result ≡ specs.contains (specs.values self.now) x }
+    {
+        match &self.store {
+            Store::Array(a) => a.contains(x),
+            Store::Bitset(b) => b.contains(x),
+            Store::Run(r) => r.contains(x),
+        }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.values self.now) }
+    {
+        match &self.store {
+            Store::Array(a) => a.len(),
+            Store::Bitset(b) => b.len(),
+            Store::Run(r) => r.len(),
+        }
+    }
+
+    pub fn insert(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+        ensures fresh { result ≡ not (specs.contains (specs.values self.old) x) }
+    {
+        match &mut self.store {
+            Store::Array(a) => {
+                a.check();
+                if a.len() < 4096 {
+                    let fresh = a.insert(x);
+                    a.check();
+                    return fresh;
+                }
+                if a.contains(x) {
+                    return false;
+                }
+                // A 4,097th value: the array becomes a bitset.
+                let mut b = a.to_bitset();
+                b.insert(x);
+                b.check();
+                self.store = Store::Bitset(b);
+                true
+            }
+            Store::Bitset(b) => {
+                b.check();
+                let fresh = b.insert(x);
+                b.check();
+                fresh
+            }
+            Store::Run(r) => {
+                let fresh = r.insert(x);
+                r.check();
+                if r.runs_len() <= 2047 {
+                    return fresh;
+                }
+                // A 2,048th run: the runs become an array or a bitset.
+                if r.len() <= 4096 {
+                    let a = r.to_array();
+                    a.check();
+                    self.store = Store::Array(a);
+                } else {
+                    let b = r.to_bitset();
+                    b.check();
+                    self.store = Store::Bitset(b);
+                }
+                fresh
+            }
+        }
+    }
+
+    pub fn remove(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.remove x (specs.values self.old) }
+        ensures present { result ≡ specs.contains (specs.values self.old) x }
+    {
+        match &mut self.store {
+            Store::Array(a) => {
+                a.check();
+                let present = a.remove(x);
+                a.check();
+                present
+            }
+            Store::Bitset(b) => {
+                b.check();
+                if b.len() == 4097 {
+                    if b.contains(x) {
+                        // Down to 4,096 values: the bitset becomes an array.
+                        b.remove(x);
+                        let a = b.to_array();
+                        a.check();
+                        self.store = Store::Array(a);
+                        return true;
+                    }
+                }
+                let present = b.remove(x);
+                b.check();
+                present
+            }
+            Store::Run(r) => {
+                let present = r.remove(x);
+                r.check();
+                if r.runs_len() <= 2047 {
+                    return present;
+                }
+                // A 2,048th run: the runs become an array or a bitset.
+                if r.len() <= 4096 {
+                    let a = r.to_array();
+                    a.check();
+                    self.store = Store::Array(a);
+                } else {
+                    let b = r.to_bitset();
+                    b.check();
+                    self.store = Store::Bitset(b);
+                }
+                present
+            }
+        }
+    }
+
+    /// The smallest kind of container for these values, by the format's sizes
+    /// (`size_of`): an array or a bitset, whichever the count allows, unless
+    /// runs are smaller still.
+    pub fn optimize(self) -> Container
+        ensures values { specs.values result ≡ specs.values self }
+        ensures writer { specs.ContainerWriterForm result }
+        ensures run_size { size_of result ≤ 2 + 4 * run_count (specs.values self) }
+        ensures array_size { length (specs.values self) ≤ 4096 → size_of result ≤ 2 * length (specs.values self) }
+        ensures bitset_size { size_of result ≤ 8192 }
+    {
+        let card = self.len();
+        let Container { store } = self;
+        let r = match store {
+            Store::Array(a) => a.to_runs(),
+            Store::Bitset(b) => b.to_runs(),
+            Store::Run(r) => r,
+        };
+        Container::from_runs(r, card)
+    }
+
+    /// The smallest kind of container for the values of `r`, of which there
+    /// are `card`.
+    fn from_runs(r: RunStore, card: usize) -> Container
+        requires { card ≡ length (specs.values r) }
+        ensures values { specs.values result ≡ specs.values r }
+        ensures writer { specs.ContainerWriterForm result }
+        ensures run_size { size_of result ≤ 2 + 4 * run_count (specs.values r) }
+        ensures array_size { length (specs.values r) ≤ 4096 → size_of result ≤ 2 * length (specs.values r) }
+        ensures bitset_size { size_of result ≤ 8192 }
+    {
+        r.check();
+        let n = r.runs_len();
+        let other = if card <= 4096 { 2 * card } else { 8192 };
+        if n <= 2047 {
+            if 2 + 4 * n < other {
+                return Container { store: Store::Run(r) };
+            }
+        }
+        if card <= 4096 {
+            let a = r.to_array();
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        let b = r.to_bitset();
+        b.check();
+        Container { store: Store::Bitset(b) }
+    }
+}

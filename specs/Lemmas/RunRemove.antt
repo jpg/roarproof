@@ -1,0 +1,130 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Removing `x` from the run `r` at index `i` that holds it, case by case. Each
+-- case gives a good list with exactly `x` removed.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.roarproof.specs.Containers use RunsOk, StartsAfter, interval, runs_values
+from Rattle.roarproof.specs.Lemmas.RunEdits use
+    Before, before_mono, drop_set, ok_join, ok_split, rem_values, split_at, starts_mono, take_set
+from Rattle.roarproof.specs.Lemmas.Runs use runs_values_append
+from Rattle.roarproof.specs.Model use remove
+from native.List use get_elem?, set, set-eq-take-append-cons-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+interval_eq : (a b n k : ℕ) → a ≡ b → n ≡ k → interval a n ≡ interval b k
+interval_eq a b n k e f = ap (λ s. interval s n) e ∙ ap (interval b) f
+
+-- Cutting a run out of a good list leaves a good list.
+ok_cut : (a : List (ℕ × ℕ)) (r : ℕ × ℕ) (c : List (ℕ × ℕ)) → RunsOk a → Before r.0 a → RunsOk (r ∷ c)
+    → RunsOk (a ++ c)
+ok_cut a r [] oka _ _ = subst RunsOk (sym (append-nil a)) oka
+ok_cut a r (q ∷ c) oka bef okr = let st = okr.1 in ok_join a q c oka (before_mono r.0 q.0 a (omega) bef) okr.2
+
+-- The run was `x` alone: it goes.
+pub rem_whole : (x i : ℕ) (rs : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → r.0 ≤ x → x ≤ r.0 + r.1 → r.1 ≡ 0
+    → RunsOk (take i rs ++ drop (i + 1) rs) × (runs_values (take i rs ++ drop (i + 1) rs) ≡ remove x (runs_values rs))
+rem_whole x i rs r ok found ge le zero_len =
+    let a = take i rs in
+    let c = drop (suc i) rs in
+    let next : i + 1 ≡ suc i = omega in
+    let shape : take i rs ++ drop (i + 1) rs ≡ a ++ c = ap (λ k. a ++ drop k rs) next in
+    let parts = ok_split a r c (subst RunsOk (split_at rs i r found) ok) in
+    let z1 : x - r.0 ≡ 0 = omega in
+    let z2 : r.0 + r.1 - x ≡ 0 = omega in
+    let vals : runs_values (take i rs ++ drop (i + 1) rs)
+          ≡ runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) (r.0 + r.1 - x) ++ runs_values c)) =
+        ap runs_values shape ∙ runs_values_append a c
+        ∙ ap (λ k. runs_values a ++ (interval r.0 k ++ (interval (suc x) 0 ++ runs_values c))) (sym z1)
+        ∙ ap (λ k. runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) k ++ runs_values c))) (sym z2) in
+    ( subst RunsOk (sym shape) (ok_cut a r c parts.0 parts.1 parts.2)
+    , rem_values x i rs (take i rs ++ drop (i + 1) rs) r ok found ge le vals )
+
+-- `x` starts the run: the run starts one later.
+pub rem_front : (x i : ℕ) (rs : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → r.0 ≤ x → x ≤ r.0 + r.1 → 0 < r.1 → x ≡ r.0
+    → RunsOk (set rs i (r.0 + 1, r.1 - 1)) × (runs_values (set rs i (r.0 + 1, r.1 - 1)) ≡ remove x (runs_values rs))
+rem_front x i rs r ok found ge le pos at_start =
+    let a = take i rs in
+    let c = drop (suc i) rs in
+    let m : ℕ × ℕ = (r.0 + 1, r.1 - 1) in
+    let shape : set rs i m ≡ a ++ m ∷ c = set-eq-take-append-cons-drop rs i m (at_bound rs i found) in
+    let parts = ok_split a r c (subst RunsOk (split_at rs i r found) ok) in
+    let rok = parts.2 in
+    let okm : RunsOk (m ∷ c) =
+        (let e = rok.0 in omega, starts_mono (r.0 + r.1) ((r.0 + 1) + (r.1 - 1)) c (omega) rok.1, rok.2) in
+    let z1 : x - r.0 ≡ 0 = omega in
+    let vals : runs_values (set rs i m)
+          ≡ runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) (r.0 + r.1 - x) ++ runs_values c)) =
+        ap runs_values shape ∙ runs_values_append a (m ∷ c)
+        ∙ ap (λ l. runs_values a ++ (l ++ runs_values c))
+            (interval_eq (r.0 + 1) (suc x) (suc (r.1 - 1)) (r.0 + r.1 - x) (omega) (omega))
+        ∙ ap (λ k. runs_values a ++ (interval r.0 k ++ (interval (suc x) (r.0 + r.1 - x) ++ runs_values c))) (sym z1) in
+    ( subst RunsOk (sym shape) (ok_join a m c parts.0 (before_mono r.0 (r.0 + 1) a (omega) parts.1) okm)
+    , rem_values x i rs (set rs i m) r ok found ge le vals )
+
+-- `x` ends the run: the run ends one sooner.
+pub rem_back : (x i : ℕ) (rs : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → r.0 ≤ x → x ≤ r.0 + r.1 → 0 < r.1 → x - r.0 ≡ r.1
+    → RunsOk (set rs i (r.0, r.1 - 1)) × (runs_values (set rs i (r.0, r.1 - 1)) ≡ remove x (runs_values rs))
+rem_back x i rs r ok found ge le pos at_end =
+    let a = take i rs in
+    let c = drop (suc i) rs in
+    let m : ℕ × ℕ = (r.0, r.1 - 1) in
+    let shape : set rs i m ≡ a ++ m ∷ c = set-eq-take-append-cons-drop rs i m (at_bound rs i found) in
+    let parts = ok_split a r c (subst RunsOk (split_at rs i r found) ok) in
+    let rok = parts.2 in
+    let okm : RunsOk (m ∷ c) =
+        (let e = rok.0 in omega, starts_mono (r.0 + r.1) (r.0 + (r.1 - 1)) c (omega) rok.1, rok.2) in
+    let z2 : r.0 + r.1 - x ≡ 0 = omega in
+    let vals : runs_values (set rs i m)
+          ≡ runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) (r.0 + r.1 - x) ++ runs_values c)) =
+        ap runs_values shape ∙ runs_values_append a (m ∷ c)
+        ∙ ap (λ l. runs_values a ++ (l ++ runs_values c)) (interval_eq r.0 r.0 (suc (r.1 - 1)) (x - r.0) refl (omega))
+        ∙ ap (λ k. runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) k ++ runs_values c))) (sym z2) in
+    ( subst RunsOk (sym shape) (ok_join a m c parts.0 parts.1 okm)
+    , rem_values x i rs (set rs i m) r ok found ge le vals )
+
+-- `x` is inside the run: the run splits in two around it.
+pub rem_split : (x i : ℕ) (rs : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → r.0 ≤ x → x ≤ r.0 + r.1 → x ≢ r.0 → x - r.0 ≢ r.1
+    → RunsOk (take (i + 1) (set rs i (r.0, x - r.0 - 1)) ++ (x + 1, r.1 - (x - r.0) - 1) ∷ drop (i + 1) (set rs i (r.0, x - r.0 - 1)))
+      × (runs_values (take (i + 1) (set rs i (r.0, x - r.0 - 1)) ++ (x + 1, r.1 - (x - r.0) - 1) ∷ drop (i + 1) (set rs i (r.0, x - r.0 - 1)))
+          ≡ remove x (runs_values rs))
+rem_split x i rs r ok found ge le not_start not_end =
+    let a = take i rs in
+    let c = drop (suc i) rs in
+    let m1 : ℕ × ℕ = (r.0, x - r.0 - 1) in
+    let m2 : ℕ × ℕ = (x + 1, r.1 - (x - r.0) - 1) in
+    let next : i + 1 ≡ suc i = omega in
+    let ilt = at_bound rs i found in
+    let front : take (i + 1) (set rs i m1) ≡ a ++ [ m1 ] =
+        ap (λ k. take k (set rs i m1)) next ∙ take_set rs i m1 ilt in
+    let back : drop (i + 1) (set rs i m1) ≡ c = drop_set rs i (i + 1) m1 (omega) ∙ ap (λ k. drop k rs) next in
+    let shape : take (i + 1) (set rs i m1) ++ m2 ∷ drop (i + 1) (set rs i m1) ≡ a ++ m1 ∷ m2 ∷ c =
+        ap (λ l. l ++ m2 ∷ drop (i + 1) (set rs i m1)) front ∙ ap (λ l. (a ++ [ m1 ]) ++ m2 ∷ l) back
+        ∙ append_assoc a [ m1 ] (m2 ∷ c) in
+    let parts = ok_split a r c (subst RunsOk (split_at rs i r found) ok) in
+    let rok = parts.2 in
+    let ok2 : RunsOk (m1 ∷ m2 ∷ c) =
+        ( let e = rok.0 in omega
+        , omega
+        , ( let e = rok.0 in omega
+          , starts_mono (r.0 + r.1) ((x + 1) + (r.1 - (x - r.0) - 1)) c (omega) rok.1
+          , rok.2 ) ) in
+    let new = take (i + 1) (set rs i m1) ++ m2 ∷ drop (i + 1) (set rs i m1) in
+    let vals : runs_values new
+          ≡ runs_values a ++ (interval r.0 (x - r.0) ++ (interval (suc x) (r.0 + r.1 - x) ++ runs_values c)) =
+        ap runs_values shape ∙ runs_values_append a (m1 ∷ m2 ∷ c)
+        ∙ ap (λ l. runs_values a ++ (l ++ (interval (x + 1) (suc (r.1 - (x - r.0) - 1)) ++ runs_values c)))
+            (interval_eq r.0 r.0 (suc (x - r.0 - 1)) (x - r.0) refl (omega))
+        ∙ ap (λ l. runs_values a ++ (interval r.0 (x - r.0) ++ (l ++ runs_values c)))
+            (interval_eq (x + 1) (suc x) (suc (r.1 - (x - r.0) - 1)) (r.0 + r.1 - x) (omega) (omega)) in
+    ( subst RunsOk (sym shape) (ok_join a m1 (m2 ∷ c) parts.0 parts.1 ok2)
+    , rem_values x i rs new r ok found ge le vals )
