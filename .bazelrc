@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Takes the options that rattle-bazel-setup writes for Rattle's folder, such as
+# --define checked=take for the prebuilt library proofs.
+try-import %workspace%/../rattle/rattle/user.bazelrc

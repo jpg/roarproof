@@ -48,16 +48,25 @@ git fetch -q origin
 git switch -q --discard-changes -c "$branch" origin/main
 
 prompt="Read CLAUDE.md, then carry out the task in ${task}. Commit your work on the \
-current branch as you go. Finish by writing and committing the report the task asks for."
+current branch as you go. Finish by writing and committing the report the task asks for. \
+You run unattended for up to ${max_hours} hours and nobody can approve a command. If a \
+command is refused, find an allowed way: one simple command per call, the Write and Edit \
+tools for files (they create folders), and infra/scripts/measure.sh for timed builds. \
+Stop early only when the task is done or truly blocked, and check the time with date."
 
 allowed='Bash(bazel *),Bash(./bazel-bin/*),Bash(bazel-bin/*),Bash(rattle *),Bash(rattle-run *),'
 allowed+='Bash(rattle-bazel-setup *),Bash(git add *),Bash(git commit *),Bash(git mv *),'
 allowed+='Bash(git rm *),Bash(git clone *),Bash(curl *),Bash(tar *),Bash(time *),Bash(timeout *),'
-allowed+='Bash(/usr/bin/time *),Bash(taskset *)'
+allowed+='Bash(/usr/bin/time *),Bash(taskset *),Bash(infra/scripts/measure.sh *),'
+allowed+='Bash(mkdir *),Bash(cp *),Bash(mv *),Bash(ls *),Bash(cat *),Bash(head *),Bash(tail *),'
+allowed+='Bash(find *),Bash(grep *),Bash(rg *),Bash(wc *),Bash(sort *),Bash(diff *),Bash(cd *),'
+allowed+='Bash(echo *),Bash(date *),Bash(date),Bash(nproc),Bash(free *),Bash(sha256sum *),'
+allowed+='Bash(git status *),Bash(git status),Bash(git log *),Bash(git diff *),Bash(git show *)'
 
 set +e
 timeout "${max_hours}h" claude -p "$prompt" \
   --add-dir "$HOME/rattle" \
+  --model claude-opus-5-5 \
   --permission-mode acceptEdits \
   --permission-prompts none \
   --allowedTools "$allowed" \
