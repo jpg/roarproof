@@ -341,3 +341,30 @@ the run scan on top.
 3. If the API should take untrusted input faster: `encode_sorted_checked`
    could fold the order check into pass 1's scan rather than reading the input
    twice. Its contract stays as it is.
+
+## Review notes (added at review, 2026-12-21)
+
+- **Verdict, independently:** a fresh clone of `8e90cf7` on the dev box,
+  with no disk cache, `bazel build --define checked=off //...`: exit 0 in
+  5 min 0 s.
+- **Planted bugs:** four real ones were refused: `block_end` capped at
+  `s + 65535`, the run scan in `write_block` taking a step of 2,
+  `plain_size` 2 bytes too large, and `write_block` writing a bitset at
+  exactly 4,096 values. (A fifth, `c < 4096` in `plain_size`, was accepted,
+  rightly: at 4,096 values both sides give 8,192 bytes.)
+- **Contracts:** the 129 public functions on `main` are unchanged, and no
+  line of an existing spec file changed. `encode_sorted`'s `exact` and
+  `smallest` clauses are stated with milestone 5's `encode`, `BitmapOk` and
+  `WriterForm`, so they don't rest on the new plan definitions.
+- **Same-level builds:** the review added x86-64-v3 builds of CRoaring (both
+  builds), roaring-rs and Go to the harness, and reran every harness on the
+  full suite, one at a time under `taskset -c 2`
+  (`docs/bench/results-06b/review/`, 4,230 result checks, 0 mismatches).
+  `encode_sorted` beats the fastest of all eight library builds on all 15
+  build inputs: by 1.81× (weather_sept_85) to 21.7× (dimension_008); 1.95×
+  on dense1, 6.08× on sparse, 3.38× on runs. The checked version wins by
+  1.62–8.40×. The v3 builds make CRoaring about 13% faster at building,
+  and roaring-rs 43% faster on the dense workload, and change little
+  elsewhere.
+- **The README** had no encoder rows yet; the review filled them from this
+  report.

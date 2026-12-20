@@ -329,19 +329,23 @@ per ID, allocations per bitmap, and output size relative to the smallest:
 
 | Implementation | Input | sparse | dense | run-heavy | real data | allocations | bytes |
 |---|---|---|---|---|---|---|---|
-| roarproof `encode_sorted` | proved by the caller | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roarproof `encode_sorted_checked` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roarproof `from_slice` + `run_optimize` + `serialize` | any order | 6.50 | 6.28 | 8.59 | 8.21 | n/a (by design: a `Vec` per container) | +0 |
-| our two-pass encoder in C | trusted | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | 5.78 | 4.23 | 4.16 | 4.46 | 703,546 / 5,898 / 25,612 | +0 |
-| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.55 | 3.32 | 3.46 | 3.93 | 457,203 / 3,336 / 19,103 | +0 |
-| Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 6.38 | 3.43 | 3.48 | 3.97 | 522,804 / 4,131 / 19,496 | +0 |
+| roarproof `encode_sorted` | proved by the caller | **0.863** | **1.47** | **0.833** | **0.821** | n/a (by design: the plan's `Vec` and the output, reserved once) | smallest (proved) |
+| roarproof `encode_sorted_checked` | checked | 1.13 | 1.74 | 1.24 | 1.07 | the same | smallest (proved) |
+| roarproof `from_slice` + `run_optimize` + `serialize` | any order | 6.00 | 5.91 | 8.03 | 7.70 | n/a (by design: a `Vec` per container) | +0 synthetic, up to +9.3% real |
+| our two-pass encoder in C | trusted | 0.834 | 0.837 | 0.854 | 0.573 | 1 | the same as `encode_sorted` |
+| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | 5.47 | 3.90 | 3.79 | 4.10 | 703,546 / 5,898 / 25,612 | +0 synthetic, up to +9.3% real |
+| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.92 | 3.03 | 3.11 | 3.54 | 457,203 / 3,336 / 19,103 | +0 synthetic, up to +9.3% real |
+| Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 5.95 | 3.22 | 3.25 | 3.69 | 522,804 / 4,131 / 19,496 | +0 synthetic, up to +9.3% real |
 
 In this table:
 
 - CRoaring is its AVX2 build; its default build is within 1%.
 - Allocations are per bitmap, for sparse / dense / run-heavy.
-- "+0" means no byte more than the smallest output, for every input.
+- Times are task 06b's runs (`docs/bench/results-06b/`), medians of 7 passes.
+- "+0" means no byte more than the smallest output. On the real data sets
+  every library writes the same bytes as our `from_slice` path, and the
+  encoder's files are smaller: by 7 bytes on weather_sept_85, up to 23,359
+  bytes (8.7%) on dimension_003 and 9.3% on dimension_008.
 - Go writes with `ToBytes`, as the protocol says.
 - Peak memory, one process per input (sparse / dense / run-heavy, in MB,
   including the loaded input):
@@ -370,17 +374,26 @@ reported beside them.
 **What the C port tells us:** if it runs as fast as `encode_sorted`, the gain
 comes from the design, which any language could adopt, and the proofs add
 safety rather than speed. If Rattle is slower, the gap is what verification
-costs here. _To come (task 06b)._
+costs here. Rattle ties the C port on sparse and run-heavy IDs. The C port is
+1.76× faster on dense IDs and 1.43× on real data, where it sets a bitset's
+words directly and `encode_sorted` inserts each value. So the gain is the
+design's, and the gap left is in one container writer.
 
-**What we found so far** (task 06a: before the encoder):
+**What we found** (task 06b):
 
-- **Our generic path is 1.2–2.5× slower than the fastest library:**
-  `from_slice` builds container by container, value by value.
-- **Before task 06a's Part 4 it was 86–7,200× slower,** because of linear
-  searches and 65,536-step scans.
-- **The output is the same size everywhere:** every library writes the
-  same bytes.
-- **The encoder's targets are untested until task 06b.**
+- **The encoder is the fastest on every input.** `encode_sorted` is 2.1×
+  faster than the fastest library on dense IDs, 6.3× on sparse, 3.7× on
+  run-heavy and 4.3× on real data. `encode_sorted_checked` is 1.75–4.8×
+  faster.
+- **Against every library built for x86-64-v3 too,** the level Rattle
+  compiles ours for, it is still faster on all 15 inputs: by 1.8×
+  (weather_sept_85) to 22× (dimension_008), in a pinned rerun at review
+  (`docs/bench/results-06b/review/`).
+- **The targets:** met on sparse and dense IDs and for the checked version.
+  Missed on run-heavy IDs (3.7× against 5×), and on allocations: the plan's
+  `Vec` grows as pass 1 goes, beside the one output buffer. Never larger is proved by its `smallest` clause.
+- **Our generic path** (`from_slice`, `run_optimize`, `serialize`) is still
+  1.2–2.5× slower than the fastest library.
 
 [containers]: docs/reports/03-containers.md
 [bitmap]: docs/reports/04-bitmap-ops.md
