@@ -26,6 +26,10 @@ from Rattle.roarproof.specs.Format use runs_cardinality, runs_ok_b, starts_after
 from Rattle.roarproof.specs.Containers use word_values
 from Rattle.roarproof.specs.Lemmas.Words use length_word, words_snoc
 from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Containers use array, run
+from Rattle.roarproof.specs.Format use array_container, bitset_container, run_container
+from Rattle.roarproof.specs.Lemmas.Decode use many_some
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
 from Rattle.roarproof.specs.Format use
     Reader, container, containers, entries, first_flag, many, normalize, normalize_container,
     positions, then, u16, u32, u64, u8, pair16
@@ -602,3 +606,91 @@ count_step ws i w found =
     let c = length-append (words_values 0 (take i ws)) (word_values (0 + 64 * length (take i ws)) w 64) in
     let d = length_word (0 + 64 * length (take i ws)) w 64 in
     omega
+
+-- Each container reader, by what its parts read
+
+pub many_length : {A : Type 0} (R : Reader A) (n : ℕ) (x y : List ℕ) (vs : List A)
+    → many n R x ≡ Some (vs, y) → length vs ≡ n
+many_length R n x y vs h = (many_some (λ _. ⊤) R (λ b q e. tt) n x (vs, y) h).1
+
+pub arr_none : (card : ℕ) (x : List ℕ) → many card u16 x ≡ None → norm_read (array_container card x) ≡ None
+arr_none card x h =
+    ap (λ o. norm_read (then {B = Container × List ℕ} o
+        (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None))) h
+
+pub arr_bad : (card : ℕ) (x y : List ℕ) (vs : List ℕ) → many card u16 x ≡ Some (vs, y)
+    → ascending_b vs ≡ false → norm_read (array_container card x) ≡ None
+arr_bad card x y vs h b =
+    ap norm_read
+      (then_eq (many card u16 x) (vs, y) (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None) h
+       ∙ ap (λ c. cond c (Some (array vs, y)) None) b)
+
+pub arr_ok : (card : ℕ) (x y : List ℕ) (vs : List ℕ) → many card u16 x ≡ Some (vs, y)
+    → ascending_b vs ≡ true → array_container card x ≡ Some (array vs, y)
+arr_ok card x y vs h b =
+    then_eq (many card u16 x) (vs, y) (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None) h
+    ∙ ap (λ c. cond c (Some (array vs, y)) None) b
+
+pub bs_none : (card : ℕ) (x : List ℕ) → many 1024 u64 x ≡ None → norm_read (bitset_container card x) ≡ None
+bs_none card x h =
+    ap (λ o. norm_read (then {B = Container × List ℕ} o
+        (λ ws. cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None))) h
+
+pub bs_bad : (card : ℕ) (x y : List ℕ) (ws : List ℕ) → many 1024 u64 x ≡ Some (ws, y)
+    → eqb (length (words_values 0 ws)) card ≡ false → norm_read (bitset_container card x) ≡ None
+bs_bad card x y ws h b =
+    ap norm_read
+      (then_eq (many 1024 u64 x) (ws, y)
+         (λ ws. cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None) h
+       ∙ ap (λ c. cond c (Some (bitset ws, y)) None) b)
+
+pub bs_ok : (card : ℕ) (x y : List ℕ) (ws : List ℕ) → many 1024 u64 x ≡ Some (ws, y)
+    → eqb (length (words_values 0 ws)) card ≡ true → bitset_container card x ≡ Some (bitset ws, y)
+bs_ok card x y ws h b =
+    then_eq (many 1024 u64 x) (ws, y)
+      (λ ws. cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None) h
+    ∙ ap (λ c. cond c (Some (bitset ws, y)) None) b
+
+pub run_none1 : (card : ℕ) (x : List ℕ) → u16 x ≡ None → norm_read (run_container card x) ≡ None
+run_none1 card x h =
+    ap (λ o. norm_read (then {B = Container × List ℕ} o (λ n.
+        then {B = Container × List ℕ} (many n.0 pair16 n.1) (λ rs.
+          cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)))) h
+
+pub run_none2 : (card n : ℕ) (x y : List ℕ) → u16 x ≡ Some (n, y) → many n pair16 y ≡ None
+    → norm_read (run_container card x) ≡ None
+run_none2 card n x y h1 h2 =
+    ap norm_read
+      (then_eq (u16 x) (n, y) (λ n. then (many n.0 pair16 n.1) (λ rs.
+          cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) h1
+       ∙ ap (λ o. then {B = Container × List ℕ} o (λ rs.
+          cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) h2)
+
+pub run_bad : (card n : ℕ) (x y z : List ℕ) (rs : List (ℕ × ℕ)) → u16 x ≡ Some (n, y)
+    → many n pair16 y ≡ Some (rs, z) → (runs_ok_b rs && eqb (runs_cardinality rs) card) ≡ false
+    → norm_read (run_container card x) ≡ None
+run_bad card n x y z rs h1 h2 b =
+    ap norm_read
+      (then_eq (u16 x) (n, y) (λ n. then (many n.0 pair16 n.1) (λ rs.
+          cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) h1
+       ∙ then_eq (many n pair16 y) (rs, z) (λ rs.
+          cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None) h2
+       ∙ ap (λ c. cond c (Some (run rs, z)) None) b)
+
+pub run_ok : (card n : ℕ) (x y z : List ℕ) (rs : List (ℕ × ℕ)) → u16 x ≡ Some (n, y)
+    → many n pair16 y ≡ Some (rs, z) → (runs_ok_b rs && eqb (runs_cardinality rs) card) ≡ true
+    → run_container card x ≡ Some (run rs, z)
+run_ok card n x y z rs h1 h2 b =
+    then_eq (u16 x) (n, y) (λ n. then (many n.0 pair16 n.1) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) h1
+    ∙ then_eq (many n pair16 y) (rs, z) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None) h2
+    ∙ ap (λ c. cond c (Some (run rs, z)) None) b
+
+pub cont_array : (card : ℕ) (x : List ℕ) → card ≤ 4096 → container false card x ≡ array_container card x
+cont_array card x le =
+    ap (λ c. cond c (array_container card x) (bitset_container card x)) ((leb-eq-true_iff card 4096).1 le)
+
+pub cont_bitset : (card : ℕ) (x : List ℕ) → 4096 < card → container false card x ≡ bitset_container card x
+cont_bitset card x lt =
+    ap (λ c. cond c (array_container card x) (bitset_container card x)) ((leb-eq-false_iff card 4096).1 lt)

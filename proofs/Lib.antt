@@ -168,7 +168,18 @@ pub from Rattle.roarproof.crate.proofs.Reading use
     serial-is_ascending-loop-j-init, serial-is_ascending-loop-j-preserved,
     serial-runs_check-overflow_add-total-2, serial-runs_check-loop-j-preserved,
     serial-count_bits-overflow_add-count, serial-count_bits-loop-i-preserved,
-    serial-count_bits-returns
+    serial-count_bits-returns,
+    container-impl-Container-2-read_array-from_sorted-a-requires,
+    container-impl-Container-2-read_array-invariant_of-result-in-Some,
+    container-impl-Container-2-read_bitset-count_bits-count-requires,
+    container-impl-Container-2-read_bitset-from_words-b-requires,
+    container-impl-Container-2-read_bitset-invariant_of-result-in-Some,
+    container-impl-Container-2-from_read_runs-returns-then-card-le4096,
+    container-impl-Container-2-from_read_runs-invariant_of-result-then-card-le4096-2,
+    container-impl-Container-2-from_read_runs-returns,
+    container-impl-Container-2-from_read_runs-invariant_of-result-3,
+    container-impl-Container-2-read_run-runs_check-requires,
+    container-impl-Container-2-read_run-from_read_runs-requires
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

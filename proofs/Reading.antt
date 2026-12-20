@@ -18,6 +18,29 @@ from Rattle.roarproof.crate.needs use
     serial-runs_check-overflow_add-total-2-goal, serial-runs_check-loop-j-preserved-goal,
     serial-count_bits-overflow_add-count-goal, serial-count_bits-loop-i-preserved-goal,
     serial-count_bits-returns-goal
+from Rattle.roarproof.crate.needs use
+    container-impl-Container-2-read_array-from_sorted-a-requires-goal,
+    container-impl-Container-2-read_array-invariant_of-result-in-Some-goal,
+    container-impl-Container-2-read_bitset-count_bits-count-requires-goal,
+    container-impl-Container-2-read_bitset-from_words-b-requires-goal,
+    container-impl-Container-2-read_bitset-invariant_of-result-in-Some-goal,
+    container-impl-Container-2-from_read_runs-returns-then-card-le4096-goal,
+    container-impl-Container-2-from_read_runs-invariant_of-result-then-card-le4096-2-goal,
+    container-impl-Container-2-from_read_runs-returns-goal,
+    container-impl-Container-2-from_read_runs-invariant_of-result-3-goal,
+    container-impl-Container-2-read_run-runs_check-requires-goal,
+    container-impl-Container-2-read_run-from_read_runs-requires-goal
+from Rattle.roarproof.specs.Containers use Container, ContainerOk, RunsOk, array, bitset, run, runs_values, values
+from Rattle.roarproof.specs.Format use ContainerWriterForm, many, max_runs, normalize_runs, to_bitset
+from Rattle.roarproof.specs.Lemmas.Checks use ascending_b_true, runs_cardinality_values, runs_ok_b_true
+from Rattle.roarproof.specs.Lemmas.Containers use runs_wf
+from Rattle.roarproof.specs.Lemmas.Decode use array_good, bitset_good
+from Rattle.roarproof.specs.Lemmas.Model use and_true
+from Rattle.roarproof.specs.Lemmas.Normalize use normalize_container_ok, normalize_container_writer
+from Rattle.roarproof.specs.Lemmas.Reading use arr_ok, at_some, bitset_of_values, bs_ok, many_length
+from Rattle.roarproof.specs.Lemmas.Stores use IsArray, IsBitset
+from native.Bool use eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff
+from RattleGenerated.Prelude use leb
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
 from Rattle.roarproof.specs.Containers use words_values
 from Rattle.roarproof.specs.Lemmas.Reading use
@@ -215,3 +238,156 @@ serial-count_bits-returns known =
     known.loop-i.invariant.1
     ∙ ap (λ l. length (words_values 0 l))
         (take_all ws known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
+
+-- The container readers
+
+runs_array : (runs : List (ℕ × ℕ)) (card : ℕ) (a : Container) → card ≡ runs_cardinality runs
+    → 2047 < length runs → card ≤ 4096 → IsArray a → values a ≡ runs_values runs → a ≡ normalize_runs runs
+runs_array runs card a ce lt le ia hv =
+    let vs = runs_values runs in
+    let lc = runs_cardinality_values runs in
+    let f1 : leb (length runs) max_runs ≡ false = (leb-eq-false_iff (length runs) max_runs).1 lt in
+    let t2 : leb (length vs) 4096 ≡ true = (leb-eq-true_iff (length vs) 4096).1 (omega) in
+    ia.0 ∙ ap array hv
+    ∙ sym (ap (λ c. cond c (run runs) (cond (leb (length vs) 4096) (array vs) (bitset (to_bitset vs)))) f1
+           ∙ ap (λ c. cond c (array vs) (bitset (to_bitset vs))) t2)
+
+runs_bitset : (runs : List (ℕ × ℕ)) (card : ℕ) (b : Container) → card ≡ runs_cardinality runs → RunsOk runs
+    → 2047 < length runs → 4096 < card → IsBitset b → values b ≡ runs_values runs → b ≡ normalize_runs runs
+runs_bitset runs card b ce ok lt gt ib hv =
+    let vs = runs_values runs in
+    let lc = runs_cardinality_values runs in
+    let f1 : leb (length runs) max_runs ≡ false = (leb-eq-false_iff (length runs) max_runs).1 lt in
+    let f2 : leb (length vs) 4096 ≡ false = (leb-eq-false_iff (length vs) 4096).1 (omega) in
+    bitset_of_values b vs ib hv (runs_wf runs ok)
+    ∙ sym (ap (λ c. cond c (run runs) (cond (leb (length vs) 4096) (array vs) (bitset (to_bitset vs)))) f1
+           ∙ ap (λ c. cond c (array vs) (bitset (to_bitset vs))) f2)
+
+runs_inv : (c : Container) (runs : List (ℕ × ℕ)) → RunsOk runs → c ≡ normalize_runs runs
+    → ContainerOk c × ContainerWriterForm c
+runs_inv c runs ok e =
+    ( subst ContainerOk (sym e) (normalize_container_ok (run runs) ok)
+    , subst ContainerWriterForm (sym e) (normalize_container_writer (run runs)) )
+
+pub container-impl-Container-2-read_array-from_sorted-a-requires {𝓁} : container-impl-Container-2-read_array-from_sorted-a-requires-goal {𝓁}
+container-impl-Container-2-read_array-from_sorted-a-requires known =
+    let vals = known.in-Some.field-0.0 in
+    let d : known.deref.result.now ≡ vals = known.deref.ensures.value in
+    ascending_b_true vals (ap ascending_b (sym d) ∙ sym known.is_ascending.ensures.value ∙ known.if-not-is_ascending.is)
+
+pub container-impl-Container-2-read_array-invariant_of-result-in-Some {𝓁} : container-impl-Container-2-read_array-invariant_of-result-in-Some-goal {𝓁}
+container-impl-Container-2-read_array-invariant_of-result-in-Some known =
+    let bs = known.args.bytes.now in
+    let card = known.args.card in
+    let x = drop known.args.p bs in
+    let f = known.in-Some.field-0 in
+    let vals = f.0 in
+    let h : many card u16 x ≡ Some (vals, drop f.1 bs) =
+        at_some bs known.read_u16s.result (many card u16 x) vals f.1 known.read_u16s.ensures.value known.in-Some.is in
+    let d : known.deref.result.now ≡ vals = known.deref.ensures.value in
+    let asc : ascending_b vals ≡ true =
+        ap ascending_b (sym d) ∙ sym known.is_ascending.ensures.value ∙ known.if-not-is_ascending.is in
+    let good = array_good card x (array vals, drop f.1 bs) known.requires.unnamed-1 known.requires.unnamed-2
+        (arr_ok card x (drop f.1 bs) vals h asc) in
+    let e : known.from_sorted-a.result ≡ array vals =
+        known.check.ensures.value.0 ∙ ap array known.from_sorted-a.ensures.value in
+    record { ok = subst ContainerOk (sym e) good.0; writer = subst ContainerWriterForm (sym e) tt; }
+
+pub container-impl-Container-2-read_bitset-count_bits-count-requires {𝓁} : container-impl-Container-2-read_bitset-count_bits-count-requires-goal {𝓁}
+container-impl-Container-2-read_bitset-count_bits-count-requires known =
+    let bs = known.args.bytes.now in
+    let x = drop known.args.p bs in
+    let f = known.in-Some.field-0 in
+    let h : many 1024 u64 x ≡ Some (f.0, drop f.1 bs) =
+        at_some bs known.read_u64s.result (many 1024 u64 x) f.0 f.1 known.read_u64s.ensures.value known.in-Some.is in
+    ap length known.deref.ensures.value ∙ many_length u64 1024 x (drop f.1 bs) f.0 h
+
+pub container-impl-Container-2-read_bitset-from_words-b-requires {𝓁} : container-impl-Container-2-read_bitset-from_words-b-requires-goal {𝓁}
+container-impl-Container-2-read_bitset-from_words-b-requires known =
+    let bs = known.args.bytes.now in
+    let x = drop known.args.p bs in
+    let f = known.in-Some.field-0 in
+    let h : many 1024 u64 x ≡ Some (f.0, drop f.1 bs) =
+        at_some bs known.read_u64s.result (many 1024 u64 x) f.0 f.1 known.read_u64s.ensures.value known.in-Some.is in
+    record {
+      unnamed-1 = many_length u64 1024 x (drop f.1 bs) f.0 h;
+      unnamed-2 = known.count_bits-count.ensures.value ∙ ap (λ l. length (words_values 0 l)) known.deref.ensures.value; }
+
+pub container-impl-Container-2-read_bitset-invariant_of-result-in-Some {𝓁} : container-impl-Container-2-read_bitset-invariant_of-result-in-Some-goal {𝓁}
+container-impl-Container-2-read_bitset-invariant_of-result-in-Some known =
+    let bs = known.args.bytes.now in
+    let card = known.args.card in
+    let x = drop known.args.p bs in
+    let f = known.in-Some.field-0 in
+    let ws = f.0 in
+    let h : many 1024 u64 x ≡ Some (ws, drop f.1 bs) =
+        at_some bs known.read_u64s.result (many 1024 u64 x) ws f.1 known.read_u64s.ensures.value known.in-Some.is in
+    let cnt : known.count_bits-count.result ≡ length (words_values 0 ws) =
+        known.count_bits-count.ensures.value ∙ ap (λ l. length (words_values 0 l)) known.deref.ensures.value in
+    let ce : length (words_values 0 ws) ≡ card = sym cnt ∙ known.if-count-card.is in
+    let b = (eqb-eq-true_iff (length (words_values 0 ws)) card).1 ce in
+    let good = bitset_good card x (bitset ws, drop f.1 bs) known.requires.unnamed-1 (bs_ok card x (drop f.1 bs) ws h b) in
+    let e : known.from_words-b.result ≡ bitset ws = known.from_words-b.ensures.value in
+    record { ok = subst ContainerOk (sym e) good.0; writer = subst ContainerWriterForm (sym e) tt; }
+
+pub container-impl-Container-2-from_read_runs-returns-then-card-le4096 {𝓁} : container-impl-Container-2-from_read_runs-returns-then-card-le4096-goal {𝓁}
+container-impl-Container-2-from_read_runs-returns-then-card-le4096 known =
+    let runs = known.args.runs in
+    let hv : values known.to_array-a.result ≡ runs_values runs =
+        known.to_array-a.ensures.value ∙ ap values known.from_runs-r.ensures.value in
+    runs_array runs known.args.card known.to_array-a.result known.requires.unnamed-2
+      (omega only (known.len-n.ensures.value, known.if-n-le2047.is)) known.if-card-le4096.is known.check.ensures.value hv
+
+pub container-impl-Container-2-from_read_runs-invariant_of-result-then-card-le4096-2 {𝓁} : container-impl-Container-2-from_read_runs-invariant_of-result-then-card-le4096-2-goal {𝓁}
+container-impl-Container-2-from_read_runs-invariant_of-result-then-card-le4096-2 known =
+    let runs = known.args.runs in
+    let hv : values known.to_array-a.result ≡ runs_values runs =
+        known.to_array-a.ensures.value ∙ ap values known.from_runs-r.ensures.value in
+    let e = runs_array runs known.args.card known.to_array-a.result known.requires.unnamed-2
+      (omega only (known.len-n.ensures.value, known.if-n-le2047.is)) known.if-card-le4096.is known.check.ensures.value hv in
+    let r = runs_inv known.to_array-a.result runs known.requires.unnamed-1 e in
+    record { ok = r.0; writer = r.1; }
+
+pub container-impl-Container-2-from_read_runs-returns {𝓁} : container-impl-Container-2-from_read_runs-returns-goal {𝓁}
+container-impl-Container-2-from_read_runs-returns known =
+    let runs = known.args.runs in
+    let hv : values known.to_bitset-b.result ≡ runs_values runs =
+        known.to_bitset-b.ensures.value ∙ ap values known.from_runs-r.ensures.value in
+    runs_bitset runs known.args.card known.to_bitset-b.result known.requires.unnamed-2 known.requires.unnamed-1
+      (omega only (known.len-n.ensures.value, known.if-n-le2047.is)) known.if-card-le4096.is known.check-2.ensures.value hv
+
+pub container-impl-Container-2-from_read_runs-invariant_of-result-3 {𝓁} : container-impl-Container-2-from_read_runs-invariant_of-result-3-goal {𝓁}
+container-impl-Container-2-from_read_runs-invariant_of-result-3 known =
+    let runs = known.args.runs in
+    let hv : values known.to_bitset-b.result ≡ runs_values runs =
+        known.to_bitset-b.ensures.value ∙ ap values known.from_runs-r.ensures.value in
+    let e = runs_bitset runs known.args.card known.to_bitset-b.result known.requires.unnamed-2 known.requires.unnamed-1
+      (omega only (known.len-n.ensures.value, known.if-n-le2047.is)) known.if-card-le4096.is known.check-2.ensures.value hv in
+    let r = runs_inv known.to_bitset-b.result runs known.requires.unnamed-1 e in
+    record { ok = r.0; writer = r.1; }
+
+pub container-impl-Container-2-read_run-runs_check-requires {𝓁} : container-impl-Container-2-read_run-runs_check-requires-goal {𝓁}
+container-impl-Container-2-read_run-runs_check-requires known =
+    let bs = known.args.bytes.now in
+    let f1 = known.in-Some.field-0 in
+    let f2 = known.in-Some-read_pairs.field-0 in
+    let h2 : many f1.0 pair16 (drop f1.1 bs) ≡ Some (f2.0, drop f2.1 bs) =
+        at_some bs known.read_pairs.result (many f1.0 pair16 (drop f1.1 bs)) f2.0 f2.1 known.read_pairs.ensures.value
+          known.in-Some-read_pairs.is in
+    let l = many_length pair16 f1.0 (drop f1.1 bs) (drop f2.1 bs) f2.0 h2 in
+    let n = known.ranges-n.n in
+    let d = ap length known.deref.ensures.value in
+    omega
+
+pub container-impl-Container-2-read_run-from_read_runs-requires {𝓁} : container-impl-Container-2-read_run-from_read_runs-requires-goal {𝓁}
+container-impl-Container-2-read_run-from_read_runs-requires known =
+    let rs = known.in-Some-read_pairs.field-0.0 in
+    let card = known.args.card in
+    let d : known.deref.result.now ≡ rs = known.deref.ensures.value in
+    let t : (runs_ok_b rs && eqb (runs_cardinality rs) card) ≡ true =
+        ap (λ l. runs_ok_b l && eqb (runs_cardinality l) card) (sym d)
+        ∙ sym known.runs_check.ensures.value ∙ known.if-not-runs_check.is in
+    let both = and_true (runs_ok_b rs) (eqb (runs_cardinality rs) card) t in
+    record {
+      unnamed-1 = runs_ok_b_true rs both.0;
+      unnamed-2 = sym ((eqb-eq-true_iff (runs_cardinality rs) card).0 both.1); }

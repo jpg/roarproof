@@ -34,6 +34,15 @@ impl RunStore {
         RunStore { runs: Vec::new() }
     }
 
+    /// The run store of these runs.
+    #[total]
+    pub fn from_runs(runs: Vec<(u16, u16)>) -> RunStore
+        requires { specs.RunsOk runs }
+        ensures { result ≡ specs.run runs }
+    {
+        RunStore { runs }
+    }
+
     /// Does nothing; its contract tells a holder what the invariant says.
     #[total]
     pub fn check(&self)

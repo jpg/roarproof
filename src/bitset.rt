@@ -40,6 +40,16 @@ impl BitsetStore {
         BitsetStore { words: vec![0u64; 1024], count: 0 }
     }
 
+    /// The bitset store of these 1,024 words, which hold `count` values.
+    #[total]
+    pub fn from_words(words: Vec<u64>, count: u32) -> BitsetStore
+        requires { length words ≡ 1024 }
+        requires { count ≡ length (specs.words_values 0 words) }
+        ensures { result ≡ specs.bitset words }
+    {
+        BitsetStore { words, count }
+    }
+
     /// A bitset store of these values, which must be strictly increasing,
     /// added one at a time.
     pub fn from_sorted(vals: &[u16]) -> BitsetStore
