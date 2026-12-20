@@ -162,6 +162,72 @@ impl RoaringBitmap {
         r
     }
 
+    /// The values in either bitmap.
+    pub fn or(&self, other: &RoaringBitmap) -> RoaringBitmap
+        ensures { specs.bitmap_values result ≡ specs.or (specs.bitmap_values self.now) (specs.bitmap_values other.now) }
+    {
+        let _ = self.entries.len();
+        let _ = other.entries.len();
+        let mut out: Vec<(u16, Container)> = Vec::new();
+        let mut i = 0;
+        let mut j = 0;
+        while i < self.entries.len() && j < other.entries.len() {
+            let ka = self.entries[i].0;
+            let kb = other.entries[j].0;
+            if ka < kb {
+                out.push((ka, self.entries[i].1.copy()));
+                i += 1;
+            } else if kb < ka {
+                out.push((kb, other.entries[j].1.copy()));
+                j += 1;
+            } else {
+                let c = self.entries[i].1.or(&other.entries[j].1);
+                if c.len() > 0 {
+                    out.push((ka, c));
+                }
+                i += 1;
+                j += 1;
+            }
+        }
+        'left: while i < self.entries.len() {
+            out.push((self.entries[i].0, self.entries[i].1.copy()));
+            i += 1;
+        }
+        'right: while j < other.entries.len() {
+            out.push((other.entries[j].0, other.entries[j].1.copy()));
+            j += 1;
+        }
+        RoaringBitmap { entries: out }
+    }
+
+    /// The values in both bitmaps.
+    pub fn and(&self, other: &RoaringBitmap) -> RoaringBitmap
+        ensures { specs.bitmap_values result ≡ specs.and (specs.bitmap_values self.now) (specs.bitmap_values other.now) }
+    {
+        let _ = self.entries.len();
+        let _ = other.entries.len();
+        let mut out: Vec<(u16, Container)> = Vec::new();
+        let mut i = 0;
+        let mut j = 0;
+        while i < self.entries.len() && j < other.entries.len() {
+            let ka = self.entries[i].0;
+            let kb = other.entries[j].0;
+            if ka < kb {
+                i += 1;
+            } else if kb < ka {
+                j += 1;
+            } else {
+                let c = self.entries[i].1.and(&other.entries[j].1);
+                if c.len() > 0 {
+                    out.push((ka, c));
+                }
+                i += 1;
+                j += 1;
+            }
+        }
+        RoaringBitmap { entries: out }
+    }
+
     /// Each container in its smallest kind (`Container::optimize`).
     pub fn run_optimize(&mut self)
         ensures { specs.bitmap_values self.new ≡ specs.bitmap_values self.old }

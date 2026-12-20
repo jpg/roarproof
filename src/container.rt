@@ -223,6 +223,16 @@ impl Container {
         Container { store: Store::Bitset(b) }
     }
 
+    /// A container with the same values, as an array or a bitset.
+    pub fn copy(&self) -> Container
+        ensures values { specs.values result ≡ specs.values self.now }
+        ensures ok { specs.ContainerOk result }
+        ensures writer { specs.ContainerWriterForm result }
+    {
+        self.check();
+        Container::from_sorted(self.to_vec())
+    }
+
     /// The values in both containers.
     pub fn and(&self, other: &Container) -> Container
         ensures values { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
