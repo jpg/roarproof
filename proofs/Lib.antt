@@ -62,6 +62,15 @@ pub from Rattle.roarproof.crate.proofs.Merge use
     merge-xor-loop-i-preserved, merge-xor-left-preserved, merge-xor-right-preserved,
     merge-xor-returns-clause-values, merge-xor-returns-clause-sorted
 
+pub mod Values
+pub from Rattle.roarproof.crate.proofs.Values use
+    array-impl-ArrayStore-from_sorted-invariant_of-result,
+    array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
+    bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
+    container-impl-Container-scan-loop-j-preserved, container-impl-Container-scan-returns,
+    container-impl-Container-and-and-requires, container-impl-Container-andnot-andnot-requires,
+    container-impl-Container-or-or-requires, container-impl-Container-xor-xor-requires
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
