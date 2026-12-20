@@ -40,6 +40,21 @@ impl BitsetStore {
         BitsetStore { words: vec![0u64; 1024], count: 0 }
     }
 
+    /// A bitset store of these values, which must be strictly increasing,
+    /// added one at a time.
+    pub fn from_sorted(vals: &[u16]) -> BitsetStore
+        requires { specs.Ascending vals.now }
+        ensures { specs.values result ≡ vals.now }
+    {
+        let mut out = BitsetStore::new();
+        let mut i = 0;
+        while i < vals.len() {
+            out.insert(vals[i]);
+            i += 1;
+        }
+        out
+    }
+
     /// Does nothing; its contract tells a holder what the invariant says.
     #[total]
     pub fn check(&self)

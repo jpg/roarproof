@@ -31,6 +31,28 @@ impl ArrayStore {
         ArrayStore { vals: Vec::new() }
     }
 
+    /// An array store of these values, which must be strictly increasing.
+    #[total]
+    pub fn from_sorted(vals: Vec<u16>) -> ArrayStore
+        requires { specs.Ascending vals }
+        ensures { specs.values result ≡ vals }
+    {
+        ArrayStore { vals }
+    }
+
+    /// The values, in order.
+    pub fn to_vec(&self) -> Vec<u16>
+        ensures { result ≡ specs.values self.now }
+    {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.vals.len() {
+            out.push(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
     /// Does nothing; its contract tells a holder what the invariant says.
     #[total]
     pub fn check(&self)

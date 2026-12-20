@@ -8,7 +8,9 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-to_runs-given, bitset-impl-BitsetStore-to_array-given,
     bitset-impl-BitsetStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
     run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
-    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given
+    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
+    array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
+    container-impl-Container-scan-given
 from Rattle.roarproof.specs.Containers use interval, runs_values, values
 from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
@@ -17,6 +19,22 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
     ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+
+abbrev pub array-impl-ArrayStore-to_vec {𝓁} : array-impl-ArrayStore-to_vec-given {𝓁, _}
+array-impl-ArrayStore-to_vec = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.out ≡ take now.i now.fields_of-self.vals);
+}
+
+abbrev pub bitset-impl-BitsetStore-from_sorted {𝓁} : bitset-impl-BitsetStore-from_sorted-given {𝓁, _}
+bitset-impl-BitsetStore-from_sorted = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (values now.out ≡ take now.i now.vals.now);
+}
+
+abbrev pub container-impl-Container-scan {𝓁} : container-impl-Container-scan-given {𝓁, _}
+container-impl-Container-scan = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
 
 -- The merges: what is out, followed by the operation on what is left of the
 -- two lists, is the operation on the whole lists.
