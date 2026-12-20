@@ -1,0 +1,240 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each reader of the format reads back what the matching writer wrote, and
+-- leaves the bytes after it.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.roarproof.specs.Containers use RunsOk
+from Rattle.roarproof.specs.Format use
+    Reader, all_bits, all_le_bytes, bits, flag_bytes, flags_byte, le_bytes, many, pair16, runs_bytes,
+    then, u16, u32, u64, u8
+from Rattle.roarproof.specs.Model use All
+from native.Bool use ltb-eq-true_iff
+from native.List use
+    length-drop, length-take, length-take_of_le, take-append, take-append-drop, take-append_of_le, take_of_length-le
+from native.Nat use div-div-eq-div-mul, pow-suc, pow-succ'
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Binding
+
+pub then_eq : {A B : Type 0} (o : Option A) (a : A) (k : A → Option B) → o ≡ Some a → then o k ≡ k a
+then_eq o a k h = ap (λ x. then x k) h
+
+-- Bytes and words
+
+pub u8_byte : (b : ℕ) (rest : List ℕ) → b < 256 → u8 (b ∷ rest) ≡ Some (b, rest)
+u8_byte b rest lt = ap (λ t. cond t (Some (b, rest)) None) ((ltb-eq-true_iff b 256).1 lt)
+
+pub u16_bytes : (a b : ℕ) (rest : List ℕ) → a < 256 → b < 256 → u16 (a ∷ b ∷ rest) ≡ Some (a + 256 * b, rest)
+u16_bytes a b rest ha hb =
+    then_eq (u8 (a ∷ b ∷ rest)) (a, b ∷ rest)
+      (λ lo. then (u8 lo.1) (λ hi. Some (lo.0 + 256 * hi.0, hi.1))) (u8_byte a (b ∷ rest) ha)
+    ∙ then_eq (u8 (b ∷ rest)) (b, rest) (λ hi. Some (a + 256 * hi.0, hi.1)) (u8_byte b rest hb)
+
+-- `le_bytes (a + b)` is `le_bytes a`, then `le_bytes b` of what is left.
+pub le_split : (a b v : ℕ) (rest : List ℕ)
+    → le_bytes (a + b) v ++ rest ≡ le_bytes a v ++ (le_bytes b (v / 256 ^ a) ++ rest)
+le_split zero b v rest =
+    let e1 : zero + b ≡ b = omega in
+    let e2 : v ≡ v / 256 ^ zero = omega in
+    ap (λ k. le_bytes k v ++ rest) e1 ∙ ap (λ w. le_bytes b w ++ rest) e2
+le_split (suc a) b v rest =
+    let e1 : suc a + b ≡ suc (a + b) = omega in
+    let e2 : (v / 256) / 256 ^ a ≡ v / 256 ^ suc a =
+        div-div-eq-div-mul v 256 (256 ^ a) ∙ ap (λ m. v / m) (sym (pow-succ' 256 a)) in
+    ap (λ k. le_bytes k v ++ rest) e1
+    ∙ ap (λ l. v % 256 ∷ l)
+        (le_split a b (v / 256) rest ∙ ap (λ w. le_bytes a (v / 256) ++ (le_bytes b w ++ rest)) e2)
+
+-- `u16` reads the low 16 bits of what `le_bytes 2` wrote.
+pub u16_any : (v : ℕ) (rest : List ℕ) → u16 (le_bytes 2 v ++ rest) ≡ Some (v % 65536, rest)
+u16_any v rest =
+    u16_bytes (v % 256) ((v / 256) % 256) rest (omega) (omega)
+    ∙ ap (λ n. Some (n, rest)) (let e : v % 256 + 256 * ((v / 256) % 256) ≡ v % 65536 = omega in e)
+
+pub u16_le : (v : ℕ) (rest : List ℕ) → v < 65536 → u16 (le_bytes 2 v ++ rest) ≡ Some (v, rest)
+u16_le v rest lt = u16_any v rest ∙ ap (λ n. Some (n, rest)) (let e : v % 65536 ≡ v = omega in e)
+
+pub u32_any : (v : ℕ) (rest : List ℕ) → u32 (le_bytes 4 v ++ rest) ≡ Some (v % 4294967296, rest)
+u32_any v rest =
+    let hi = le_bytes 2 (v / 65536) ++ rest in
+    ap u32 (le_split 2 2 v rest)
+    ∙ then_eq (u16 (le_bytes 2 v ++ hi)) (v % 65536, hi)
+        (λ lo. then (u16 lo.1) (λ h. Some (lo.0 + 65536 * h.0, h.1))) (u16_any v hi)
+    ∙ then_eq (u16 hi) ((v / 65536) % 65536, rest) (λ h. Some (v % 65536 + 65536 * h.0, h.1))
+        (u16_any (v / 65536) rest)
+    ∙ ap (λ n. Some (n, rest))
+        (let e : v % 65536 + 65536 * ((v / 65536) % 65536) ≡ v % 4294967296 = omega in e)
+
+pub u32_le : (v : ℕ) (rest : List ℕ) → v < 4294967296 → u32 (le_bytes 4 v ++ rest) ≡ Some (v, rest)
+u32_le v rest lt = u32_any v rest ∙ ap (λ n. Some (n, rest)) (let e : v % 4294967296 ≡ v = omega in e)
+
+pub u64_any : (v : ℕ) (rest : List ℕ) → u64 (le_bytes 8 v ++ rest) ≡ Some (v % 18446744073709551616, rest)
+u64_any v rest =
+    let hi = le_bytes 4 (v / 4294967296) ++ rest in
+    ap u64 (le_split 4 4 v rest)
+    ∙ then_eq (u32 (le_bytes 4 v ++ hi)) (v % 4294967296, hi)
+        (λ lo. then (u32 lo.1) (λ h. Some (lo.0 + 4294967296 * h.0, h.1))) (u32_any v hi)
+    ∙ then_eq (u32 hi) ((v / 4294967296) % 4294967296, rest)
+        (λ h. Some (v % 4294967296 + 4294967296 * h.0, h.1))
+        (u32_any (v / 4294967296) rest)
+    ∙ ap (λ n. Some (n, rest))
+        (let e : v % 4294967296 + 4294967296 * ((v / 4294967296) % 4294967296) ≡ v % 18446744073709551616 =
+            omega in e)
+
+pub u64_le : (v : ℕ) (rest : List ℕ) → v < 2 ^ 64 → u64 (le_bytes 8 v ++ rest) ≡ Some (v, rest)
+u64_le v rest lt =
+    u64_any v rest ∙ ap (λ n. Some (n, rest)) (let e : v % 18446744073709551616 ≡ v = omega in e)
+
+-- Lists
+
+-- `many` reads back values that a reader reads back, written one after the
+-- other.
+pub many_le : (w bound : ℕ) (read : Reader ℕ)
+    → ((v : ℕ) (rest : List ℕ) → v < bound → read (le_bytes w v ++ rest) ≡ Some (v, rest))
+    → (vs rest : List ℕ) → All (λ v. v < bound) vs
+    → many (length vs) read (all_le_bytes w vs ++ rest) ≡ Some (vs, rest)
+many_le w bound read r [] rest h = refl
+many_le w bound read r (v ∷ vs) rest h =
+    let tail = all_le_bytes w vs ++ rest in
+    ap (many (suc (length vs)) read) (append_assoc (le_bytes w v) (all_le_bytes w vs) rest)
+    ∙ then_eq (read (le_bytes w v ++ tail)) (v, tail)
+        (λ a. then (many (length vs) read a.1) (λ s. Some (a.0 ∷ s.0, s.1))) (r v tail h.0)
+    ∙ then_eq (many (length vs) read tail) (vs, rest) (λ s. Some (v ∷ s.0, s.1))
+        (many_le w bound read r vs rest h.1)
+
+pub many_u16 : (vs rest : List ℕ) → All (λ v. v < 65536) vs
+    → many (length vs) u16 (all_le_bytes 2 vs ++ rest) ≡ Some (vs, rest)
+many_u16 vs rest h = many_le 2 65536 u16 u16_le vs rest h
+
+pub many_u32 : (vs rest : List ℕ) → All (λ v. v < 4294967296) vs
+    → many (length vs) u32 (all_le_bytes 4 vs ++ rest) ≡ Some (vs, rest)
+many_u32 vs rest h = many_le 4 4294967296 u32 u32_le vs rest h
+
+pub many_u64 : (vs rest : List ℕ) → All (λ v. v < 2 ^ 64) vs
+    → many (length vs) u64 (all_le_bytes 8 vs ++ rest) ≡ Some (vs, rest)
+many_u64 vs rest h = many_le 8 (2 ^ 64) u64 u64_le vs rest h
+
+-- Runs
+
+pub pair16_le : (a b : ℕ) (rest : List ℕ) → a < 65536 → b < 65536
+    → pair16 (le_bytes 2 a ++ (le_bytes 2 b ++ rest)) ≡ Some ((a, b), rest)
+pair16_le a b rest ha hb =
+    then_eq (u16 (le_bytes 2 a ++ (le_bytes 2 b ++ rest))) (a, le_bytes 2 b ++ rest)
+      (λ x. then (u16 x.1) (λ y. Some ((x.0, y.0), y.1))) (u16_le a (le_bytes 2 b ++ rest) ha)
+    ∙ then_eq (u16 (le_bytes 2 b ++ rest)) (b, rest) (λ y. Some ((a, y.0), y.1)) (u16_le b rest hb)
+
+-- Both halves of each pair are 16-bit.
+abbrev pub Pairs16 : List (ℕ × ℕ) → Type 0
+Pairs16 [] = ⊤
+Pairs16 (r ∷ rest) = (r.0 < 65536) × (r.1 < 65536) × Pairs16 rest
+
+pub runs_pairs16 : (rs : List (ℕ × ℕ)) → RunsOk rs → Pairs16 rs
+runs_pairs16 [] h = tt
+runs_pairs16 (r ∷ rest) h = let fits = h.0 in (omega, omega, runs_pairs16 rest h.2)
+
+pub many_pair16 : (rs : List (ℕ × ℕ)) (rest : List ℕ) → Pairs16 rs
+    → many (length rs) pair16 (runs_bytes rs ++ rest) ≡ Some (rs, rest)
+many_pair16 [] rest h = refl
+many_pair16 (r ∷ rs) rest h =
+    let tail = runs_bytes rs ++ rest in
+    let assoc : runs_bytes (r ∷ rs) ++ rest ≡ le_bytes 2 r.0 ++ (le_bytes 2 r.1 ++ tail) =
+        append_assoc (le_bytes 2 r.0) (le_bytes 2 r.1 ++ runs_bytes rs) rest
+        ∙ ap (λ l. le_bytes 2 r.0 ++ l) (append_assoc (le_bytes 2 r.1) (runs_bytes rs) rest) in
+    ap (many (suc (length rs)) pair16) assoc
+    ∙ then_eq (pair16 (le_bytes 2 r.0 ++ (le_bytes 2 r.1 ++ tail))) ((r.0, r.1), tail)
+        (λ a. then (many (length rs) pair16 a.1) (λ s. Some (a.0 ∷ s.0, s.1)))
+        (pair16_le r.0 r.1 tail h.0 h.1)
+    ∙ then_eq (many (length rs) pair16 tail) (rs, rest) (λ s. Some ((r.0, r.1) ∷ s.0, s.1))
+        (many_pair16 rs rest h.2)
+
+-- Run flags
+
+cond_le1 : (b : Bool) → cond b 1 0 ≤ 1
+cond_le1 true = omega
+cond_le1 false = omega
+
+pub two_pow_pos : (n : ℕ) → 0 < 2 ^ n
+two_pow_pos zero = omega
+two_pow_pos (suc n) = let ih = two_pow_pos n in let p = pow-suc 2 n in omega
+
+pub flags_byte_below : (l : List Bool) (n : ℕ) → length l ≤ n → flags_byte l < 2 ^ n
+flags_byte_below [] n h = two_pow_pos n
+flags_byte_below (b ∷ l) zero h = absurd (omega)
+flags_byte_below (b ∷ l) (suc n) h =
+    let ih = flags_byte_below l n (omega) in
+    let p = pow-suc 2 n in
+    let c = cond_le1 b in
+    omega
+
+pub length_bits : (n x : ℕ) → length (bits n x) ≡ n
+length_bits zero x = refl
+length_bits (suc n) x = ap suc (length_bits n (x / 2))
+
+flag_step : (b : Bool) (f : ℕ) → (eqb ((cond b 1 0 + 2 * f) % 2) 1 ≡ b) × ((cond b 1 0 + 2 * f) / 2 ≡ f)
+flag_step true f =
+    ( ap (λ m. eqb m 1) (let e : (1 + 2 * f) % 2 ≡ 1 = omega in e)
+    , let e : (1 + 2 * f) / 2 ≡ f = omega in e )
+flag_step false f =
+    ( ap (λ m. eqb m 1) (let e : (0 + 2 * f) % 2 ≡ 0 = omega in e)
+    , let e : (0 + 2 * f) / 2 ≡ f = omega in e )
+
+-- The bits of a flags byte give back its flags.
+pub bits_flags : (l : List Bool) (n : ℕ) → length l ≤ n → take (length l) (bits n (flags_byte l)) ≡ l
+bits_flags [] n h = refl
+bits_flags (b ∷ l) zero h = absurd (omega)
+bits_flags (b ∷ l) (suc n) h =
+    let x = cond b 1 0 + 2 * flags_byte l in
+    let s = flag_step b (flags_byte l) in
+    ap (λ c. c ∷ take (length l) (bits n (x / 2))) s.0
+    ∙ ap (λ y. b ∷ take (length l) (bits n y)) s.1
+    ∙ ap (λ t. b ∷ t) (bits_flags l n (omega))
+
+pub flags_read : (m : ℕ) (flags : List Bool) → length flags ≤ 8 * m
+    → take (length flags) (all_bits (flag_bytes m flags)) ≡ flags
+flags_read zero [] h = refl
+flags_read zero (b ∷ l) h = absurd (omega)
+flags_read (suc m) flags h =
+    let t = take 8 flags in
+    let d = drop 8 flags in
+    let B = bits 8 (flags_byte t) in
+    let X = all_bits (flag_bytes m d) in
+    let lb : length B ≡ 8 = length_bits 8 (flags_byte t) in
+    let cases : (length flags ≤ 8) ⊎ (8 < length flags) = omega in
+    elim cases [
+      inl le ↦
+        let tf : t ≡ flags = take_of_length-le flags le in
+        take-append_of_le (length flags) B X (omega)
+        ∙ ap (λ u. take (length flags) (bits 8 (flags_byte u))) tf
+        ∙ bits_flags flags 8 le
+    | inr gt ↦
+        let lt : length t ≡ 8 = length-take_of_le 8 flags (omega) in
+        let ld : length d ≡ length flags - 8 = length-drop 8 flags in
+        let bt : B ≡ t =
+            sym (take_of_length-le B {i = 8} (omega))
+            ∙ ap (λ k. take k B) (sym lt)
+            ∙ bits_flags t 8 (omega) in
+        take-append (length flags) B X
+        ∙ ap (λ u. take (length flags) u ++ take (length flags - length B) X) bt
+        ∙ ap (λ u. u ++ take (length flags - length B) X) (take_of_length-le t {i = length flags} (omega))
+        ∙ ap (λ k. t ++ take k X) (let e : length flags - length B ≡ length d = omega in e)
+        ∙ ap (λ u. t ++ u) (flags_read m d (omega))
+        ∙ take-append-drop 8 flags
+    ]
+
+pub many_flags : (m : ℕ) (flags : List Bool) (rest : List ℕ)
+    → many m u8 (flag_bytes m flags ++ rest) ≡ Some (flag_bytes m flags, rest)
+many_flags zero flags rest = refl
+many_flags (suc m) flags rest =
+    let byte = flags_byte (take 8 flags) in
+    let tail = flag_bytes m (drop 8 flags) ++ rest in
+    let lt : byte < 256 =
+        flags_byte_below (take 8 flags) 8 (let e = length-take 8 flags in grind) in
+    then_eq (u8 (byte ∷ tail)) (byte, tail)
+      (λ a. then (many m u8 a.1) (λ s. Some (a.0 ∷ s.0, s.1))) (u8_byte byte tail lt)
+    ∙ then_eq (many m u8 tail) (flag_bytes m (drop 8 flags), rest) (λ s. Some (byte ∷ s.0, s.1))
+        (many_flags m (drop 8 flags) rest)

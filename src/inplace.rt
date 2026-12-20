@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading the portable format in place, allocating nothing: what
+//! `RoaringBitmap::validate` needs. Every value the format repeats has a fixed
+//! width, so each is read where it is (`specs/Lemmas/InPlace.antt`).
+
+use crate::serial::{both, read_u32};
+
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u32v, u64v, pairv, vals_at, at_pos, FitsAt, ends, flag_bits, at_hdr, HdrFits, FlagsFit, walk_view, is_some_b, off_at, OffFits };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs };
+ghost { from Prim.Native.Nat use suc };
+
+/// The two bytes at `q`, little endian.
+#[total]
+pub fn u16_at(bytes: &[u8], q: usize) -> u16
+    requires { q + 2 ≤ length bytes.now }
+    ensures { result ≡ u16v bytes.now q }
+{
+    (bytes[q] as u16) + 256 * (bytes[q + 1] as u16)
+}
+
+/// The four bytes at `q`, little endian.
+#[total]
+pub fn u32_at(bytes: &[u8], q: usize) -> u32
+    requires { q + 4 ≤ length bytes.now }
+    ensures { result ≡ u32v bytes.now q }
+{
+    (u16_at(bytes, q) as u32) + 65536 * (u16_at(bytes, q + 2) as u32)
+}
+
+/// The eight bytes at `q`, little endian.
+#[total]
+pub fn u64_at(bytes: &[u8], q: usize) -> u64
+    requires { q + 8 ≤ length bytes.now }
+    ensures { result ≡ u64v bytes.now q }
+{
+    (u32_at(bytes, q) as u64) + 4294967296 * (u32_at(bytes, q + 4) as u64)
+}
+
+/// `specs.ascending_b` of the `n` 16-bit values at `p`, `p + 2`, ...: an
+/// array container's values.
+pub fn ascending_at2(bytes: &[u8], p: usize, n: usize) -> bool
+    requires { p + 2 * n ≤ length bytes.now }
+    ensures { result ≡ specs.ascending_b (vals_at (u16v bytes.now) p 2 n) }
+{
+    let mut ok = true;
+    let mut j = n;
+    while j > 1 {
+        j -= 1;
+        let a = u16_at(bytes, p + 2 * (j - 1));
+        let b = u16_at(bytes, p + 2 * j);
+        ok = both(a < b, ok);
+    }
+    ok
+}
+
+/// `specs.ascending_b` of the `n` 16-bit values at `p`, `p + 4`, ...: the
+/// keys of the descriptive header.
+pub fn ascending_at4(bytes: &[u8], p: usize, n: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    ensures { result ≡ specs.ascending_b (vals_at (u16v bytes.now) p 4 n) }
+{
+    let mut ok = true;
+    let mut j = n;
+    while j > 1 {
+        j -= 1;
+        let a = u16_at(bytes, p + 4 * (j - 1));
+        let b = u16_at(bytes, p + 4 * j);
+        ok = both(a < b, ok);
+    }
+    ok
+}
+
+/// The number of values in the 1,024 words at `p`: a bitset container's.
+pub fn count_at(bytes: &[u8], p: usize) -> usize
+    requires { p + 8192 ≤ length bytes.now }
+    ensures { result ≡ length (specs.words_values 0 (vals_at (u64v bytes.now) p 8 1024)) }
+{
+    let mut count: usize = 0;
+    let mut i = 0;
+    while i < 1024 {
+        count += u64_at(bytes, p + 8 * i).count_ones() as usize;
+        i += 1;
+    }
+    count
+}
+
+/// `specs.runs_ok_b` of the `n` runs at `p`, and that they hold `card` values.
+pub fn runs_ok_at(bytes: &[u8], p: usize, n: usize, card: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    requires { n < 65536 }
+    ensures {
+        result ≡ (specs.runs_ok_b (vals_at (pairv bytes.now) p 4 n)
+                  && eqb (specs.runs_cardinality (vals_at (pairv bytes.now) p 4 n)) card)
+    }
+{
+    let mut ok = true;
+    let mut total: usize = 0;
+    let mut j = n;
+    while j > 0 {
+        j -= 1;
+        let s = u16_at(bytes, p + 4 * j);
+        let l = u16_at(bytes, p + 4 * j + 2);
+        let end = (s as usize) + (l as usize);
+        let next_ok = if j + 1 < n { end + 1 < (u16_at(bytes, p + 4 * (j + 1)) as usize) } else { true };
+        ok = both(both(end < 65536, next_ok), ok);
+        total += (l as usize) + 1;
+    }
+    both(ok, total == card)
+}
+
+// Each container, in place: where it ends, if it is good.
+
+/// `specs.array_container card` at `p`.
+pub fn skip_array(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    requires { card ≤ 4096 }
+    ensures value { at_pos bytes.now result ≡ ends (specs.array_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 2 * card {
+        return None;
+    }
+    if ascending_at2(bytes, p, card) {
+        Some(p + 2 * card)
+    } else {
+        None
+    }
+}
+
+/// `specs.bitset_container card` at `p`.
+pub fn skip_bitset(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.bitset_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 8192 {
+        return None;
+    }
+    if count_at(bytes, p) == card {
+        Some(p + 8192)
+    } else {
+        None
+    }
+}
+
+/// `specs.run_container card` at `p`.
+pub fn skip_run(bytes: &[u8], p: usize, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.run_container card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if bytes.len() - p < 2 {
+        return None;
+    }
+    let n = u16_at(bytes, p) as usize;
+    if bytes.len() - p - 2 < 4 * n {
+        return None;
+    }
+    if runs_ok_at(bytes, p + 2, n, card) {
+        Some(p + 2 + 4 * n)
+    } else {
+        None
+    }
+}
+
+/// `specs.container run card` at `p`.
+pub fn skip_container(bytes: &[u8], p: usize, run: bool, card: usize) -> Option<usize>
+    requires { p ≤ length bytes.now }
+    ensures value { at_pos bytes.now result ≡ ends (specs.container run card (drop p bytes.now)) }
+    ensures fits { FitsAt bytes.now result }
+{
+    if run {
+        skip_run(bytes, p, card)
+    } else if card <= 4096 {
+        skip_array(bytes, p, card)
+    } else {
+        skip_bitset(bytes, p, card)
+    }
+}
+
+// The headers, in place
+
+/// `specs.header`: the number of containers, whether there are run flags,
+/// whether there is an offset header, where the flag bytes start, and where
+/// the descriptive header starts.
+pub fn check_header(bytes: &[u8]) -> Option<(usize, bool, bool, usize, usize)>
+    ensures value { at_hdr bytes.now result ≡ specs.header bytes.now }
+    ensures fits { HdrFits bytes.now result }
+{
+    match read_u32(bytes, 0) {
+        None => None,
+        Some((cookie, q)) => {
+            if cookie == 12346 {
+                match read_u32(bytes, q) {
+                    None => None,
+                    Some((n, r)) => {
+                        if n <= 65536 {
+                            Some((n as usize, false, true, r, r))
+                        } else {
+                            None
+                        }
+                    }
+                }
+            } else if cookie % 65536 == 12347 {
+                run_header_at(bytes, q, cookie)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Whether container `i` is a run container: bit `i % 8` of flag byte
+/// `i / 8`.
+pub fn flag_in(bytes: &[u8], at: usize, has: bool, count: usize, i: usize) -> bool
+    requires { i < count }
+    requires { FlagsFit has at count (length bytes.now) }
+    ensures { result ≡ specs.first_flag (drop i (hdr_runs count (flag_bits bytes.now at count) has)) }
+{
+    if has {
+        let mut b = bytes[at + i / 8];
+        let mut k = i % 8;
+        while k > 0 {
+            b = b / 2;
+            k -= 1;
+        }
+        b % 2 == 1
+    } else {
+        false
+    }
+}
+
+/// Whether offset `i`, if there are offsets, is `pos`.
+#[total]
+pub fn offset_matches(bytes: &[u8], has: bool, p2: usize, i: usize, pos: usize) -> bool
+    requires { has ≡ true → p2 + 4 * i + 4 ≤ length bytes.now }
+    ensures { result ≡ (not has || eqb (u32v bytes.now (p2 + 4 * i)) pos) }
+{
+    if has {
+        (u32_at(bytes, p2 + 4 * i) as usize) == pos
+    } else {
+        true
+    }
+}
+
+/// `specs.run_header`, for the cookie `cookie`, with the flag bytes at `q`.
+pub fn run_header_at(bytes: &[u8], q: usize, cookie: u32) -> Option<(usize, bool, bool, usize, usize)>
+    requires { q ≤ length bytes.now }
+    ensures value { at_hdr bytes.now result ≡ specs.run_header (suc (cookie / 65536)) (drop q bytes.now) }
+    ensures fits { HdrFits bytes.now result }
+{
+    let size = (cookie / 65536) as usize + 1;
+    let nb = (size + 7) / 8;
+    if bytes.len() - q < nb {
+        return None;
+    }
+    Some((size, true, 4 <= size, q, q + nb))
+}
+
+/// `specs.offset_header`: where it ends, if it fits. Its offsets are the
+/// 32-bit values at `p2`, `p2 + 4`, ...
+pub fn offsets_end(bytes: &[u8], has: bool, p2: usize, count: usize) -> Option<usize>
+    requires { p2 ≤ length bytes.now }
+    requires { count ≤ 65536 }
+    ensures value { off_at bytes.now has p2 count result ≡ specs.offset_header has count (drop p2 bytes.now) }
+    ensures fits { OffFits bytes.now has p2 count result }
+{
+    if has {
+        if bytes.len() - p2 < 4 * count {
+            None
+        } else {
+            Some(p2 + 4 * count)
+        }
+    } else {
+        Some(p2)
+    }
+}
+
+/// `specs.containers` over the `count` entries of the descriptive header at
+/// `p1`, from `p3`: where the walk ends, and (with offsets at `p2`) whether
+/// each offset is where its container starts.
+pub fn walk_in(bytes: &[u8], has_runs: bool, flags_at: usize, has_offsets: bool, count: usize,
+               p1: usize, p2: usize, p3: usize) -> Option<(bool, usize)>
+    requires { p1 + 4 * count ≤ length bytes.now }
+    requires { has_offsets ≡ true → p2 + 4 * count ≤ length bytes.now }
+    requires { p3 ≤ length bytes.now }
+    requires { FlagsFit has_runs flags_at count (length bytes.now) }
+    ensures value {
+        at bytes.now result
+        ≡ walk_view has_offsets (vals_at (u32v bytes.now) p2 4 count)
+            (specs.containers (length bytes.now) (vals_at (pairv bytes.now) p1 4 count)
+               (hdr_runs count (flag_bits bytes.now flags_at count) has_runs) (drop p3 bytes.now))
+    }
+    ensures fits { Fits bytes.now result }
+{
+    let mut pos = p3;
+    let mut good = true;
+    let mut i = 0;
+    while i < count {
+        let card = (u16_at(bytes, p1 + 4 * i + 2) as usize) + 1;
+        let run = flag_in(bytes, flags_at, has_runs, count, i);
+        match skip_container(bytes, pos, run, card) {
+            None => {
+                return None;
+            }
+            Some(q) => {
+                good = both(good, offset_matches(bytes, has_offsets, p2, i, pos));
+                pos = q;
+            }
+        }
+        i += 1;
+    }
+    Some((good, pos))
+}
+
+/// Whether `specs.decode` reads `bytes`, read in place.
+pub fn validate(bytes: &[u8]) -> bool
+    ensures { result ≡ is_some_b (specs.decode bytes.now) }
+{
+    match check_header(bytes) {
+        None => false,
+        Some((count, has_runs, has_offsets, flags_at, p1)) => {
+            if bytes.len() - p1 < 4 * count {
+                return false;
+            }
+            let p2 = p1 + 4 * count;
+            match offsets_end(bytes, has_offsets, p2, count) {
+                None => false,
+                Some(p3) => match walk_in(bytes, has_runs, flags_at, has_offsets, count, p1, p2, p3) {
+                    None => false,
+                    Some((good, end)) => both(both(ascending_at4(bytes, p1, count), good), end == bytes.len()),
+                },
+            }
+        }
+    }
+}

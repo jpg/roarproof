@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Checks a bitmap file from the format spec's test data, read on standard
+# input, against the bitmap it was written from:
+#   bazel run //experiments/interop < experiments/format-testdata/bitmapwithruns.bin
+rattle_binary(
+    name = "interop",
+    deps = [
+        "//:roarproof",
+        "@rattle//library/std",
+    ],
+)

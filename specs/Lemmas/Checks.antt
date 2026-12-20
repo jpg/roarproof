@@ -1,0 +1,91 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The format's checks, which are tests that compute, against the predicates of
+-- the spec: `ascending_b` against `Ascending`, `runs_ok_b` against `RunsOk`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], false, length, ltb, refl, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≤◌, eqb
+from Rattle.roarproof.specs.Containers use RunsOk, StartsAfter
+from Rattle.roarproof.specs.Format use
+    ascending_after, ascending_b, runs_cardinality, runs_ok_b, same_list, starts_after_b
+from Rattle.roarproof.specs.Containers use interval, runs_values
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, and_true, true_and, eqb_self
+from Rattle.roarproof.specs.Model use All, Ascending
+from native.Bool use ltb-eq-true_iff
+from native.List use length-append
+from std.Path use ap, sym, ◌∙◌
+
+pub ascending_after_true : (x : ℕ) (rest : List ℕ) → ascending_after x rest ≡ true
+    → All (λ y. x < y) rest × Ascending rest
+ascending_after_true x [] h = (tt, tt)
+ascending_after_true x (y ∷ r) h =
+    let ab = and_true (ltb x y) (ascending_after y r) h in
+    let lt : x < y = (ltb-eq-true_iff x y).0 ab.0 in
+    let ih = ascending_after_true y r ab.1 in
+    ((lt, all_mono (λ z. y < z) (λ z. x < z) (λ z p. omega) r ih.0), ih)
+
+pub ascending_after_of : (x : ℕ) (rest : List ℕ) → All (λ y. x < y) rest → Ascending rest
+    → ascending_after x rest ≡ true
+ascending_after_of x [] a b = refl
+ascending_after_of x (y ∷ r) a b =
+    true_and (ltb x y) (ascending_after y r) ((ltb-eq-true_iff x y).1 a.0) (ascending_after_of y r b.0 b.1)
+
+pub ascending_b_true : (xs : List ℕ) → ascending_b xs ≡ true → Ascending xs
+ascending_b_true [] h = tt
+ascending_b_true (x ∷ rest) h = ascending_after_true x rest h
+
+pub ascending_b_of : (xs : List ℕ) → Ascending xs → ascending_b xs ≡ true
+ascending_b_of [] h = refl
+ascending_b_of (x ∷ rest) h = ascending_after_of x rest h.0 h.1
+
+-- The bridge: the test says what the predicate says.
+pub ascending_b_iff : (xs : List ℕ) → (ascending_b xs ≡ true) ↔ Ascending xs
+ascending_b_iff xs = (ascending_b_true xs, ascending_b_of xs)
+
+pub starts_after_true : (end : ℕ) (rs : List (ℕ × ℕ)) → starts_after_b end rs ≡ true → StartsAfter end rs
+starts_after_true end [] h = tt
+starts_after_true end (r ∷ rest) h = (ltb-eq-true_iff (suc end) r.0).0 h
+
+pub starts_after_of : (end : ℕ) (rs : List (ℕ × ℕ)) → StartsAfter end rs → starts_after_b end rs ≡ true
+starts_after_of end [] h = refl
+starts_after_of end (r ∷ rest) h = (ltb-eq-true_iff (suc end) r.0).1 h
+
+pub runs_ok_b_true : (rs : List (ℕ × ℕ)) → runs_ok_b rs ≡ true → RunsOk rs
+runs_ok_b_true [] h = tt
+runs_ok_b_true (r ∷ rest) h =
+    let a = and_true (ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) rest) (runs_ok_b rest) h in
+    let b = and_true (ltb (r.0 + r.1) 65536) (starts_after_b (r.0 + r.1) rest) a.0 in
+    ( (ltb-eq-true_iff (r.0 + r.1) 65536).0 b.0
+    , starts_after_true (r.0 + r.1) rest b.1
+    , runs_ok_b_true rest a.1 )
+
+pub runs_ok_b_of : (rs : List (ℕ × ℕ)) → RunsOk rs → runs_ok_b rs ≡ true
+runs_ok_b_of [] h = refl
+runs_ok_b_of (r ∷ rest) h =
+    true_and (ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) rest) (runs_ok_b rest)
+      (true_and (ltb (r.0 + r.1) 65536) (starts_after_b (r.0 + r.1) rest)
+        ((ltb-eq-true_iff (r.0 + r.1) 65536).1 h.0) (starts_after_of (r.0 + r.1) rest h.1))
+      (runs_ok_b_of rest h.2)
+
+-- The bridge for runs.
+pub runs_ok_b_iff : (rs : List (ℕ × ℕ)) → (runs_ok_b rs ≡ true) ↔ RunsOk rs
+runs_ok_b_iff rs = (runs_ok_b_true rs, runs_ok_b_of rs)
+
+-- Two more facts that the decoder's checks need.
+
+pub length_interval : (start n : ℕ) → length (interval start n) ≡ n
+length_interval start zero = refl
+length_interval start (suc n) = ap suc (length_interval (suc start) n)
+
+pub runs_cardinality_values : (rs : List (ℕ × ℕ)) → runs_cardinality rs ≡ length (runs_values rs)
+runs_cardinality_values [] = refl
+runs_cardinality_values (r ∷ rest) =
+    let a = length-append (interval r.0 (suc r.1)) (runs_values rest) in
+    let b = length_interval r.0 (suc r.1) in
+    let c = runs_cardinality_values rest in
+    omega
+
+pub same_list_self : (xs : List ℕ) → same_list xs xs ≡ true
+same_list_self [] = refl
+same_list_self (x ∷ rest) = true_and (eqb x x) (same_list rest rest) (eqb_self x) (same_list_self rest)

@@ -21,3 +21,12 @@ pub mod BitmapEdit
 pub mod BitmapOps
 pub mod FastPaths
 pub mod Words
+pub mod Readers
+pub mod Checks
+pub mod Decode
+pub mod Encode
+pub mod Writers
+pub mod Serialize
+pub mod Reading
+pub mod InPlace
+pub mod View

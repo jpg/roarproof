@@ -1,0 +1,688 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Reading the format in place, with nothing allocated: every value the format
+-- repeats has a fixed width, so `many n R` from position `p` reads the values
+-- at `p`, `p + w`, `p + 2 w`, ... when they fit, and fails when they don't.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤, ◌%◌,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, not, ◌||◌, leb
+from Rattle.roarproof.specs.Format use Reader, all_bits, bits, many, pair16, then, u16, u32, u64, u8
+from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj
+from Rattle.roarproof.specs.Format use
+    array_container, ascending_b, bitset_container, container, run_container, runs_cardinality, runs_ok_b
+from Rattle.roarproof.specs.Containers use Container, keys, words_values
+from Rattle.roarproof.specs.Format use containers, entries, first_flag, positions, same_list
+from Rattle.roarproof.specs.Lemmas.Decode use then_some
+from Rattle.roarproof.specs.Format use Header, no_offset_threshold, run_header
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
+from Rattle.roarproof.specs.Lemmas.Reading use containers_step, containers_stop, positions_snoc
+from native.List use length-drop, take_of_length-le
+from Rattle.roarproof.specs.Lemmas.Reading use
+    arr_bad, arr_none, arr_ok, bs_bad, bs_none, bs_ok, norm_read_none, run_bad, run_none1, run_none2, run_ok
+from Rattle.roarproof.specs.Lemmas.Readers use then_eq
+from Rattle.roarproof.specs.Lemmas.Reading use seq, seq_none1, seq_none2, seq_some, u8_at, u8_end
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Bool use false≢true
+from native.Nat use mul-add, mul-one
+from Rattle.roarproof.specs.Format use decode, descriptive, header, offset_header
+from Rattle.roarproof.specs.Lemmas.Reading use
+    dec_bad, dec_more, dec_ok, decode_none1, decode_none2, decode_none3, decode_none4
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use length-take_of_le
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+
+-- The bytes of a buffer, as the code sees them: each below 256.
+abbrev pub Bytes : List ℕ → Type 0
+Bytes bs = (q b : ℕ) → get_elem? bs q ≡ Some b → b < 256
+
+-- The byte at `q`, or 0 past the end.
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte [] q = 0
+byte (x ∷ r) zero = x
+byte (x ∷ r) (suc q) = byte r q
+
+pub found_byte : (bs : List ℕ) (q : ℕ) → q < length bs → get_elem? bs q ≡ Some (byte bs q)
+found_byte [] q lt = absurd (omega)
+found_byte (x ∷ r) zero lt = refl
+found_byte (x ∷ r) (suc q) lt = found_byte r q (omega)
+
+pub byte_eq : (bs : List ℕ) (q b : ℕ) → get_elem? bs q ≡ Some b → byte bs q ≡ b
+byte_eq [] q b h = absurd (none_some b h)
+byte_eq (x ∷ r) zero b h = some_inj x b h
+byte_eq (x ∷ r) (suc q) b h = byte_eq r q b h
+
+-- A reader of `w` bytes, whose value at `q` is `f q`.
+abbrev pub Fixed : {A : Type 0} → Reader A → ℕ → (ℕ → A) → List ℕ → Type 0
+Fixed R w f bs = (q : ℕ) → q + w ≤ length bs → R (drop q bs) ≡ Some (f q, drop (q + w) bs)
+
+-- ... which fails when its bytes run past the end.
+abbrev pub Short : {A : Type 0} → Reader A → ℕ → List ℕ → Type 0
+Short R w bs = (q : ℕ) → q ≤ length bs → length bs < q + w → R (drop q bs) ≡ None
+
+pub u8_fixed : (bs : List ℕ) → Bytes bs → Fixed u8 1 (byte bs) bs
+u8_fixed bs h q le =
+    let lt : q < length bs = omega in
+    u8_at bs q (byte bs q) (found_byte bs q lt) (h q (byte bs q) (found_byte bs q lt))
+
+pub u8_short : (bs : List ℕ) → Short u8 1 bs
+u8_short bs q le lt = u8_end bs q (omega)
+
+pub seq_fixed : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (g : A → B → C) (w1 w2 : ℕ)
+    (f1 : ℕ → A) (f2 : ℕ → B) (bs : List ℕ)
+    → Fixed r1 w1 f1 bs → Fixed r2 w2 f2 bs → Fixed (seq r1 r2 g) (w1 + w2) (λ q. g (f1 q) (f2 (q + w1))) bs
+seq_fixed r1 r2 g w1 w2 f1 f2 bs h1 h2 q le =
+    seq_some r1 r2 g (drop q bs) (drop (q + w1) bs) (drop (q + w1 + w2) bs) (f1 q) (f2 (q + w1))
+      (h1 q (omega)) (h2 (q + w1) (omega))
+    ∙ ap (λ k. Some (g (f1 q) (f2 (q + w1)), drop k bs)) (let e : q + w1 + w2 ≡ q + (w1 + w2) = omega in e)
+
+pub seq_short : {A B C : Type 0} (r1 : Reader A) (r2 : Reader B) (g : A → B → C) (w1 w2 : ℕ)
+    (f1 : ℕ → A) (bs : List ℕ)
+    → Fixed r1 w1 f1 bs → Short r1 w1 bs → Short r2 w2 bs → Short (seq r1 r2 g) (w1 + w2) bs
+seq_short r1 r2 g w1 w2 f1 bs h1 s1 s2 q le lt =
+    let cases : (q + w1 ≤ length bs) ⊎ (length bs < q + w1) = omega in
+    elim cases [
+      inl fits ↦
+        seq_none2 r1 r2 g (drop q bs) (drop (q + w1) bs) (f1 q) (h1 q fits) (s2 (q + w1) fits (omega))
+    | inr short ↦ seq_none1 r1 r2 g (drop q bs) (s1 q le short)
+    ]
+
+mul_step : (w k : ℕ) → w * (k + 1) ≡ w * k + w
+mul_step w k = let a = mul-add w k 1 in let b = mul-one w in omega
+
+mul_suc : (w k : ℕ) → w * suc k ≡ w * k + w
+mul_suc w k = ap (λ j. w * j) (let e : suc k ≡ k + 1 = omega in e) ∙ mul_step w k
+
+-- The values at `p`, `p + w`, ..., `n` of them.
+abbrev pub vals_at : {A : Type 0} → (ℕ → A) → ℕ → ℕ → ℕ → List A
+vals_at f p w zero = []
+vals_at f p w (suc n) = f p ∷ vals_at f (p + w) w n
+
+pub vals_length : {A : Type 0} (f : ℕ → A) (p w n : ℕ) → length (vals_at f p w n) ≡ n
+vals_length f p w zero = refl
+vals_length f p w (suc n) = ap suc (vals_length f (p + w) w n)
+
+pub vals_get : {A : Type 0} (f : ℕ → A) (p w n k : ℕ) → k < n → get_elem? (vals_at f p w n) k ≡ Some (f (p + w * k))
+vals_get f p w zero k lt = absurd (omega)
+vals_get f p w (suc n) zero lt = ap (λ j. Some (f j)) (let e : p ≡ p + w * 0 = omega in e)
+vals_get f p w (suc n) (suc k) lt =
+    let m = mul_suc w k in
+    vals_get f (p + w) w n k (omega) ∙ ap (λ j. Some (f j)) (let e : p + w + w * k ≡ p + w * suc k = omega in e)
+
+pub many_fixed : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs
+    → (n p : ℕ) → p + w * n ≤ length bs
+    → many n R (drop p bs) ≡ Some (vals_at f p w n, drop (p + w * n) bs)
+many_fixed R w f bs h zero p le = ap (λ k. Some ([], drop k bs)) (let e : p ≡ p + w * 0 = omega in e)
+many_fixed R w f bs h (suc n) p le =
+    let m = mul_suc w n in
+    let ih = many_fixed R w f bs h n (p + w) (omega) in
+    then_eq (R (drop p bs)) (f p, drop (p + w) bs) (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))
+      (h p (omega))
+    ∙ then_eq (many n R (drop (p + w) bs)) (vals_at f (p + w) w n, drop (p + w + w * n) bs)
+        (λ r. Some (f p ∷ r.0, r.1)) ih
+    ∙ ap (λ k. Some (f p ∷ vals_at f (p + w) w n, drop k bs)) (let e : p + w + w * n ≡ p + w * suc n = omega in e)
+
+pub many_short : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs
+    → Short R w bs → (n p : ℕ) → p ≤ length bs → length bs < p + w * n
+    → many n R (drop p bs) ≡ None
+many_short R w f bs h s zero p le lt = absurd (omega)
+many_short R w f bs h s (suc n) p le lt =
+    let m = mul_suc w n in
+    let cases : (p + w ≤ length bs) ⊎ (length bs < p + w) = omega in
+    elim cases [
+      inl fits ↦
+        then_eq (R (drop p bs)) (f p, drop (p + w) bs) (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))
+          (h p fits)
+        ∙ ap (λ o. then o (λ r. Some (f p ∷ r.0, r.1))) (many_short R w f bs h s n (p + w) fits (omega))
+    | inr short ↦
+        ap (λ o. then o (λ a. then (many n R a.1) (λ r. Some (a.0 ∷ r.0, r.1)))) (s p le short)
+    ]
+
+-- The format's readers, in place
+
+abbrev pub u16v : List ℕ → ℕ → ℕ
+u16v bs q = byte bs q + 256 * byte bs (q + 1)
+
+abbrev pub u32v : List ℕ → ℕ → ℕ
+u32v bs q = u16v bs q + 65536 * u16v bs (q + 2)
+
+abbrev pub u64v : List ℕ → ℕ → ℕ
+u64v bs q = u32v bs q + 4294967296 * u32v bs (q + 4)
+
+abbrev pub pairv : List ℕ → ℕ → ℕ × ℕ
+pairv bs q = (u16v bs q, u16v bs (q + 2))
+
+pub u16_fixed : (bs : List ℕ) → Bytes bs → Fixed u16 2 (u16v bs) bs
+u16_fixed bs h = seq_fixed u8 u8 (λ a b. a + 256 * b) 1 1 (byte bs) (byte bs) bs (u8_fixed bs h) (u8_fixed bs h)
+
+pub u16_short : (bs : List ℕ) → Bytes bs → Short u16 2 bs
+u16_short bs h = seq_short u8 u8 (λ a b. a + 256 * b) 1 1 (byte bs) bs (u8_fixed bs h) (u8_short bs) (u8_short bs)
+
+pub u32_fixed : (bs : List ℕ) → Bytes bs → Fixed u32 4 (u32v bs) bs
+u32_fixed bs h =
+    seq_fixed u16 u16 (λ a b. a + 65536 * b) 2 2 (u16v bs) (u16v bs) bs (u16_fixed bs h) (u16_fixed bs h)
+
+pub u32_short : (bs : List ℕ) → Bytes bs → Short u32 4 bs
+u32_short bs h =
+    seq_short u16 u16 (λ a b. a + 65536 * b) 2 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) (u16_short bs h)
+
+pub u64_fixed : (bs : List ℕ) → Bytes bs → Fixed u64 8 (u64v bs) bs
+u64_fixed bs h =
+    seq_fixed u32 u32 (λ a b. a + 4294967296 * b) 4 4 (u32v bs) (u32v bs) bs (u32_fixed bs h) (u32_fixed bs h)
+
+pub u64_short : (bs : List ℕ) → Bytes bs → Short u64 8 bs
+u64_short bs h =
+    seq_short u32 u32 (λ a b. a + 4294967296 * b) 4 4 (u32v bs) bs (u32_fixed bs h) (u32_short bs h)
+      (u32_short bs h)
+
+pub pair16_fixed : (bs : List ℕ) → Bytes bs → Fixed pair16 4 (pairv bs) bs
+pair16_fixed bs h = seq_fixed u16 u16 (λ a b. (a, b)) 2 2 (u16v bs) (u16v bs) bs (u16_fixed bs h) (u16_fixed bs h)
+
+pub pair16_short : (bs : List ℕ) → Bytes bs → Short pair16 4 bs
+pair16_short bs h = seq_short u16 u16 (λ a b. (a, b)) 2 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) (u16_short bs h)
+
+-- The run flags, bit by bit
+
+-- Bit `j` of `b`, as `bits` reads it.
+abbrev pub bit_of : ℕ → ℕ → Bool
+bit_of b zero = eqb (b % 2) 1
+bit_of b (suc j) = bit_of (b / 2) j
+
+pub bits_get : (n b j : ℕ) → j < n → get_elem? (bits n b) j ≡ Some (bit_of b j)
+bits_get zero b j lt = absurd (omega)
+bits_get (suc n) b zero lt = refl
+bits_get (suc n) b (suc j) lt = bits_get n (b / 2) j (omega)
+
+pub bits_length : (n b : ℕ) → length (bits n b) ≡ n
+bits_length zero b = refl
+bits_length (suc n) b = ap suc (bits_length n (b / 2))
+
+get_left : {A : Type 0} (xs ys : List A) (i : ℕ) → i < length xs → get_elem? (xs ++ ys) i ≡ get_elem? xs i
+get_left [] ys i lt = absurd (omega)
+get_left (x ∷ r) ys zero lt = refl
+get_left (x ∷ r) ys (suc i) lt = get_left r ys i (omega)
+
+get_right : {A : Type 0} (xs ys : List A) (i : ℕ) → length xs ≤ i
+    → get_elem? (xs ++ ys) i ≡ get_elem? ys (i - length xs)
+get_right [] ys i le = ap (get_elem? ys) (let e : i ≡ i - 0 = omega in e)
+get_right (x ∷ r) ys zero le = absurd (omega)
+get_right (x ∷ r) ys (suc i) le =
+    get_right r ys i (omega) ∙ ap (get_elem? ys) (let e : i - length r ≡ suc i - suc (length r) = omega in e)
+
+pub all_bits_get : (fl : List ℕ) (i : ℕ) → i < 8 * length fl
+    → get_elem? (all_bits fl) i ≡ Some (bit_of (byte fl (i / 8)) (i % 8))
+all_bits_get [] i lt = absurd (omega)
+all_bits_get (x ∷ r) i lt =
+    let l8 = bits_length 8 x in
+    let cases : (i < 8) ⊎ (8 ≤ i) = omega in
+    elim cases [
+      inl small ↦
+        get_left (bits 8 x) (all_bits r) i (omega) ∙ bits_get 8 x i small
+        ∙ ap (λ k. Some (bit_of x k)) (let e : i ≡ i % 8 = omega in e)
+        ∙ ap (λ k. Some (bit_of (byte (x ∷ r) k) (i % 8))) (let e : 0 ≡ i / 8 = omega in e)
+    | inr big ↦
+        get_right (bits 8 x) (all_bits r) i (omega)
+        ∙ ap (get_elem? (all_bits r)) (let e : i - length (bits 8 x) ≡ i - 8 = omega in e)
+        ∙ all_bits_get r (i - 8) (omega)
+        ∙ ap (λ k. Some (bit_of (byte r ((i - 8) / 8)) k)) (let e : (i - 8) % 8 ≡ i % 8 = omega in e)
+        ∙ ap (λ k. Some (bit_of (byte (x ∷ r) k) (i % 8))) (let e : suc ((i - 8) / 8) ≡ i / 8 = omega in e)
+    ]
+
+-- The run flags of a header whose flag bytes start at `at`.
+abbrev pub flag_bits : List ℕ → ℕ → ℕ → List Bool
+flag_bits bs at size = all_bits (vals_at (byte bs) at 1 ((size + 7) / 8))
+
+pub vals_byte : (bs : List ℕ) (at n k : ℕ) → k < n → byte (vals_at (byte bs) at 1 n) k ≡ byte bs (at + k)
+vals_byte bs at n k lt =
+    byte_eq (vals_at (byte bs) at 1 n) k (byte bs (at + 1 * k)) (vals_get (byte bs) at 1 n k lt)
+    ∙ ap (byte bs) (let e : at + 1 * k ≡ at + k = omega in e)
+
+pub flag_bit : (bs : List ℕ) (at size i : ℕ) → i < size
+    → get_elem? (flag_bits bs at size) i ≡ Some (bit_of (byte bs (at + i / 8)) (i % 8))
+flag_bit bs at size i lt =
+    let n = (size + 7) / 8 in
+    let ln = vals_length (byte bs) at 1 n in
+    all_bits_get (vals_at (byte bs) at 1 n) i (omega)
+    ∙ ap (λ b. Some (bit_of b (i % 8))) (vals_byte bs at n (i / 8) (omega))
+
+-- Where a reader ends, without its value: all that validation needs of a
+-- container.
+
+abbrev pub ends : {A : Type 0} → Option (A × List ℕ) → Option (List ℕ)
+ends None = None
+ends (Some r) = Some r.1
+
+abbrev pub at_pos : List ℕ → Option ℕ → Option (List ℕ)
+at_pos bs None = None
+at_pos bs (Some q) = Some (drop q bs)
+
+abbrev pub FitsAt : List ℕ → Option ℕ → Type 0
+FitsAt bs None = ⊤
+FitsAt bs (Some q) = q ≤ length bs
+
+pub ends_some : {A : Type 0} (o : Option (A × List ℕ)) (y : List ℕ) → ends o ≡ Some y
+    → (a : A) × (o ≡ Some (a, y))
+ends_some None y h = absurd (none_some y h)
+ends_some (Some r) y h = (r.0, ap (λ w. Some (r.0, w)) (some_inj r.1 y h))
+
+pub ends_none : {A : Type 0} (o : Option (A × List ℕ)) → ends o ≡ None → o ≡ None
+ends_none None h = refl
+ends_none (Some r) h = absurd (none_some r.1 (sym h))
+
+pub at_pos_some : (bs : List ℕ) (r : Option ℕ) (o : Option (List ℕ)) (q : ℕ)
+    → at_pos bs r ≡ o → r ≡ Some q → o ≡ Some (drop q bs)
+at_pos_some bs r o q h e = sym h ∙ ap (at_pos bs) e
+
+pub at_pos_none : (bs : List ℕ) (r : Option ℕ) (o : Option (List ℕ)) → at_pos bs r ≡ o → r ≡ None → o ≡ None
+at_pos_none bs r o h e = sym h ∙ ap (at_pos bs) e
+
+pub fits_at_some : (bs : List ℕ) (r : Option ℕ) (q : ℕ) → FitsAt bs r → r ≡ Some q → q ≤ length bs
+fits_at_some bs r q h e = subst (FitsAt bs) e h
+
+-- Booleans
+
+pub and_true_r : (a : Bool) → (a && true) ≡ a
+and_true_r true = refl
+and_true_r false = refl
+
+pub and_assoc : (a b c : Bool) → ((a && b) && c) ≡ (a && (b && c))
+and_assoc true b c = refl
+and_assoc false b c = refl
+
+pub or_and : (h a b : Bool) → ((not h || a) && (not h || b)) ≡ (not h || (a && b))
+or_and true a b = refl
+or_and false a b = refl
+
+abbrev pub is_some_b : {A : Type 0} → Option A → Bool
+is_some_b None = false
+is_some_b (Some _) = true
+
+-- Each container, in place
+
+pub arr_short : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 2 * card
+    → None ≡ ends (array_container card (drop p bs))
+arr_short bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (array_container card x)
+      (arr_none card x (many_short u16 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) card p le lt))))
+
+pub arr_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 * card ≤ length bs
+    → ascending_b (vals_at (u16v bs) p 2 card) ≡ true
+    → Some (drop (p + 2 * card) bs) ≡ ends (array_container card (drop p bs))
+arr_in bs p card h le b =
+    sym (ap ends (arr_ok card (drop p bs) (drop (p + 2 * card) bs) (vals_at (u16v bs) p 2 card)
+      (many_fixed u16 2 (u16v bs) bs (u16_fixed bs h) card p le) b))
+
+pub arr_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 * card ≤ length bs
+    → ascending_b (vals_at (u16v bs) p 2 card) ≡ false
+    → None ≡ ends (array_container card (drop p bs))
+arr_out bs p card h le b =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (array_container card x)
+      (arr_bad card x (drop (p + 2 * card) bs) (vals_at (u16v bs) p 2 card)
+        (many_fixed u16 2 (u16v bs) bs (u16_fixed bs h) card p le) b)))
+
+pub bs_short : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 8192
+    → None ≡ ends (bitset_container card (drop p bs))
+bs_short bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (bitset_container card x)
+      (bs_none card x (many_short u64 8 (u64v bs) bs (u64_fixed bs h) (u64_short bs h) 1024 p le (omega)))))
+
+pub bs_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 8192 ≤ length bs
+    → eqb (length (words_values 0 (vals_at (u64v bs) p 8 1024))) card ≡ true
+    → Some (drop (p + 8192) bs) ≡ ends (bitset_container card (drop p bs))
+bs_in bs p card h le b =
+    sym (ap ends (bs_ok card (drop p bs) (drop (p + 8 * 1024) bs) (vals_at (u64v bs) p 8 1024)
+      (many_fixed u64 8 (u64v bs) bs (u64_fixed bs h) 1024 p (omega)) b))
+
+pub bs_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 8192 ≤ length bs
+    → eqb (length (words_values 0 (vals_at (u64v bs) p 8 1024))) card ≡ false
+    → None ≡ ends (bitset_container card (drop p bs))
+bs_out bs p card h le b =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (bitset_container card x)
+      (bs_bad card x (drop (p + 8 * 1024) bs) (vals_at (u64v bs) p 8 1024)
+        (many_fixed u64 8 (u64v bs) bs (u64_fixed bs h) 1024 p (omega)) b)))
+
+pub run_short1 : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs → length bs < p + 2
+    → None ≡ ends (run_container card (drop p bs))
+run_short1 bs p card h le lt =
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (run_container card x) (run_none1 card x (u16_short bs h p le lt))))
+
+pub run_short2 : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 ≤ length bs
+    → length bs < p + 2 + 4 * u16v bs p
+    → None ≡ ends (run_container card (drop p bs))
+run_short2 bs p card h le lt =
+    let x = drop p bs in
+    let n = u16v bs p in
+    sym (ap ends (norm_read_none (run_container card x)
+      (run_none2 card n x (drop (p + 2) bs) (u16_fixed bs h p le)
+        (many_short pair16 4 (pairv bs) bs (pair16_fixed bs h) (pair16_short bs h) n (p + 2) le lt))))
+
+pub run_in : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 + 4 * u16v bs p ≤ length bs
+    → (runs_ok_b (vals_at (pairv bs) (p + 2) 4 (u16v bs p))
+       && eqb (runs_cardinality (vals_at (pairv bs) (p + 2) 4 (u16v bs p))) card) ≡ true
+    → Some (drop (p + 2 + 4 * u16v bs p) bs) ≡ ends (run_container card (drop p bs))
+run_in bs p card h le b =
+    let n = u16v bs p in
+    sym (ap ends (run_ok card n (drop p bs) (drop (p + 2) bs) (drop (p + 2 + 4 * n) bs) (vals_at (pairv bs) (p + 2) 4 n)
+      (u16_fixed bs h p (omega)) (many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) n (p + 2) le) b))
+
+pub run_out : (bs : List ℕ) (p card : ℕ) → Bytes bs → p + 2 + 4 * u16v bs p ≤ length bs
+    → (runs_ok_b (vals_at (pairv bs) (p + 2) 4 (u16v bs p))
+       && eqb (runs_cardinality (vals_at (pairv bs) (p + 2) 4 (u16v bs p))) card) ≡ false
+    → None ≡ ends (run_container card (drop p bs))
+run_out bs p card h le b =
+    let n = u16v bs p in
+    let x = drop p bs in
+    sym (ap ends (norm_read_none (run_container card x)
+      (run_bad card n x (drop (p + 2) bs) (drop (p + 2 + 4 * n) bs) (vals_at (pairv bs) (p + 2) 4 n)
+        (u16_fixed bs h p (omega)) (many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) n (p + 2) le) b)))
+
+-- The walk over the containers, in place
+
+pub walk_in_step : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i pos q : ℕ) (d : ℕ × ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (r : Option ℕ)
+    → total ≡ length bs → get_elem? ds i ≡ Some d → i < length ds → pos ≤ length bs
+    → containers total (take i ds) fl (drop p bs) ≡ Some (cs, drop pos bs)
+    → at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) → r ≡ Some q
+    → (cs2 : List ((ℕ × Container) × ℕ))
+      × (containers total (take (i + 1) ds) fl (drop p bs) ≡ Some (cs2, drop q bs))
+      × (positions cs2 ≡ positions cs ++ [ pos ])
+walk_in_step total bs ds fl p i pos q d cs r tl found lt le hc ens is =
+    let o = container (first_flag (drop i fl)) (suc d.1) (drop pos bs) in
+    let t = ends_some o (drop q bs) (at_pos_some bs r (ends o) q ens is) in
+    let ld = length-drop pos bs in
+    let pe : total - length (drop pos bs) ≡ pos = omega in
+    let x : (ℕ × Container) × ℕ = ((d.0, t.0), total - length (drop pos bs)) in
+    ( cs ++ [ x ]
+    , containers_step total ds i d fl (drop p bs) (drop pos bs) (drop q bs) cs t.0 found lt hc t.1
+    , positions_snoc cs x ∙ ap (λ n. positions cs ++ [ n ]) pe )
+
+pub walk_in_none : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i pos : ℕ) (d : ℕ × ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (r : Option ℕ)
+    → get_elem? ds i ≡ Some d → i < length ds
+    → containers total (take i ds) fl (drop p bs) ≡ Some (cs, drop pos bs)
+    → at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) → r ≡ None
+    → containers total ds fl (drop p bs) ≡ None
+walk_in_none total bs ds fl p i pos d cs r found lt hc ens is =
+    let o = container (first_flag (drop i fl)) (suc d.1) (drop pos bs) in
+    containers_stop total ds i d fl (drop p bs) (drop pos bs) cs found lt hc
+      (ends_none o (at_pos_none bs r (ends o) ens is))
+
+pub walk_in_end : (total : ℕ) (bs : List ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (p i : ℕ) (y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → length ds ≤ i → containers total (take i ds) fl (drop p bs) ≡ Some (cs, y)
+    → containers total ds fl (drop p bs) ≡ Some (cs, y)
+walk_in_end total bs ds fl p i y cs le hc =
+    ap (λ l. containers total l fl (drop p bs)) (sym (take_of_length-le ds {i = i} le)) ∙ hc
+
+-- The keys are those of the descriptive header.
+
+abbrev pub firsts : List (ℕ × ℕ) → List ℕ
+firsts [] = []
+firsts (d ∷ r) = d.0 ∷ firsts r
+
+pub containers_keys : (total : ℕ) (ds : List (ℕ × ℕ)) (fl : List Bool) (x y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → containers total ds fl x ≡ Some (cs, y) → keys (entries cs) ≡ firsts ds
+containers_keys total [] fl x y cs h = ap (λ q. keys (entries q.0)) (sym (some_inj ([], x) (cs, y) h))
+containers_keys total (d ∷ ds) fl x y cs h =
+    let t1 = then_some (container (first_flag fl) (suc d.1) x) (λ c.
+        then (containers total ds (drop 1 fl) c.1) (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1)))
+        (cs, y) h in
+    let c = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 fl) c.1) (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1))
+        (cs, y) t1.2 in
+    let e = some_inj (((d.0, c.0), total - length x) ∷ t2.0.0, t2.0.1) (cs, y) t2.2 in
+    ap (λ q. keys (entries q.0)) (sym e) ∙ ap (λ l. d.0 ∷ l) (containers_keys total ds (drop 1 fl) c.1 t2.0.1 t2.0.0 t2.1)
+
+pub firsts_vals : (bs : List ℕ) (p w n : ℕ) → firsts (vals_at (pairv bs) p w n) ≡ vals_at (u16v bs) p w n
+firsts_vals bs p w zero = refl
+firsts_vals bs p w (suc n) = ap (λ l. u16v bs p ∷ l) (firsts_vals bs (p + w) w n)
+
+-- The offsets, compared one at a time.
+
+pub same_snoc : (xs ys : List ℕ) (a b : ℕ) → length xs ≡ length ys
+    → same_list (xs ++ [ a ]) (ys ++ [ b ]) ≡ (same_list xs ys && eqb a b)
+same_snoc [] [] a b e = and_true_r (eqb a b)
+same_snoc [] (y ∷ ys) a b e = absurd (omega)
+same_snoc (x ∷ xs) [] a b e = absurd (omega)
+same_snoc (x ∷ xs) (y ∷ ys) a b e =
+    ap (λ t. eqb x y && t) (same_snoc xs ys a b (omega)) ∙ sym (and_assoc (eqb x y) (same_list xs ys) (eqb a b))
+
+-- The header, in place: the number of containers, whether there are run
+-- flags, whether there is an offset header, where the flag bytes start, and
+-- where the descriptive header starts.
+
+abbrev pub at_hdr : List ℕ → Option (ℕ × Bool × Bool × ℕ × ℕ) → Option (Header × List ℕ)
+at_hdr bs None = None
+at_hdr bs (Some r) =
+    Some (record { count = r.0; runs = hdr_runs r.0 (flag_bits bs r.3 r.0) r.1; offsets = r.2 }, drop r.4 bs)
+
+-- The flag bytes, if any, are in the buffer.
+abbrev pub FlagsFit : Bool → ℕ → ℕ → ℕ → Type 0
+FlagsFit true at count len = at + (count + 7) / 8 ≤ len
+FlagsFit false at count len = ⊤
+
+abbrev pub HdrFits : List ℕ → Option (ℕ × Bool × Bool × ℕ × ℕ) → Type 0
+HdrFits bs None = ⊤
+HdrFits bs (Some r) = (r.0 ≤ 65536) × (r.4 ≤ length bs) × FlagsFit r.1 r.3 r.0 r.4
+
+pub run_hdr_in : (bs : List ℕ) (q size : ℕ) → Bytes bs → q + (size + 7) / 8 ≤ length bs
+    → run_header size (drop q bs)
+      ≡ Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+             , drop (q + (size + 7) / 8) bs )
+run_hdr_in bs q size h le =
+    let nb = (size + 7) / 8 in
+    then_eq (many nb u8 (drop q bs)) (vals_at (byte bs) q 1 nb, drop (q + 1 * nb) bs)
+      (λ flags. Some ( record { count = size; runs = take size (all_bits flags.0); offsets = leb no_offset_threshold size; }
+                     , flags.1 ))
+      (many_fixed u8 1 (byte bs) bs (u8_fixed bs h) nb q (omega))
+    ∙ ap (λ k. Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+                    , drop k bs ))
+        (let e : q + 1 * nb ≡ q + nb = omega in e)
+
+pub run_hdr_short : (bs : List ℕ) (q size : ℕ) → Bytes bs → q ≤ length bs → length bs < q + (size + 7) / 8
+    → run_header size (drop q bs) ≡ None
+run_hdr_short bs q size h le lt =
+    let nb = (size + 7) / 8 in
+    ap (λ o. then o (λ flags.
+        Some ( record { count = size; runs = take size (all_bits flags.0); offsets = leb no_offset_threshold size; }
+             , flags.1 )))
+      (many_short u8 1 (byte bs) bs (u8_fixed bs h) (u8_short bs) nb q le (omega))
+
+-- The walk, as validation sees it: whether the offsets are the positions
+-- (when there are offsets), and where the walk ends.
+abbrev pub walk_view : Bool → List ℕ → Option (List ((ℕ × Container) × ℕ) × List ℕ) → Option (Bool × List ℕ)
+walk_view has os None = None
+walk_view has os (Some r) = Some (not has || same_list os (positions r.0), r.1)
+
+-- A run header of `size` containers whose flag bytes start at `q`, as read.
+abbrev pub run_hdr_of : List ℕ → ℕ → ℕ → Option (Header × List ℕ)
+run_hdr_of bs q size =
+    Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+         , drop (q + (size + 7) / 8) bs )
+
+pub run_hdr_in2 : (bs : List ℕ) (q size : ℕ) → Bytes bs → q + (size + 7) / 8 ≤ length bs
+    → run_hdr_of bs q size ≡ run_header size (drop q bs)
+run_hdr_in2 bs q size h le = sym (run_hdr_in bs q size h le)
+
+abbrev pub hdr_tuple : ℕ → ℕ → ℕ → ℕ × Bool × Bool × ℕ × ℕ
+hdr_tuple s q n = (s, true, leb 4 s, q, q + n)
+
+pub run_hdr_at : (bs : List ℕ) (q s n : ℕ) → n ≡ (s + 7) / 8
+    → at_hdr bs (Some (hdr_tuple s q n)) ≡ run_hdr_of bs q s
+run_hdr_at bs q s n e = ap (λ k. at_hdr bs (Some (hdr_tuple s q k))) e
+
+-- Validation: the offsets compared one at a time, as the walk goes.
+
+pub good_step : (has : Bool) (os ps : List ℕ) (i pos v : ℕ)
+    → get_elem? os i ≡ Some v → i ≤ length os → length ps ≡ i
+    → ((not has || same_list (take i os) ps) && (not has || eqb v pos))
+      ≡ (not has || same_list (take (i + 1) os) (ps ++ [ pos ]))
+good_step has os ps i pos v found le len =
+    let lt : length (take i os) ≡ length ps = length-take_of_le i os le ∙ sym len in
+    or_and has (same_list (take i os) ps) (eqb v pos)
+    ∙ ap (λ b. not has || b) (sym (same_snoc (take i os) ps v pos lt))
+    ∙ ap (λ l. not has || same_list l (ps ++ [ pos ])) (sym (take_next os i found))
+
+pub good_end : (has : Bool) (os ps : List ℕ) (i : ℕ) → length os ≤ i
+    → (not has || same_list (take i os) ps) ≡ (not has || same_list os ps)
+good_end has os ps i le = ap (λ l. not has || same_list l ps) (take_of_length-le os le)
+
+pub walk_view_some : (has : Bool) (os : List ℕ) (o : Option (List ((ℕ × Container) × ℕ) × List ℕ)) (g : Bool)
+    (y : List ℕ)
+    → walk_view has os o ≡ Some (g, y)
+    → (cs : List ((ℕ × Container) × ℕ)) × (o ≡ Some (cs, y)) × (g ≡ (not has || same_list os (positions cs)))
+walk_view_some has os None g y e = absurd (none_some (g, y) e)
+walk_view_some has os (Some r) g y e =
+    let s = some_inj (not has || same_list os (positions r.0), r.1) (g, y) e in
+    let p : Some r ≡ Some (r.0, y) = ap (λ w. Some (r.0, w)) (ap (λ t. t.1) s) in
+    (r.0, p, sym (ap (λ t. t.0) s))
+
+pub walk_view_none : (has : Bool) (os : List ℕ) (o : Option (List ((ℕ × Container) × ℕ) × List ℕ))
+    → walk_view has os o ≡ None → o ≡ None
+walk_view_none has os None e = refl
+walk_view_none has os (Some r) e = absurd (none_some (not has || same_list os (positions r.0), r.1) (sym e))
+
+-- The offset header, in place: its offsets, and where it ends.
+abbrev pub off_at : List ℕ → Bool → ℕ → ℕ → Option ℕ → Option (List ℕ × List ℕ)
+off_at bs has p2 count None = None
+off_at bs has p2 count (Some p3) = Some (cond has (vals_at (u32v bs) p2 4 count) [], drop p3 bs)
+
+abbrev pub OffFits : List ℕ → Bool → ℕ → ℕ → Option ℕ → Type 0
+OffFits bs has p2 count None = ⊤
+OffFits bs has p2 count (Some p3) = (p3 ≤ length bs) × (has ≡ true → p2 + 4 * count ≤ length bs)
+
+pub off_in : (bs : List ℕ) (p2 count : ℕ) → Bytes bs → p2 + 4 * count ≤ length bs
+    → off_at bs true p2 count (Some (p2 + 4 * count)) ≡ offset_header true count (drop p2 bs)
+off_in bs p2 count h le = sym (many_fixed u32 4 (u32v bs) bs (u32_fixed bs h) count p2 le)
+
+pub off_short : (bs : List ℕ) (p2 count : ℕ) → Bytes bs → p2 ≤ length bs → length bs < p2 + 4 * count
+    → off_at bs true p2 count None ≡ offset_header true count (drop p2 bs)
+off_short bs p2 count h le lt = sym (many_short u32 4 (u32v bs) bs (u32_fixed bs h) (u32_short bs h) count p2 le lt)
+
+pub off_cond : (has : Bool) (os ps : List ℕ)
+    → (not has || same_list (cond has os []) ps) ≡ (not has || same_list os ps)
+off_cond true os ps = refl
+off_cond false os ps = refl
+
+pub desc_in : (bs : List ℕ) (p1 count : ℕ) → Bytes bs → p1 + 4 * count ≤ length bs
+    → descriptive count (drop p1 bs) ≡ Some (vals_at (pairv bs) p1 4 count, drop (p1 + 4 * count) bs)
+desc_in bs p1 count h le = many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) count p1 le
+
+-- Each way validation can fail ...
+
+pub val_none1 : (bs : List ℕ) → None ≡ header bs → false ≡ is_some_b (decode bs)
+val_none1 bs e = ap is_some_b (sym (decode_none1 bs (sym e)))
+
+pub val_none2 : (bs : List ℕ) (h : Header) (p1 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 ≤ length bs → length bs < p1 + 4 * h.count → false ≡ is_some_b (decode bs)
+val_none2 bs h p1 B e le lt =
+    ap is_some_b (sym (decode_none2 bs h (drop p1 bs) e
+      (many_short pair16 4 (pairv bs) bs (pair16_fixed bs B) (pair16_short bs B) h.count p1 le lt)))
+
+pub val_none3 : (bs : List ℕ) (h : Header) (p1 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 + 4 * h.count ≤ length bs → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ None
+    → false ≡ is_some_b (decode bs)
+val_none3 bs h p1 B e le o =
+    ap is_some_b (sym (decode_none3 bs h (vals_at (pairv bs) p1 4 h.count) (drop p1 bs) (drop (p1 + 4 * h.count) bs)
+      e (desc_in bs p1 h.count B le) o))
+
+pub val_none4 : (bs : List ℕ) (h : Header) (os : List ℕ) (p1 p3 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 + 4 * h.count ≤ length bs
+    → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ Some (os, drop p3 bs)
+    → containers (length bs) (vals_at (pairv bs) p1 4 h.count) h.runs (drop p3 bs) ≡ None
+    → false ≡ is_some_b (decode bs)
+val_none4 bs h os p1 p3 B e le o c =
+    ap is_some_b (sym (decode_none4 bs h (vals_at (pairv bs) p1 4 h.count) os (drop p1 bs)
+      (drop (p1 + 4 * h.count) bs) (drop p3 bs) e (desc_in bs p1 h.count B le) o c))
+
+-- ... and when it reads to the end.
+
+pub decode_at : (bs : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ))
+    (y1 y2 y3 : List ℕ) (q : ℕ) (b : Bool)
+    → header bs ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ Some (os, y3)
+    → containers (length bs) ds h.runs y3 ≡ Some (cs, drop q bs)
+    → (ascending_b (keys (entries cs)) && (not h.offsets || same_list os (positions cs))) ≡ b
+    → q ≤ length bs
+    → (b && eqb q (length bs)) ≡ is_some_b (decode bs)
+decode_at bs h ds os cs y1 y2 y3 q false e1 e2 e3 e4 c le =
+    ap is_some_b (sym (dec_bad bs h ds os cs y1 y2 y3 (drop q bs) e1 e2 e3 e4 c))
+decode_at bs h ds os cs y1 y2 y3 q true e1 e2 e3 e4 c le =
+    let cases : (q < length bs) ⊎ (q ≡ length bs) = omega in
+    elim cases [
+      inl lt ↦
+        (eqb-eq-false_iff q (length bs)).1 (λ e. omega)
+        ∙ ap is_some_b (sym (dec_more bs h ds os cs y1 y2 y3 q e1 e2 e3 e4 c lt))
+    | inr eq ↦
+        (eqb-eq-true_iff q (length bs)).1 eq
+        ∙ ap is_some_b (sym (dec_ok bs h ds os cs y1 y2 y3 q e1 e2 e3 e4 c (omega)))
+    ]
+
+pub validate_at : (bs : List ℕ) (h : Header) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ)) (p1 p3 q : ℕ)
+    (a g : Bool)
+    → Bytes bs → header bs ≡ Some (h, drop p1 bs) → p1 + 4 * h.count ≤ length bs
+    → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ Some (cond h.offsets os [], drop p3 bs)
+    → containers (length bs) (vals_at (pairv bs) p1 4 h.count) h.runs (drop p3 bs) ≡ Some (cs, drop q bs)
+    → a ≡ ascending_b (vals_at (u16v bs) p1 4 h.count)
+    → g ≡ (not h.offsets || same_list os (positions cs))
+    → q ≤ length bs
+    → ((a && g) && eqb q (length bs)) ≡ is_some_b (decode bs)
+validate_at bs h os cs p1 p3 q a g B e1 le e3 e4 ea eg lq =
+    let ds = vals_at (pairv bs) p1 4 h.count in
+    let ks : keys (entries cs) ≡ vals_at (u16v bs) p1 4 h.count =
+        containers_keys (length bs) ds h.runs (drop p3 bs) (drop q bs) cs e4 ∙ firsts_vals bs p1 4 h.count in
+    let c : (ascending_b (keys (entries cs)) && (not h.offsets || same_list (cond h.offsets os []) (positions cs)))
+            ≡ (a && g) =
+        ap (λ k. ascending_b k && (not h.offsets || same_list (cond h.offsets os []) (positions cs))) ks
+        ∙ ap (λ x. ascending_b (vals_at (u16v bs) p1 4 h.count) && x) (off_cond h.offsets os (positions cs))
+        ∙ ap (λ x. x && (not h.offsets || same_list os (positions cs))) (sym ea)
+        ∙ ap (λ x. a && x) (sym eg) in
+    decode_at bs h ds (cond h.offsets os []) cs (drop p1 bs) (drop (p1 + 4 * h.count) bs) (drop p3 bs) q (a && g)
+      e1 (desc_in bs p1 h.count B le) e3 e4 c lq
+
+-- When validation says yes: what `decode` gives, and that the walk ends at
+-- the end of the buffer.
+
+pub decode_at_ok : (bs : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ))
+    (y1 y2 y3 : List ℕ) (q : ℕ) (b : Bool)
+    → header bs ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ Some (os, y3)
+    → containers (length bs) ds h.runs y3 ≡ Some (cs, drop q bs)
+    → (ascending_b (keys (entries cs)) && (not h.offsets || same_list os (positions cs))) ≡ b
+    → q ≤ length bs → (b && eqb q (length bs)) ≡ true
+    → (decode bs ≡ Some (entries cs)) × (q ≡ length bs)
+decode_at_ok bs h ds os cs y1 y2 y3 q false e1 e2 e3 e4 c le t = absurd (false≢true t)
+decode_at_ok bs h ds os cs y1 y2 y3 q true e1 e2 e3 e4 c le t =
+    let qe : q ≡ length bs = (eqb-eq-true_iff q (length bs)).0 t in
+    (dec_ok bs h ds os cs y1 y2 y3 q e1 e2 e3 e4 c (omega), qe)
+
+pub validate_ok : (bs : List ℕ) (h : Header) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ)) (p1 p3 q : ℕ)
+    (a g : Bool)
+    → Bytes bs → header bs ≡ Some (h, drop p1 bs) → p1 + 4 * h.count ≤ length bs
+    → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ Some (cond h.offsets os [], drop p3 bs)
+    → containers (length bs) (vals_at (pairv bs) p1 4 h.count) h.runs (drop p3 bs) ≡ Some (cs, drop q bs)
+    → a ≡ ascending_b (vals_at (u16v bs) p1 4 h.count)
+    → g ≡ (not h.offsets || same_list os (positions cs))
+    → q ≤ length bs
+    → ((a && g) && eqb q (length bs)) ≡ true
+    → (decode bs ≡ Some (entries cs)) × (q ≡ length bs)
+validate_ok bs h os cs p1 p3 q a g B e1 le e3 e4 ea eg lq t =
+    let ds = vals_at (pairv bs) p1 4 h.count in
+    let ks : keys (entries cs) ≡ vals_at (u16v bs) p1 4 h.count =
+        containers_keys (length bs) ds h.runs (drop p3 bs) (drop q bs) cs e4 ∙ firsts_vals bs p1 4 h.count in
+    let c : (ascending_b (keys (entries cs)) && (not h.offsets || same_list (cond h.offsets os []) (positions cs)))
+            ≡ (a && g) =
+        ap (λ k. ascending_b k && (not h.offsets || same_list (cond h.offsets os []) (positions cs))) ks
+        ∙ ap (λ x. ascending_b (vals_at (u16v bs) p1 4 h.count) && x) (off_cond h.offsets os (positions cs))
+        ∙ ap (λ x. x && (not h.offsets || same_list os (positions cs))) (sym ea)
+        ∙ ap (λ x. a && x) (sym eg) in
+    decode_at_ok bs h ds (cond h.offsets os []) cs (drop p1 bs) (drop (p1 + 4 * h.count) bs) (drop p3 bs) q (a && g)
+      e1 (desc_in bs p1 h.count B le) e3 e4 c lq t

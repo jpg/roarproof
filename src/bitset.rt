@@ -26,7 +26,7 @@ impl Model for BitsetStore {
 
 /// The mask of bit `j` of a word.
 #[total]
-fn bit(j: u16) -> u64
+pub(crate) fn bit(j: u16) -> u64
     requires { j < 64 }
     ensures { result ≡ 2 ^ j }
 {
@@ -38,6 +38,16 @@ impl BitsetStore {
         ensures { specs.values result ≡ [] }
     {
         BitsetStore { words: vec![0u64; 1024], count: 0 }
+    }
+
+    /// The bitset store of these 1,024 words, which hold `count` values.
+    #[total]
+    pub fn from_words(words: Vec<u64>, count: u32) -> BitsetStore
+        requires { length words ≡ 1024 }
+        requires { count ≡ length (specs.words_values 0 words) }
+        ensures { result ≡ specs.bitset words }
+    {
+        BitsetStore { words, count }
     }
 
     /// A bitset store of these values, which must be strictly increasing,
@@ -181,6 +191,17 @@ impl BitsetStore {
             i += 1;
         }
         BitsetStore { words, count }
+    }
+
+    /// Appends the 1,024 words, eight bytes each (`specs.container_bytes`).
+    pub fn write_to(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
+    {
+        let mut i = 0;
+        while i < self.words.len() {
+            crate::serial::put_u64(out, self.words[i]);
+            i += 1;
+        }
     }
 
     /// The same values as an array store, by trying each 16-bit value.

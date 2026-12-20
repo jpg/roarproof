@@ -1,0 +1,134 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The writers of the format, in the pieces that code appends one after the
+-- other.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.roarproof.specs.Containers use Bitmap, Container, values
+from Rattle.roarproof.specs.Format use
+    all_le_bytes, container_bytes, containers_bytes, descriptive_bytes, flag_bytes, flags_byte,
+    le_bytes, offset_bytes, runs_bytes
+from Rattle.roarproof.specs.Lemmas.Readers use le_split
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop-drop, get_elem?, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub le2_eq : (a b : ℕ) → a % 256 ≡ b % 256 → (a / 256) % 256 ≡ (b / 256) % 256
+    → le_bytes 2 a ≡ le_bytes 2 b
+le2_eq a b p q = ap (λ x. x ∷ (a / 256) % 256 ∷ []) p ∙ ap (λ y. b % 256 ∷ y ∷ []) q
+
+pub le4_halves : (v : ℕ) → le_bytes 4 v ≡ le_bytes 2 v ++ le_bytes 2 (v / 65536)
+le4_halves v =
+    sym (append-nil (le_bytes 4 v)) ∙ le_split 2 2 v []
+    ∙ ap (λ l. le_bytes 2 v ++ l) (append-nil (le_bytes 2 (v / 65536)))
+
+pub le8_halves : (v : ℕ) → le_bytes 8 v ≡ le_bytes 4 v ++ le_bytes 4 (v / 4294967296)
+le8_halves v =
+    sym (append-nil (le_bytes 8 v)) ∙ le_split 4 4 v []
+    ∙ ap (λ l. le_bytes 4 v ++ l) (append-nil (le_bytes 4 (v / 4294967296)))
+
+pub le4_split : (v : ℕ) → le_bytes 4 v ≡ le_bytes 2 (v % 65536) ++ le_bytes 2 (v / 65536)
+le4_split v =
+    le4_halves v
+    ∙ ap (λ l. l ++ le_bytes 2 (v / 65536))
+        (le2_eq v (v % 65536) (let e : v % 256 ≡ (v % 65536) % 256 = omega in e)
+          (let e : (v / 256) % 256 ≡ ((v % 65536) / 256) % 256 = omega in e))
+
+pub le8_split : (v : ℕ) → le_bytes 8 v ≡ le_bytes 4 (v % 4294967296) ++ le_bytes 4 (v / 4294967296)
+le8_split v =
+    let w = v % 4294967296 in
+    let low : le_bytes 4 v ≡ le_bytes 4 w =
+        le4_halves v
+        ∙ ap (λ l. l ++ le_bytes 2 (v / 65536))
+            (le2_eq v w (let e : v % 256 ≡ w % 256 = omega in e)
+              (let e : (v / 256) % 256 ≡ (w / 256) % 256 = omega in e))
+        ∙ ap (λ l. le_bytes 2 w ++ l)
+            (le2_eq (v / 65536) (w / 65536) (let e : (v / 65536) % 256 ≡ (w / 65536) % 256 = omega in e)
+              (let e : ((v / 65536) / 256) % 256 ≡ ((w / 65536) / 256) % 256 = omega in e))
+        ∙ sym (le4_halves w) in
+    le8_halves v ∙ ap (λ l. l ++ le_bytes 4 (v / 4294967296)) low
+
+-- Appending one more piece
+
+pub all_le_snoc : (w : ℕ) (xs : List ℕ) (x : ℕ)
+    → all_le_bytes w (xs ++ [ x ]) ≡ all_le_bytes w xs ++ le_bytes w x
+all_le_snoc w [] x = append-nil (le_bytes w x)
+all_le_snoc w (y ∷ ys) x =
+    ap (λ l. le_bytes w y ++ l) (all_le_snoc w ys x)
+    ∙ sym (append_assoc (le_bytes w y) (all_le_bytes w ys) (le_bytes w x))
+
+pub runs_bytes_snoc : (rs : List (ℕ × ℕ)) (r : ℕ × ℕ)
+    → runs_bytes (rs ++ [ r ]) ≡ runs_bytes rs ++ (le_bytes 2 r.0 ++ le_bytes 2 r.1)
+runs_bytes_snoc [] r = sym (append-nil (le_bytes 2 r.0 ++ le_bytes 2 r.1))
+runs_bytes_snoc (s ∷ rs) r =
+    ap (λ l. (le_bytes 2 s.0 ++ le_bytes 2 s.1) ++ l) (runs_bytes_snoc rs r)
+    ∙ sym (append_assoc (le_bytes 2 s.0 ++ le_bytes 2 s.1) (runs_bytes rs) (le_bytes 2 r.0 ++ le_bytes 2 r.1))
+
+pub descriptive_snoc : (bm : Bitmap) (e : ℕ × Container)
+    → descriptive_bytes (bm ++ [ e ])
+      ≡ descriptive_bytes bm ++ (le_bytes 2 e.0 ++ le_bytes 2 (length (values e.1) - 1))
+descriptive_snoc [] e = sym (append-nil (le_bytes 2 e.0 ++ le_bytes 2 (length (values e.1) - 1)))
+descriptive_snoc (d ∷ bm) e =
+    ap (λ l. (le_bytes 2 d.0 ++ le_bytes 2 (length (values d.1) - 1)) ++ l) (descriptive_snoc bm e)
+    ∙ sym (append_assoc (le_bytes 2 d.0 ++ le_bytes 2 (length (values d.1) - 1)) (descriptive_bytes bm)
+        (le_bytes 2 e.0 ++ le_bytes 2 (length (values e.1) - 1)))
+
+pub containers_snoc : (bm : Bitmap) (e : ℕ × Container)
+    → containers_bytes (bm ++ [ e ]) ≡ containers_bytes bm ++ container_bytes e.1
+containers_snoc [] e = append-nil (container_bytes e.1)
+containers_snoc (d ∷ bm) e =
+    ap (λ l. container_bytes d.1 ++ l) (containers_snoc bm e)
+    ∙ sym (append_assoc (container_bytes d.1) (containers_bytes bm) (container_bytes e.1))
+
+pub offset_snoc : (start : ℕ) (bm : Bitmap) (e : ℕ × Container)
+    → offset_bytes start (bm ++ [ e ])
+      ≡ offset_bytes start bm ++ le_bytes 4 (start + length (containers_bytes bm))
+offset_snoc start [] e =
+    sym (append-nil (le_bytes 4 start)) ∙ ap (λ s. le_bytes 4 s) (let q : start ≡ start + 0 = omega in q)
+offset_snoc start (d ∷ bm) e =
+    let next = start + length (container_bytes d.1) in
+    let e1 : next + length (containers_bytes bm) ≡ start + length (containers_bytes (d ∷ bm)) =
+        let l = native.List.length-append (container_bytes d.1) (containers_bytes bm) in omega in
+    ap (λ l. le_bytes 4 start ++ l) (offset_snoc next bm e)
+    ∙ sym (append_assoc (le_bytes 4 start) (offset_bytes next bm) (le_bytes 4 (next + length (containers_bytes bm))))
+    ∙ ap (λ s. (le_bytes 4 start ++ offset_bytes next bm) ++ le_bytes 4 s) e1
+
+pub flag_bytes_snoc : (m : ℕ) (fl : List Bool)
+    → flag_bytes (suc m) fl ≡ flag_bytes m fl ++ [ flags_byte (take 8 (drop (8 * m) fl)) ]
+flag_bytes_snoc zero fl = refl
+flag_bytes_snoc (suc m) fl =
+    let e : drop (8 * m) (drop 8 fl) ≡ drop (8 * suc m) fl =
+        drop-drop (8 * m) 8 fl ∙ ap (λ k. drop k fl) (let q : 8 + 8 * m ≡ 8 * suc m = omega in q) in
+    ap (λ l. flags_byte (take 8 fl) ∷ l) (flag_bytes_snoc m (drop 8 fl))
+    ∙ ap (λ l. flags_byte (take 8 fl) ∷ (flag_bytes m (drop 8 fl) ++ [ flags_byte (take 8 l) ])) e
+
+-- Loops that append one piece at a time
+
+pub all_le_step : (w : ℕ) (old xs cur : List ℕ) (i x : ℕ) → get_elem? xs i ≡ Some x
+    → cur ≡ old ++ all_le_bytes w (take i xs)
+    → cur ++ le_bytes w x ≡ old ++ all_le_bytes w (take (i + 1) xs)
+all_le_step w old xs cur i x found h =
+    ap (λ l. l ++ le_bytes w x) h
+    ∙ append_assoc old (all_le_bytes w (take i xs)) (le_bytes w x)
+    ∙ ap (λ l. old ++ l) (sym (all_le_snoc w (take i xs) x) ∙ ap (all_le_bytes w) (sym (take_next xs i found)))
+
+pub all_le_end : (w : ℕ) (old xs cur : List ℕ) (i : ℕ) → length xs ≤ i
+    → cur ≡ old ++ all_le_bytes w (take i xs) → cur ≡ old ++ all_le_bytes w xs
+all_le_end w old xs cur i le h = h ∙ ap (λ l. old ++ all_le_bytes w l) (take_of_length-le xs le)
+
+pub runs_step : (old cur : List ℕ) (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → get_elem? rs i ≡ Some r
+    → cur ≡ old ++ runs_bytes (take i rs)
+    → (cur ++ le_bytes 2 r.0) ++ le_bytes 2 r.1 ≡ old ++ runs_bytes (take (i + 1) rs)
+runs_step old cur rs i r found h =
+    append_assoc cur (le_bytes 2 r.0) (le_bytes 2 r.1)
+    ∙ ap (λ l. l ++ (le_bytes 2 r.0 ++ le_bytes 2 r.1)) h
+    ∙ append_assoc old (runs_bytes (take i rs)) (le_bytes 2 r.0 ++ le_bytes 2 r.1)
+    ∙ ap (λ l. old ++ l) (sym (runs_bytes_snoc (take i rs) r) ∙ ap runs_bytes (sym (take_next rs i found)))
+
+pub runs_end : (old cur : List ℕ) (rs : List (ℕ × ℕ)) (i : ℕ) → length rs ≤ i
+    → cur ≡ old ++ runs_bytes (take i rs) → cur ≡ old ++ runs_bytes rs
+runs_end old cur rs i le h = h ∙ ap (λ l. old ++ runs_bytes l) (take_of_length-le rs le)

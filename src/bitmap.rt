@@ -12,6 +12,9 @@ use crate::container::Container;
 
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
+ghost { from Rattle.roarproof.specs.Lemmas.Encode use norun_bytes, run_bytes };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs, norm_walk };
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use is_some_b };
 
 #[derive(Drop)]
 pub struct RoaringBitmap {
@@ -315,6 +318,169 @@ impl RoaringBitmap {
         }
     }
 
+    // The portable format
+
+    /// The number of containers: at most 65,536, since the keys are 16-bit.
+    #[total]
+    fn count(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures bound { result ≤ 65536 }
+    {
+        self.entries.len()
+    }
+
+    /// Whether any container is a run container.
+    fn has_runs(&self) -> bool
+        ensures { result ≡ specs.any (specs.run_flags self.now) }
+    {
+        let mut i = 0;
+        while i < self.entries.len() {
+            if self.entries[i].1.is_run() {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// The byte of the run flags of containers `start` to `start + 7`.
+    fn flags_byte_at(&self, start: usize) -> u8
+        requires { start ≤ length self.now }
+        ensures { result ≡ specs.flags_byte (take 8 (drop start (specs.run_flags self.now))) }
+    {
+        let n = self.count();
+        let end = if start + 8 < n { start + 8 } else { n };
+        let mut acc: u32 = 0;
+        let mut j = end;
+        while j > start {
+            j -= 1;
+            let bit: u32 = if self.entries[j].1.is_run() { 1 } else { 0 };
+            acc = 2 * acc + bit;
+        }
+        acc as u8
+    }
+
+    /// Appends the run flags, `(n + 7) / 8` bytes for `n` containers.
+    fn write_flags(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.flag_bytes ((length self.now + 7) / 8) (specs.run_flags self.now) }
+    {
+        let n = self.count();
+        let m = (n + 7) / 8;
+        let mut b = 0;
+        while b < m {
+            let byte = self.flags_byte_at(8 * b);
+            out.push(byte);
+            b += 1;
+        }
+    }
+
+    /// Appends the descriptive header: each key, and its cardinality minus one.
+    fn write_descriptive(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.descriptive_bytes self.now }
+    {
+        let _ = self.entries.len();
+        let mut i = 0;
+        while i < self.entries.len() {
+            let k = self.entries[i].0;
+            let c = self.entries[i].1.len();
+            crate::serial::put_u16(out, k);
+            crate::serial::put_u16(out, (c - 1) as u16);
+            i += 1;
+        }
+    }
+
+    /// Appends the offset header if `present`: where each container starts,
+    /// the first at `start`.
+    fn write_offsets(&self, out: &mut Vec<u8>, start: usize, present: bool)
+        requires { start ≤ 600000 }
+        ensures { out.new ≡ out.old ++ cond present (specs.offset_bytes start self.now) [] }
+    {
+        if !present {
+            return;
+        }
+        let _ = self.entries.len();
+        let mut pos = start;
+        let mut i = 0;
+        while i < self.entries.len() {
+            crate::serial::put_u32(out, pos as u32);
+            pos += self.entries[i].1.byte_len();
+            i += 1;
+        }
+    }
+
+    /// Appends the containers, one after the other.
+    fn write_containers(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.containers_bytes self.now }
+    {
+        let mut i = 0;
+        while i < self.entries.len() {
+            self.entries[i].1.write_to(out);
+            i += 1;
+        }
+    }
+
+    /// The bitmap in the format, with the cookie for run containers.
+    fn write_with_runs(&self, out: &mut Vec<u8>)
+        requires { specs.any (specs.run_flags self.now) ≡ true }
+        ensures { out.new ≡ out.old ++ run_bytes self.now (leb 4 (length self.now)) }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        crate::serial::put_u32(out, (12347 + 65536 * (n - 1)) as u32);
+        self.write_flags(out);
+        self.write_descriptive(out);
+        self.write_offsets(out, 4 + (n + 7) / 8 + 8 * n, 4 <= n);
+        self.write_containers(out);
+    }
+
+    /// The bitmap in the format, with the cookie for no run container.
+    fn write_without_runs(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ norun_bytes self.now }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        crate::serial::put_u32(out, 12346);
+        crate::serial::put_u32(out, n as u32);
+        self.write_descriptive(out);
+        self.write_offsets(out, 8 + 8 * n, true);
+        self.write_containers(out);
+    }
+
+    /// The bitmap in the portable format, as `specs.encode` writes it. The
+    /// bitmap is in `WriterForm`, so it is written as it is.
+    pub fn serialize(&self) -> Vec<u8>
+        ensures { result ≡ specs.encode self.now }
+    {
+        let _ = self.entries.len();
+        let mut out = Vec::new();
+        if self.has_runs() {
+            self.write_with_runs(&mut out);
+        } else {
+            self.write_without_runs(&mut out);
+        }
+        out
+    }
+
+    /// How many bytes `serialize` writes.
+    pub fn serialized_size(&self) -> usize
+        ensures { result ≡ length (specs.encode self.now) }
+    {
+        let _ = self.entries.len();
+        let n = self.count();
+        let mut total: usize = 0;
+        let mut i = 0;
+        while i < n {
+            total += self.entries[i].1.byte_len();
+            i += 1;
+        }
+        if self.has_runs() {
+            let offsets = if 4 <= n { 4 * n } else { 0 };
+            4 + (n + 7) / 8 + 4 * n + offsets + total
+        } else {
+            8 + 8 * n + total
+        }
+    }
+
     /// Removes `x`, and drops its container if that becomes empty.
     pub fn remove(&mut self, x: u32) -> bool
         ensures values { specs.bitmap_values self.new ≡ specs.remove x (specs.bitmap_values self.old) }
@@ -335,6 +501,95 @@ impl RoaringBitmap {
                 present
             }
             Err(_) => false,
+        }
+    }
+}
+
+// Reading the portable format
+
+impl RoaringBitmap {
+    /// `specs.containers` over the descriptive header, from `p`: the entries,
+    /// normalized, their keys, and where each container starts.
+    fn read_containers(
+        bytes: &[u8],
+        p: usize,
+        descs: &[(u16, u16)],
+        count: usize,
+        flags: &[bool],
+        has_runs: bool,
+    ) -> Option<((Vec<(u16, Container)>, Vec<u16>, Vec<usize>), usize)>
+        requires { p ≤ length bytes.now }
+        requires { length descs.now ≡ count }
+        ensures value {
+            at bytes.now result
+              ≡ norm_walk (specs.containers (length bytes.now) descs.now (hdr_runs count flags.now has_runs) (drop p bytes.now))
+        }
+        ensures fits { Fits bytes.now result }
+    {
+        let mut out: Vec<(u16, Container)> = Vec::new();
+        let mut ks: Vec<u16> = Vec::new();
+        let mut poss: Vec<usize> = Vec::new();
+        let mut pos = p;
+        let mut i = 0;
+        while i < descs.len() {
+            let (key, c1) = descs[i];
+            let run = crate::serial::flag_at(flags, has_runs, count, i);
+            match Container::read(bytes, pos, run, (c1 as usize) + 1) {
+                None => return None,
+                Some((c, q)) => {
+                    out.push((key, c));
+                    ks.push(key);
+                    poss.push(pos);
+                    pos = q;
+                }
+            }
+            i += 1;
+        }
+        Some(((out, ks, poss), pos))
+    }
+
+    /// Whether `bytes` hold a bitmap in the portable format: `true` exactly
+    /// when `specs.decode` succeeds on them. It reads them in place and
+    /// allocates nothing (`crate::inplace`).
+    pub fn validate(bytes: &[u8]) -> bool
+        ensures { result ≡ is_some_b (specs.decode bytes.now) }
+    {
+        crate::inplace::validate(bytes)
+    }
+
+    /// The bitmap that `bytes` holds in the portable format, or `None` when
+    /// they hold none (`specs.decode`). The bitmap is normalized as
+    /// `specs.normalize` says, so that `serialize` writes it back unchanged
+    /// when the buffer was written in that form.
+    pub fn deserialize(bytes: &[u8]) -> Option<RoaringBitmap>
+        ensures { result ≡ specs.then (specs.decode bytes.now) (λ d. Some (specs.normalize d)) }
+    {
+        match crate::serial::read_header(bytes) {
+            None => None,
+            Some(((count, flags, has_runs, has_offsets), p1)) => match crate::serial::read_pairs(bytes, p1, count) {
+                None => None,
+                Some((descs, p2)) => match crate::serial::read_offsets(bytes, p2, has_offsets, count) {
+                    None => None,
+                    Some((offsets, p3)) => {
+                        match RoaringBitmap::read_containers(bytes, p3, &descs, count, &flags, has_runs) {
+                            None => None,
+                            Some(((entries, keys, poss), end)) => {
+                                let ok = crate::serial::both(
+                                    crate::serial::is_ascending(&keys),
+                                    crate::serial::offsets_ok(has_offsets, &offsets, &poss),
+                                );
+                                if !ok {
+                                    return None;
+                                }
+                                if end != bytes.len() {
+                                    return None;
+                                }
+                                Some(RoaringBitmap { entries })
+                            }
+                        }
+                    }
+                },
+            },
         }
     }
 }

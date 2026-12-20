@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Words in the portable format: little endian, as `specs.le_bytes` writes
+//! them.
+
+use std::vec::Vec;
+
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_runs };
+
+/// Appends `v` in two bytes.
+#[total]
+pub fn put_u16(out: &mut Vec<u8>, v: u16)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 2 v }
+{
+    out.push((v % 256) as u8);
+    out.push(((v / 256) % 256) as u8);
+}
+
+/// Appends `v` in four bytes.
+#[total]
+pub fn put_u32(out: &mut Vec<u8>, v: u32)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 4 v }
+{
+    put_u16(out, (v % 65536) as u16);
+    put_u16(out, (v / 65536) as u16);
+}
+
+/// Appends `v` in eight bytes.
+#[total]
+pub fn put_u64(out: &mut Vec<u8>, v: u64)
+    ensures { out.new ≡ out.old ++ specs.le_bytes 8 v }
+{
+    put_u32(out, (v % 4294967296) as u32);
+    put_u32(out, (v / 4294967296) as u32);
+}
+
+// Readers. Each reads at position `p` of `bytes` what the spec's reader of
+// the same name reads from `drop p bytes`, and returns the value and the
+// position after it.
+
+/// `specs.u8`.
+#[total]
+pub fn read_u8(bytes: &[u8], p: usize) -> Option<(u8, usize)>
+    ensures value { at bytes.now result ≡ specs.u8 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    if p < bytes.len() {
+        Some((bytes[p], p + 1))
+    } else {
+        None
+    }
+}
+
+/// `specs.u16`: two bytes, low first.
+#[total]
+pub fn read_u16(bytes: &[u8], p: usize) -> Option<(u16, usize)>
+    ensures value { at bytes.now result ≡ specs.u16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u8(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u8(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u16) + 256 * (hi as u16), r)),
+        },
+    }
+}
+
+/// `specs.u32`: two `u16`s, low first.
+#[total]
+pub fn read_u32(bytes: &[u8], p: usize) -> Option<(u32, usize)>
+    ensures value { at bytes.now result ≡ specs.u32 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u16(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u16(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u32) + 65536 * (hi as u32), r)),
+        },
+    }
+}
+
+/// `specs.u64`: two `u32`s, low first.
+#[total]
+pub fn read_u64(bytes: &[u8], p: usize) -> Option<(u64, usize)>
+    ensures value { at bytes.now result ≡ specs.u64 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u32(bytes, p) {
+        None => None,
+        Some((lo, q)) => match read_u32(bytes, q) {
+            None => None,
+            Some((hi, r)) => Some(((lo as u64) + 4294967296 * (hi as u64), r)),
+        },
+    }
+}
+
+/// `specs.pair16`: two `u16`s.
+#[total]
+pub fn read_pair16(bytes: &[u8], p: usize) -> Option<((u16, u16), usize)>
+    ensures value { at bytes.now result ≡ specs.pair16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u16(bytes, p) {
+        None => None,
+        Some((a, q)) => match read_u16(bytes, q) {
+            None => None,
+            Some((b, r)) => Some(((a, b), r)),
+        },
+    }
+}
+
+// `specs.many n R`, for each reader `R` that the format repeats.
+
+/// `specs.many n specs.u8`.
+pub fn read_u8s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u8>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u8 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u8(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u16`.
+pub fn read_u16s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u16>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u16> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u16(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u32`.
+pub fn read_u32s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u32>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u32 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u32(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u64`.
+pub fn read_u64s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u64>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u64 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u64> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u64(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.pair16`.
+pub fn read_pairs(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<(u16, u16)>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.pair16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_pair16(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+// The checks that the readers make, each as the spec states it.
+
+/// `a && b`, with both evaluated.
+#[total]
+pub fn both(a: bool, b: bool) -> bool
+    ensures { result ≡ (a && b) }
+{
+    if a { b } else { false }
+}
+
+/// `specs.ascending_b`: each value is below the next.
+pub fn is_ascending(vals: &[u16]) -> bool
+    ensures { result ≡ specs.ascending_b vals.now }
+{
+    let mut ok = true;
+    let mut j = vals.len();
+    while j > 1 {
+        j -= 1;
+        let a = vals[j - 1];
+        let b = vals[j];
+        ok = both(a < b, ok);
+    }
+    ok
+}
+
+/// `specs.runs_ok_b`, and that the runs hold `card` values.
+pub fn runs_check(runs: &[(u16, u16)], card: usize) -> bool
+    requires { length runs.now < 65536 }
+    ensures { result ≡ (specs.runs_ok_b runs.now && eqb (specs.runs_cardinality runs.now) card) }
+{
+    let n = runs.len();
+    let mut ok = true;
+    let mut total: usize = 0;
+    let mut j = n;
+    while j > 0 {
+        j -= 1;
+        let (s, l) = runs[j];
+        let end = (s as usize) + (l as usize);
+        let next_ok = if j + 1 < n { end + 1 < (runs[j + 1].0 as usize) } else { true };
+        ok = both(both(end < 65536, next_ok), ok);
+        total += (l as usize) + 1;
+    }
+    both(ok, total == card)
+}
+
+/// The number of values in the words: `length (specs.words_values 0 words)`.
+pub fn count_bits(words: &[u64]) -> usize
+    requires { length words.now ≡ 1024 }
+    ensures { result ≡ length (specs.words_values 0 words.now) }
+{
+    let mut count: usize = 0;
+    let mut i = 0;
+    while i < words.len() {
+        count += words[i].count_ones() as usize;
+        i += 1;
+    }
+    count
+}
+
+/// `specs.same_list xs ys`: the offsets are the positions, one for one.
+pub fn same_positions(xs: &[u32], ys: &[usize]) -> bool
+    ensures { result ≡ specs.same_list xs.now ys.now }
+{
+    let n = xs.len();
+    if n != ys.len() {
+        return false;
+    }
+    let mut ok = true;
+    let mut j = n;
+    while j > 0 {
+        j -= 1;
+        ok = both(xs[j] as usize == ys[j], ok);
+    }
+    ok
+}
+
+/// The bits of the bytes, least significant first: `specs.all_bits`.
+pub fn expand_bits(bytes: &[u8]) -> Vec<bool>
+    ensures { result ≡ specs.all_bits bytes.now }
+{
+    let mut out: Vec<bool> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let mut cur = bytes[i];
+        let mut k: usize = 0;
+        while k < 8 {
+            out.push(cur % 2 == 1);
+            cur = cur / 2;
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// `specs.header` at the start: the number of containers, the run flags bit by
+/// bit (all the bits of the flag bytes), whether there are run flags, and
+/// whether there is an offset header.
+pub fn read_header(bytes: &[u8]) -> Option<((usize, Vec<bool>, bool, bool), usize)>
+    ensures value { at_header bytes.now result ≡ specs.header bytes.now }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u32(bytes, 0) {
+        None => None,
+        Some((cookie, q)) => {
+            if cookie == 12346 {
+                match read_u32(bytes, q) {
+                    None => None,
+                    Some((n, r)) => {
+                        if n <= 65536 {
+                            Some(((n as usize, Vec::new(), false, true), r))
+                        } else {
+                            None
+                        }
+                    }
+                }
+            } else if cookie % 65536 == 12347 {
+                let size = (cookie / 65536) as usize + 1;
+                match read_u8s(bytes, q, (size + 7) / 8) {
+                    None => None,
+                    Some((flags, r)) => {
+                        let all = expand_bits(&flags);
+                        Some(((size, all, true, 4 <= size), r))
+                    }
+                }
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// `specs.offset_header has count` at `p`.
+pub fn read_offsets(bytes: &[u8], p: usize, has: bool, count: usize) -> Option<(Vec<u32>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.offset_header has count (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    if has {
+        read_u32s(bytes, p, count)
+    } else {
+        Some((Vec::new(), p))
+    }
+}
+
+/// Whether container `i` is a run container: the first of the header's run
+/// flags from `i` on.
+#[total]
+pub fn flag_at(flags: &[bool], has: bool, count: usize, i: usize) -> bool
+    requires { i < count }
+    ensures { result ≡ specs.first_flag (drop i (hdr_runs count flags.now has)) }
+{
+    if has {
+        if i < flags.len() {
+            return flags[i];
+        }
+    }
+    false
+}
+
+/// Whether the offsets, if there are any, are where the containers start.
+pub fn offsets_ok(has: bool, offsets: &[u32], positions: &[usize]) -> bool
+    ensures { result ≡ (not has || specs.same_list offsets.now positions.now) }
+{
+    if has {
+        same_positions(offsets, positions)
+    } else {
+        true
+    }
+}

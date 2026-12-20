@@ -1,0 +1,6 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The interop check's goals are bounds and overflow, which the default tactic
+-- proves.
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

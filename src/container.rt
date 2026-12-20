@@ -12,6 +12,9 @@ use crate::bitset::BitsetStore;
 use crate::run::RunStore;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count, size_of };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, norm_read };
+
+use crate::serial::{count_bits, is_ascending, read_pairs, read_u16, read_u16s, read_u64s, runs_check};
 
 /// The store that a container holds.
 #[derive(Drop)]
@@ -233,6 +236,60 @@ impl Container {
         Container::from_sorted(self.to_vec())
     }
 
+    /// Is this a run container?
+    #[total]
+    pub fn is_run(&self) -> bool
+        ensures { result ≡ specs.is_run self.now }
+    {
+        match &self.store {
+            Store::Array(a) => {
+                a.check();
+                false
+            }
+            Store::Bitset(b) => {
+                b.check();
+                false
+            }
+            Store::Run(r) => {
+                r.check();
+                true
+            }
+        }
+    }
+
+    /// How many bytes the format takes for this container.
+    #[total]
+    pub fn byte_len(&self) -> usize
+        ensures { result ≡ length (specs.container_bytes self.now) }
+        ensures bound { result ≤ 8192 }
+    {
+        match &self.store {
+            Store::Array(a) => {
+                a.check();
+                2 * a.len()
+            }
+            Store::Bitset(b) => {
+                b.check();
+                8192
+            }
+            Store::Run(r) => {
+                r.check();
+                2 + 4 * r.runs_len()
+            }
+        }
+    }
+
+    /// Appends the container's bytes in the format.
+    pub fn write_to(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
+    {
+        match &self.store {
+            Store::Array(a) => a.write_to(out),
+            Store::Bitset(b) => b.write_to(out),
+            Store::Run(r) => r.write_to(out),
+        }
+    }
+
     /// Is this an array?
     #[total]
     fn is_array(&self) -> bool {
@@ -421,5 +478,114 @@ impl Container {
         let b = r.to_bitset();
         b.check();
         Container { store: Store::Bitset(b) }
+    }
+}
+
+// Reading a container from the portable format. Each reader returns what its
+// spec reader returns at position `p`, normalized as `specs.normalize` would
+// (which only changes run containers of more than 2,047 runs).
+
+impl Container {
+    /// `specs.array_container card`: `card` values, strictly increasing.
+    fn read_array(bytes: &[u8], p: usize, card: usize) -> Option<(Container, usize)>
+        requires { 0 < card }
+        requires { card ≤ 4096 }
+        requires { p ≤ length bytes.now }
+        ensures value { at bytes.now result ≡ norm_read (specs.array_container card (drop p bytes.now)) }
+        ensures fits { Fits bytes.now result }
+    {
+        match read_u16s(bytes, p, card) {
+            None => None,
+            Some((vals, q)) => {
+                if !is_ascending(&vals) {
+                    return None;
+                }
+                let a = ArrayStore::from_sorted(vals);
+                a.check();
+                Some((Container { store: Store::Array(a) }, q))
+            }
+        }
+    }
+
+    /// `specs.bitset_container card`: 1,024 words that hold `card` values.
+    fn read_bitset(bytes: &[u8], p: usize, card: usize) -> Option<(Container, usize)>
+        requires { 4096 < card }
+        requires { card ≤ 65536 }
+        requires { p ≤ length bytes.now }
+        ensures value { at bytes.now result ≡ norm_read (specs.bitset_container card (drop p bytes.now)) }
+        ensures fits { Fits bytes.now result }
+    {
+        match read_u64s(bytes, p, 1024) {
+            None => None,
+            Some((words, q)) => {
+                let count = count_bits(&words);
+                if count != card {
+                    return None;
+                }
+                let b = BitsetStore::from_words(words, count as u32);
+                Some((Container { store: Store::Bitset(b) }, q))
+            }
+        }
+    }
+
+    /// `specs.normalize_runs`: the runs as they are, or past 2,047 runs, an
+    /// array container if they hold at most 4,096 values, else a bitset.
+    fn from_read_runs(runs: Vec<(u16, u16)>, card: usize) -> Container
+        requires { specs.RunsOk runs }
+        requires { card ≡ specs.runs_cardinality runs }
+        ensures { result ≡ specs.normalize_runs runs }
+    {
+        let n = runs.len();
+        let r = RunStore::from_runs(runs);
+        if n <= 2047 {
+            return Container { store: Store::Run(r) };
+        }
+        if card <= 4096 {
+            let a = r.to_array();
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        let b = r.to_bitset();
+        b.check();
+        Container { store: Store::Bitset(b) }
+    }
+
+    /// `specs.run_container card`: the number of runs, the runs, which must be
+    /// good and hold `card` values.
+    fn read_run(bytes: &[u8], p: usize, card: usize) -> Option<(Container, usize)>
+        requires { 0 < card }
+        requires { p ≤ length bytes.now }
+        ensures value { at bytes.now result ≡ norm_read (specs.run_container card (drop p bytes.now)) }
+        ensures fits { Fits bytes.now result }
+    {
+        match read_u16(bytes, p) {
+            None => None,
+            Some((n, q)) => match read_pairs(bytes, q, n as usize) {
+                None => None,
+                Some((runs, r)) => {
+                    if !runs_check(&runs, card) {
+                        return None;
+                    }
+                    Some((Container::from_read_runs(runs, card), r))
+                }
+            },
+        }
+    }
+
+    /// `specs.container run card`, normalized.
+    pub fn read(bytes: &[u8], p: usize, run: bool, card: usize) -> Option<(Container, usize)>
+        requires { 0 < card }
+        requires { card ≤ 65536 }
+        requires { p ≤ length bytes.now }
+        ensures value { at bytes.now result ≡ norm_read (specs.container run card (drop p bytes.now)) }
+        ensures fits { Fits bytes.now result }
+    {
+        if run {
+            Container::read_run(bytes, p, card)
+        } else if card <= 4096 {
+            Container::read_array(bytes, p, card)
+        } else {
+            Container::read_bitset(bytes, p, card)
+        }
     }
 }
