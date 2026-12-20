@@ -200,7 +200,9 @@ pub from Rattle.roarproof.crate.proofs.InPlace use
     inplace-skip_array-returns-then-len-card, inplace-skip_array-returns,
     inplace-skip_bitset-returns-then-len-lt8192, inplace-skip_bitset-returns,
     inplace-skip_bitset-returns-clause-fits,
-    inplace-skip_run-returns-then-len-n, inplace-skip_run-returns
+    inplace-skip_run-returns-then-len-n, inplace-skip_run-returns,
+    inplace-flag_in-loop-k-init, inplace-flag_in-returns,
+    inplace-run_header_at-returns-then-len-nb, inplace-run_header_at-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

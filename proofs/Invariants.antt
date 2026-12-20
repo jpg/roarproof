@@ -26,8 +26,10 @@ from Rattle.roarproof.crate.given use
     serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
     serial-same_positions-given, serial-expand_bits-given,
     bitmap-impl-RoaringBitmap-2-read_containers-given,
-    inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given
-from Rattle.roarproof.specs.Lemmas.InPlace use pairv, u16v, u64v, vals_at
+    inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
+    inplace-flag_in-given
+from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, pairv, u16v, u64v, vals_at
+from RattleGenerated.Prelude use ◌/◌, ◌%◌
 from Rattle.roarproof.specs.Containers use Container
 from Rattle.roarproof.specs.Format use containers, entries, normalize, positions
 from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
@@ -434,4 +436,9 @@ inplace-runs_ok_at = record {
       × (now.ok ≡ runs_ok_b (drop now.j (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n)))
       × (now.total ≡ runs_cardinality (drop now.j (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n)))
       × (now.total ≤ 65536 * (now.args.n - now.j));
+}
+
+abbrev pub inplace-flag_in {𝓁} : inplace-flag_in-given {𝓁, _}
+inplace-flag_in = record {
+  loop-k = λ now. bit_of (byte now.args.bytes.now (now.args.at + now.args.i / 8)) (now.args.i % 8) ≡ bit_of now.b now.k;
 }

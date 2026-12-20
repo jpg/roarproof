@@ -20,6 +20,12 @@ from Rattle.roarproof.crate.needs use
 from Rattle.roarproof.specs.Lemmas.InPlace use
     FitsAt, arr_in, arr_out, arr_short, at_pos, bs_in, bs_out, bs_short, run_in, run_out, run_short2
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from Rattle.roarproof.crate.needs use
+    inplace-flag_in-loop-k-init-goal, inplace-flag_in-returns-goal,
+    inplace-run_header_at-returns-then-len-nb-goal, inplace-run_header_at-returns-goal
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    bit_of, flag_bit, flag_bits, run_hdr_at, run_hdr_in2, run_hdr_of, run_hdr_short
+from Rattle.roarproof.specs.Lemmas.Reading use flag_off, flag_true
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
 from Rattle.roarproof.specs.Lemmas.InPlace use byte, byte_eq, pairv, u16v, u64v, vals_at, vals_get, vals_length
 from Rattle.roarproof.specs.Lemmas.Reading use
@@ -261,3 +267,56 @@ inplace-skip_run-returns known =
     | inr way ↦
         ap (at_pos bs) way.value-is ∙ run_out bs p card known.ranges.bytes-items le (back ∙ sym ens ∙ way.if-runs_ok_at.is)
     ]
+
+-- The headers, in place
+
+pub inplace-flag_in-loop-k-init {𝓁} : inplace-flag_in-loop-k-init-goal {𝓁}
+inplace-flag_in-loop-k-init known =
+    let bs = known.args.bytes.now in
+    let at = known.args.at in
+    let i = known.args.i in
+    let v = known.element-bytes.value in
+    ap (λ b. bit_of b (i % 8)) (byte_eq bs (at + i / 8) v known.element-bytes.is) ∙ ap (bit_of v) (sym known.k.is)
+
+pub inplace-flag_in-returns {𝓁} : inplace-flag_in-returns-goal {𝓁}
+inplace-flag_in-returns known =
+    let bs = known.args.bytes.now in
+    let at = known.args.at in
+    let i = known.args.i in
+    let count = known.args.count in
+    let has = known.args.has in
+    let fl = flag_bits bs at count in
+    let lt = known.requires.unnamed-1 in
+    elim known.if-has.branch [
+      inl way ↦
+        way.value-is ∙ ap (bit_of way.loop-k.b) (let e : 0 ≡ way.loop-k.k = omega only (way.loop-k-test.is) in e)
+        ∙ sym way.loop-k.invariant
+        ∙ sym (flag_true fl i count has (bit_of (byte bs (at + i / 8)) (i % 8)) way.if-has.is (flag_bit bs at count i lt) lt)
+    | inr way ↦ way.value-is ∙ sym (flag_off fl i count has way.if-has.is)
+    ]
+
+pub inplace-run_header_at-returns-then-len-nb {𝓁} : inplace-run_header_at-returns-then-len-nb-goal {𝓁}
+inplace-run_header_at-returns-then-len-nb known =
+    let bs = known.args.bytes.now in
+    let q = known.args.q in
+    let c = known.args.cookie in
+    let si = known.size.is in
+    let ni = known.nb.is in
+    let l = known.len.ensures.value in
+    let t = known.if-len-nb.is in
+    let r = known.requires in
+    sym (run_hdr_short bs q (suc (c / 65536)) known.ranges.bytes-items r (omega))
+
+pub inplace-run_header_at-returns {𝓁} : inplace-run_header_at-returns-goal {𝓁}
+inplace-run_header_at-returns known =
+    let bs = known.args.bytes.now in
+    let q = known.args.q in
+    let c = known.args.cookie in
+    let si = known.size.is in
+    let ni = known.nb.is in
+    let l = known.len.ensures.value in
+    let t = known.if-len-nb.is in
+    let r = known.requires in
+    run_hdr_at bs q known.size.result known.nb.result ni
+    ∙ ap (run_hdr_of bs q) (let e : known.size.result ≡ suc (c / 65536) = omega in e)
+    ∙ run_hdr_in2 bs q (suc (c / 65536)) known.ranges.bytes-items (omega)

@@ -494,3 +494,20 @@ run_hdr_short bs q size h le lt =
 abbrev pub walk_view : Bool → List ℕ → Option (List ((ℕ × Container) × ℕ) × List ℕ) → Option (Bool × List ℕ)
 walk_view has os None = None
 walk_view has os (Some r) = Some (not has || same_list os (positions r.0), r.1)
+
+-- A run header of `size` containers whose flag bytes start at `q`, as read.
+abbrev pub run_hdr_of : List ℕ → ℕ → ℕ → Option (Header × List ℕ)
+run_hdr_of bs q size =
+    Some ( record { count = size; runs = take size (flag_bits bs q size); offsets = leb no_offset_threshold size; }
+         , drop (q + (size + 7) / 8) bs )
+
+pub run_hdr_in2 : (bs : List ℕ) (q size : ℕ) → Bytes bs → q + (size + 7) / 8 ≤ length bs
+    → run_hdr_of bs q size ≡ run_header size (drop q bs)
+run_hdr_in2 bs q size h le = sym (run_hdr_in bs q size h le)
+
+abbrev pub hdr_tuple : ℕ → ℕ → ℕ → ℕ × Bool × Bool × ℕ × ℕ
+hdr_tuple s q n = (s, true, leb 4 s, q, q + n)
+
+pub run_hdr_at : (bs : List ℕ) (q s n : ℕ) → n ≡ (s + 7) / 8
+    → at_hdr bs (Some (hdr_tuple s q n)) ≡ run_hdr_of bs q s
+run_hdr_at bs q s n e = ap (λ k. at_hdr bs (Some (hdr_tuple s q k))) e

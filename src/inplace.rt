@@ -8,6 +8,7 @@ use crate::serial::{both, read_u32};
 
 ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u32v, u64v, pairv, vals_at, at_pos, FitsAt, ends, flag_bits, at_hdr, HdrFits, FlagsFit, walk_view, is_some_b };
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs };
+ghost { from Prim.Native.Nat use suc };
 
 /// The two bytes at `q`, little endian.
 #[total]
@@ -176,4 +177,83 @@ pub fn skip_container(bytes: &[u8], p: usize, run: bool, card: usize) -> Option<
     } else {
         skip_bitset(bytes, p, card)
     }
+}
+
+// The headers, in place
+
+/// `specs.header`: the number of containers, whether there are run flags,
+/// whether there is an offset header, where the flag bytes start, and where
+/// the descriptive header starts.
+pub fn check_header(bytes: &[u8]) -> Option<(usize, bool, bool, usize, usize)>
+    ensures value { at_hdr bytes.now result ≡ specs.header bytes.now }
+    ensures fits { HdrFits bytes.now result }
+{
+    match read_u32(bytes, 0) {
+        None => None,
+        Some((cookie, q)) => {
+            if cookie == 12346 {
+                match read_u32(bytes, q) {
+                    None => None,
+                    Some((n, r)) => {
+                        if n <= 65536 {
+                            Some((n as usize, false, true, r, r))
+                        } else {
+                            None
+                        }
+                    }
+                }
+            } else if cookie % 65536 == 12347 {
+                run_header_at(bytes, q, cookie)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Whether container `i` is a run container: bit `i % 8` of flag byte
+/// `i / 8`.
+pub fn flag_in(bytes: &[u8], at: usize, has: bool, count: usize, i: usize) -> bool
+    requires { i < count }
+    requires { FlagsFit has at count (length bytes.now) }
+    ensures { result ≡ specs.first_flag (drop i (hdr_runs count (flag_bits bytes.now at count) has)) }
+{
+    if has {
+        let mut b = bytes[at + i / 8];
+        let mut k = i % 8;
+        while k > 0 {
+            b = b / 2;
+            k -= 1;
+        }
+        b % 2 == 1
+    } else {
+        false
+    }
+}
+
+/// Whether offset `i`, if there are offsets, is `pos`.
+#[total]
+pub fn offset_matches(bytes: &[u8], has: bool, p2: usize, i: usize, pos: usize) -> bool
+    requires { has ≡ true → p2 + 4 * i + 4 ≤ length bytes.now }
+    ensures { result ≡ (not has || eqb (u32v bytes.now (p2 + 4 * i)) pos) }
+{
+    if has {
+        (u32_at(bytes, p2 + 4 * i) as usize) == pos
+    } else {
+        true
+    }
+}
+
+/// `specs.run_header`, for the cookie `cookie`, with the flag bytes at `q`.
+pub fn run_header_at(bytes: &[u8], q: usize, cookie: u32) -> Option<(usize, bool, bool, usize, usize)>
+    requires { q ≤ length bytes.now }
+    ensures value { at_hdr bytes.now result ≡ specs.run_header (suc (cookie / 65536)) (drop q bytes.now) }
+    ensures fits { HdrFits bytes.now result }
+{
+    let size = (cookie / 65536) as usize + 1;
+    let nb = (size + 7) / 8;
+    if bytes.len() - q < nb {
+        return None;
+    }
+    Some((size, true, 4 <= size, q, q + nb))
 }
