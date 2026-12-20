@@ -6,6 +6,7 @@ pub mod Format
 pub mod Lemmas
 pub mod Plan
 pub mod PlanExamples
+pub mod PlanLemmas
 pub from Containers use *
 pub from Format use *
 pub from Model use *

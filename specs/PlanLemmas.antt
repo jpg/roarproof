@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the plan (Plan) is: `planned ids` is a well-formed bitmap in
+-- `WriterForm` that holds exactly `ids`, `write` gives it the closed-form size,
+-- and no well-formed bitmap with the same values encodes to fewer bytes.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌
+from Rattle.roarproof.specs.Containers use
+    ArrayOk, Bitmap, BitmapOk, BitsetOk, Container, ContainerOk, ContainersOk, RunsOk, StartsAfter,
+    array, bitmap_values, bitset, combine, interval, key_of, keys, low_of, run, runs_values, shift,
+    values, words_values
+from Rattle.roarproof.specs.Format use
+    ContainerWriterForm, WriterForm, any, container_bytes, containers_bytes, encode, is_run, normalize,
+    run_flags, to_bitset, write
+from Rattle.roarproof.specs.Lemmas.Containers use
+    combine_split, key_of_below, key_of_combine, low_of_below, low_of_combine
+from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes, length_le_bytes, length_runs_bytes
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, and_true, by_cond, or_true, or_true_left, or_true_right
+from Rattle.roarproof.specs.Lemmas.Normalize use
+    normalize_ok, normalize_values, normalize_writer, pack_words_all, pack_words_length, to_bitset_values
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
+from Rattle.roarproof.specs.Plan use
+    allowed, any_pick, best_size, best_sum, better, block_entry, block_kind, blocks, candidate,
+    cheapest, entries_from, extend_run, forced, gap_of, gap_part, header_size, index_part,
+    low_parts, maximal_runs, picks, plain_container, plain_size, plain_sum, plain_total, plan_of,
+    planned, put_id, run_extra, runs_size, runs_total, sizes, smaller_with, stored_size, use_runs
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use length-append
+from std.Bool use false≢true
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Blocks hold the IDs
+
+abbrev pub block_values : List (ℕ × List ℕ) → List ℕ
+block_values [] = []
+block_values (b ∷ bs) = shift b.0 b.1 ++ block_values bs
+
+abbrev pub block_keys : List (ℕ × List ℕ) → List ℕ
+block_keys [] = []
+block_keys (b ∷ bs) = b.0 ∷ block_keys bs
+
+pub put_values : (x : ℕ) (bs : List (ℕ × List ℕ)) → block_values (put_id x bs) ≡ x ∷ block_values bs
+put_values x [] = ap (λ y. y ∷ []) (combine_split x)
+put_values x (b ∷ bs) =
+    by_cond (λ l. block_values l ≡ x ∷ block_values (b ∷ bs)) (eqb (key_of x) b.0)
+      ((b.0, low_of x ∷ b.1) ∷ bs) ((key_of x, [ low_of x ]) ∷ b ∷ bs)
+      (λ same.
+        let k : key_of x ≡ b.0 = (eqb-eq-true_iff (key_of x) b.0).0 same in
+        ap (λ y. y ∷ (shift b.0 b.1 ++ block_values bs))
+          (ap (λ k2. combine k2 (low_of x)) (sym k) ∙ combine_split x))
+      (λ _. ap (λ y. y ∷ (shift b.0 b.1 ++ block_values bs)) (combine_split x))
+
+pub blocks_values : (ids : List ℕ) → block_values (blocks ids) ≡ ids
+blocks_values [] = refl
+blocks_values (x ∷ rest) = put_values x (blocks rest) ∙ ap (λ l. x ∷ l) (blocks_values rest)
+
+-- Maximal runs
+
+pub extend_values : (x : ℕ) (rs : List (ℕ × ℕ)) → runs_values (extend_run x rs) ≡ x ∷ runs_values rs
+extend_values x [] = refl
+extend_values x (r ∷ rs) =
+    by_cond (λ l. runs_values l ≡ x ∷ runs_values (r ∷ rs)) (eqb (suc x) r.0)
+      ((x, suc r.1) ∷ rs) ((x, 0) ∷ r ∷ rs)
+      (λ next.
+        let s : suc x ≡ r.0 = (eqb-eq-true_iff (suc x) r.0).0 next in
+        ap (λ y. x ∷ (interval y (suc r.1) ++ runs_values rs)) s)
+      (λ _. refl)
+
+pub mr_values : (vs : List ℕ) → runs_values (maximal_runs vs) ≡ vs
+mr_values [] = refl
+mr_values (x ∷ rest) = extend_values x (maximal_runs rest) ∙ ap (λ l. x ∷ l) (mr_values rest)
+
+-- The first run of a nonempty list starts at its first value.
+pub mr_head : (y : ℕ) (t : List ℕ) → (l : ℕ) × (rs : List (ℕ × ℕ)) × (maximal_runs (y ∷ t) ≡ (y, l) ∷ rs)
+mr_head y [] = (0, [], refl)
+mr_head y (z ∷ t) =
+    let h = mr_head z t in
+    subst (λ R. (l : ℕ) × (rs : List (ℕ × ℕ)) × (extend_run y R ≡ (y, l) ∷ rs)) (sym h.2)
+      (by_cond (λ L. (l : ℕ) × (rs : List (ℕ × ℕ)) × (L ≡ (y, l) ∷ rs)) (eqb (suc y) z)
+        ((y, suc h.0) ∷ h.1) ((y, 0) ∷ (z, h.0) ∷ h.1)
+        (λ _. (suc h.0, h.1, refl)) (λ _. (0, (z, h.0) ∷ h.1, refl)))
+
+pub eqb_comm : (a b : ℕ) → eqb a b ≡ eqb b a
+eqb_comm a b = go (eqb a b) refl
+  where
+    go : (t : Bool) → eqb a b ≡ t → eqb a b ≡ eqb b a
+    go true e = e ∙ sym ((eqb-eq-true_iff b a).1 (sym ((eqb-eq-true_iff a b).0 e)))
+    go false e = e ∙ sym ((eqb-eq-false_iff b a).1 (λ p. (eqb-eq-false_iff a b).0 e (sym p)))
+
+-- As many runs as `run_count` counts.
+pub mr_length : (vs : List ℕ) → length (maximal_runs vs) ≡ run_count vs
+mr_length [] = refl
+mr_length (x ∷ []) = refl
+mr_length (x ∷ z ∷ t) =
+    let h = mr_head z t in
+    let ih2 : suc (length h.1) ≡ run_count (z ∷ t) = ap length (sym h.2) ∙ mr_length (z ∷ t) in
+    let flip = eqb_comm z (suc x) in
+    subst (λ R. length (extend_run x R) ≡ run_count (x ∷ z ∷ t)) (sym h.2)
+      (by_cond (λ L. length L ≡ run_count (x ∷ z ∷ t)) (eqb (suc x) z)
+        ((x, suc h.0) ∷ h.1) ((x, 0) ∷ (z, h.0) ∷ h.1)
+        (λ e. ih2 ∙ sym (ap (λ c. cond c (run_count (z ∷ t)) (suc (run_count (z ∷ t)))) (flip ∙ e)))
+        (λ e. ap suc ih2 ∙ sym (ap (λ c. cond c (run_count (z ∷ t)) (suc (run_count (z ∷ t)))) (flip ∙ e))))
+
+-- The runs of a well-formed block are good runs.
+pub mr_ok : (vs : List ℕ) → WellFormed 65536 vs → RunsOk (maximal_runs vs)
+mr_ok [] _ = tt
+mr_ok (x ∷ []) wf = (let b = wf.1.0 in omega, tt, tt)
+mr_ok (x ∷ z ∷ t) wf =
+    let h = mr_head z t in
+    let wf2 : WellFormed 65536 (z ∷ t) = (wf.0.1, wf.1.1) in
+    let ok : RunsOk ((z, h.0) ∷ h.1) = subst RunsOk h.2 (mr_ok (z ∷ t) wf2) in
+    let xz : x < z = wf.0.0.0 in
+    let xb : x < 65536 = wf.1.0 in
+    subst (λ R. RunsOk (extend_run x R)) (sym h.2)
+      (by_cond RunsOk (eqb (suc x) z)
+        ((x, suc h.0) ∷ h.1) ((x, 0) ∷ (z, h.0) ∷ h.1)
+        (λ e. let s : suc x ≡ z = (eqb-eq-true_iff (suc x) z).0 e in
+          let a : x + suc h.0 ≡ z + h.0 = omega in
+          (omega, subst (λ m. StartsAfter m h.1) (sym a) ok.1, ok.2))
+        (λ e. let s : suc x ≢ z = (eqb-eq-false_iff (suc x) z).0 e in
+          let s2 : (suc x ≡ z) ⊎ (suc x < z) = omega in
+          let lt : suc (x + 0) < z = elim s2 [ inl p ↦ absurd (s p) | inr q ↦ omega ] in
+          (omega, lt, ok)))
