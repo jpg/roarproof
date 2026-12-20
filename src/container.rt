@@ -464,13 +464,7 @@ impl Container {
             },
             Store::Run(r) => match &other.store {
                 Store::Array(b) => b.count_in(self),
-                Store::Run(q) => {
-                    if Container::runs_cheap(r, q) {
-                        r.and_len_runs(q)
-                    } else {
-                        r.count_in(other)
-                    }
-                }
+                Store::Run(q) => r.and_len_merge(q),
                 Store::Bitset(y) => r.count_in_bits(y),
             },
         }

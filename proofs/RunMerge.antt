@@ -1,0 +1,321 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for one walk over two lists of runs (task 06a, part 4, round 4):
+-- `RunStore::and_len_merge` counts the values two run stores share. What is
+-- counted, plus what the runs from `i` and `j` on share, is what the whole
+-- stores share.
+from RattleGenerated.Prelude use ThisTarget
+mod RunMerge ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a-goal,
+    run-impl-RunStore-and_len_merge-loop-i-preserved-goal, run-impl-RunStore-and_len_merge-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.crate.proofs.AndLen use length_filter
+from Rattle.roarproof.crate.proofs.RunCount use below_count, below_span, span_all, span_none, span_part
+from Rattle.roarproof.specs.Containers use RunsOk, interval, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all, interval_ascending, runs_after, runs_ascending
+from Rattle.roarproof.specs.Lemmas.FastPaths use and_comm, filter_append
+from Rattle.roarproof.specs.Lemmas.Merge use and_nil
+from Rattle.roarproof.specs.Lemmas.Model use all_append, all_contains, all_mono, contains_append
+from Rattle.roarproof.specs.Lemmas.Runs use count_bound, length_interval
+from Rattle.roarproof.specs.Model use All, Ascending, and, contains, filter
+from native.List use drop_of_length-le, get_elem?, length-append, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Runs from `k` on.
+
+runs_ok_drop : (rs : List (ℕ × ℕ)) (k : ℕ) → RunsOk rs → RunsOk (drop k rs)
+runs_ok_drop rs zero ok = ok
+runs_ok_drop [] (suc k) ok = tt
+runs_ok_drop (h ∷ t) (suc k) ok = runs_ok_drop t k ok.2
+
+head_split : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → get_elem? rs k ≡ Some r
+    → runs_values (drop k rs) ≡ interval r.0 (suc r.1) ++ runs_values (drop (k + 1) rs)
+head_split rs k r found = ap runs_values (drop_next rs k found)
+
+rest_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
+    → All (λ z. suc (r.0 + r.1) < z) (runs_values (drop (k + 1) rs))
+rest_above rs k r ok found =
+    let o : RunsOk (r ∷ drop (k + 1) rs) = subst RunsOk (drop_next rs k found) (runs_ok_drop rs k ok) in
+    runs_after (r.0 + r.1) (drop (k + 1) rs) o.2 o.1
+
+whole_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
+    → All (λ z. r.0 ≤ z) (runs_values (drop k rs))
+whole_above rs k r ok found =
+    let R = runs_values (drop (k + 1) rs) in
+    subst (All (λ z. r.0 ≤ z)) (sym (head_split rs k r found))
+      (all_append (λ z. r.0 ≤ z) (interval r.0 (suc r.1)) R
+        (interval_all (λ z. r.0 ≤ z) r.0 (suc r.1) (λ y p q. p))
+        (all_mono (λ z. suc (r.0 + r.1) < z) (λ z. r.0 ≤ z) (λ z h. omega only (h)) R (rest_above rs k r ok found)))
+
+asc_drop : (rs : List (ℕ × ℕ)) (k : ℕ) → RunsOk rs → Ascending (runs_values (drop k rs))
+asc_drop rs k ok = runs_ascending (drop k rs) (runs_ok_drop rs k ok)
+
+-- Lists
+
+not_in : (s : List ℕ) (x : ℕ) (P : ℕ → Type 0) → All P s → (P x → ⊥) → contains s x ≡ false
+not_in s x P hs np =
+    elim (contains s x) as (λ b. contains s x ≡ b → b ≡ false) [
+      true ↦ λ h. absurd (np (all_contains P s x hs h))
+    | false ↦ λ _. refl
+    ] refl
+
+or_false : (b : Bool) → (b || false) ≡ b
+or_false true = refl
+or_false false = refl
+
+filter_none : (p : ℕ → Bool) (s : List ℕ) → All (λ y. p y ≡ false) s → filter p s ≡ []
+filter_none p [] h = refl
+filter_none p (x ∷ r) h = ap (λ b. cond b (x ∷ filter p r) (filter p r)) h.0 ∙ filter_none p r h.1
+
+filter_same : (p q : ℕ → Bool) (s : List ℕ) → All (λ y. p y ≡ q y) s → filter p s ≡ filter q s
+filter_same p q [] h = refl
+filter_same p q (x ∷ r) h =
+    ap (λ b. cond b (x ∷ filter p r) (filter p r)) h.0
+    ∙ ap (λ l. cond (q x) (x ∷ l) l) (filter_same p q r h.1)
+
+-- A first stretch below everything in `Y` shares nothing with it.
+skip_first : (I X Y : List ℕ) (q : ℕ) → All (λ y. y < q) I → All (λ z. q ≤ z) Y → and (I ++ X) Y ≡ and X Y
+skip_first I X Y q hI hY =
+    filter_append (λ y. contains Y y) I X
+    ∙ ap (λ l. l ++ filter (λ y. contains Y y) X)
+        (filter_none (λ y. contains Y y) I
+          (all_mono (λ y. y < q) (λ y. contains Y y ≡ false)
+            (λ y h. not_in Y y (λ z. q ≤ z) hY (λ g. omega only (h, g))) I hI))
+
+-- A first stretch of the second list below everything in `X` shares nothing
+-- with it.
+drop_second : (X J Y : List ℕ) (q : ℕ) → All (λ y. q < y) X → All (λ z. z ≤ q) J → and X (J ++ Y) ≡ and X Y
+drop_second X J Y q hX hJ =
+    filter_same (λ y. contains (J ++ Y) y) (λ y. contains Y y) X
+      (all_mono (λ y. q < y) (λ y. contains (J ++ Y) y ≡ contains Y y)
+        (λ y h. contains_append J Y y
+          ∙ ap (λ b. b || contains Y y) (not_in J y (λ z. z ≤ q) hJ (λ g. omega only (h, g)))) X hX)
+
+-- A first stretch at or below `e`, against a second list whose rest is above
+-- `e`: what it shares is what it shares with the second list's first stretch.
+take_first : (I X J Y : List ℕ) (e : ℕ) → All (λ y. y ≤ e) I → All (λ z. e < z) Y
+    → length (and (I ++ X) (J ++ Y)) ≡ length (and I J) + length (and X (J ++ Y))
+take_first I X J Y e hI hY =
+    let fs : filter (λ y. contains (J ++ Y) y) I ≡ filter (λ y. contains J y) I =
+        filter_same (λ y. contains (J ++ Y) y) (λ y. contains J y) I
+          (all_mono (λ y. y ≤ e) (λ y. contains (J ++ Y) y ≡ contains J y)
+            (λ y h. contains_append J Y y
+              ∙ ap (λ b. contains J y || b) (not_in Y y (λ z. e < z) hY (λ g. omega only (h, g)))
+              ∙ or_false (contains J y)) I hI) in
+    ap length (filter_append (λ y. contains (J ++ Y) y) I X
+      ∙ ap (λ l. l ++ filter (λ y. contains (J ++ Y) y) X) fs)
+    ∙ length-append (and I J) (and X (J ++ Y))
+
+lc : (X Y : List ℕ) → Ascending X → Ascending Y → length (and X Y) ≡ length (and Y X)
+lc X Y hx hy = ap length (and_comm X Y hx hy)
+
+-- Two intervals
+
+bc_val : (p a m : ℕ) → below_count p (interval a m) ≡ (p - a) - ((p - a) - m)
+bc_val p a m =
+    let c1 : (p ≤ a) ⊎ (a < p) = omega in
+    elim c1 [
+      inl h ↦ let e = span_none p a m h in omega only (e, h)
+    | inr h ↦
+        let c2 : (p ≤ a + m) ⊎ (a + m < p) = omega in
+        elim c2 [
+          inl h2 ↦ let e = span_part p a m (omega only (h)) h2 in omega only (e, h, h2)
+        | inr h2 ↦ let e = span_all p a m (omega only (h2)) in omega only (e, h2)
+        ]
+    ]
+
+ov : (sa n sb m : ℕ) → length (and (interval sa n) (interval sb m)) + ((sa - sb) - ((sa - sb) - m))
+    ≡ ((sa + n) - sb) - (((sa + n) - sb) - m)
+ov sa n sb m =
+    let s = below_span sa n (interval sb m) (interval_ascending sb m) in
+    let b1 = bc_val sa sb m in
+    let b2 = bc_val (sa + n) sb m in
+    omega only (s, b1, b2)
+
+-- The overlap of two runs that meet, from its two ends.
+ovv : (sa la sb lb lo hi L : ℕ) → sb ≤ sa + la → sa ≤ sb + lb
+    → ((sa < sb) × (lo ≡ sb)) ⊎ ((sb ≤ sa) × (lo ≡ sa))
+    → ((sa + la < sb + lb) × (hi ≡ sa + la)) ⊎ ((sb + lb ≤ sa + la) × (hi ≡ sb + lb))
+    → L + ((sa - sb) - ((sa - sb) - suc lb)) ≡ ((sa + suc la) - sb) - (((sa + suc la) - sb) - suc lb)
+    → (hi - lo) + 1 ≡ L
+ovv sa la sb lb lo hi L m1 m2 hlo hhi e = elim hlo [
+    inl l ↦ elim hhi [ inl h ↦ omega only (m1, m2, l, h, e) | inr h ↦ omega only (m1, m2, l, h, e) ]
+  | inr l ↦ elim hhi [ inl h ↦ omega only (m1, m2, l, h, e) | inr h ↦ omega only (m1, m2, l, h, e) ]
+  ]
+
+-- RunStore::and_len_merge
+
+pub run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a {𝓁}
+    : run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a-goal {𝓁}
+run-impl-RunStore-and_len_merge-overflow_add-count-else-eb-a known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let IA = interval ra.0 (suc ra.1) in
+    let IB = interval rb.0 (suc rb.1) in
+    let inv = known.loop-i.invariant in
+    let O = ov ra.0 (suc ra.1) rb.0 (suc rb.1) in
+    let hlo : ((ra.0 < rb.0) × (known.if-a-b.lo ≡ rb.0)) ⊎ ((rb.0 ≤ ra.0) × (known.if-a-b.lo ≡ ra.0)) =
+        elim known.if-a-b.branch [
+          inl w ↦ inl (omega only (w.if-a-b.is, known.a.is, known.b.is), omega only (w.lo-is, known.b.is))
+        | inr w ↦ inr (omega only (w.if-a-b.is, known.a.is, known.b.is), omega only (w.lo-is, known.a.is))
+        ] in
+    let hhi : ((ra.0 + ra.1 < rb.0 + rb.1) × (known.if-ea-eb.hi ≡ ra.0 + ra.1))
+          ⊎ ((rb.0 + rb.1 ≤ ra.0 + ra.1) × (known.if-ea-eb.hi ≡ rb.0 + rb.1)) =
+        elim known.if-ea-eb.branch [
+          inl w ↦ inl (omega only (w.if-ea-eb.is, known.a.is, known.b.is, known.ea.is, known.eb.is),
+                       omega only (w.hi-is, known.a.is, known.ea.is))
+        | inr w ↦ inr (omega only (w.if-ea-eb.is, known.a.is, known.b.is, known.ea.is, known.eb.is),
+                       omega only (w.hi-is, known.b.is, known.eb.is))
+        ] in
+    let V = ovv ra.0 ra.1 rb.0 rb.1 known.if-a-b.lo known.if-ea-eb.hi (length (and IA IB))
+        (omega only (known.if-ea-b.is, known.a.is, known.b.is, known.ea.is))
+        (omega only (known.if-eb-a.is, known.a.is, known.b.is, known.eb.is)) hlo hhi O in
+    let f1 = length_filter (λ y. contains IB y) IA in
+    let f2 = length_filter (λ y. contains (runs_values rsB) y) (runs_values rsA) in
+    let ta : take (length rsA) rsA ≡ rsA = take_of_length-le rsA (omega) in
+    let cb = count_bound rsA (length rsA) known.invariant_of-self.ok in
+    let cb2 : length (runs_values rsA) ≤ 65536 = subst (λ l. length (runs_values l) ≤ 65536) ta cb in
+    let li = length_interval (suc ra.0) ra.1 in
+    let li2 = length_interval ra.0 (suc ra.1) in
+    omega only (V, f1, f2, cb2, li, li2, inv.2, known.ranges-la.la, known.wide_words.address_space)
+
+pub run-impl-RunStore-and_len_merge-loop-i-preserved {𝓁} : run-impl-RunStore-and_len_merge-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-and_len_merge-loop-i-preserved known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let fb : get_elem? rsB j ≡ Some rb = grind only (known.element-value-2.is, known.deref-sb.ensures.value) in
+    let la : i < length rsA = grind only (known.if-i-len.is, known.len-2.ensures.value) in
+    let lb : j < length rsB = grind only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let XA = runs_values (drop i rsA) in
+    let XB = runs_values (drop j rsB) in
+    let XA' = runs_values (drop (i + 1) rsA) in
+    let XB' = runs_values (drop (j + 1) rsB) in
+    let IA = interval ra.0 (suc ra.1) in
+    let IB = interval rb.0 (suc rb.1) in
+    let sA : XA ≡ IA ++ XA' = head_split rsA i ra fa in
+    let sB : XB ≡ IB ++ XB' = head_split rsB j rb fb in
+    let aA' = rest_above rsA i ra okA fa in
+    let aB' = rest_above rsB j rb okB fb in
+    let wA = whole_above rsA i ra okA fa in
+    let wB = whole_above rsB j rb okB fb in
+    let iA : All (λ y. y ≤ ra.0 + ra.1) IA = interval_all (λ y. y ≤ ra.0 + ra.1) ra.0 (suc ra.1) (λ y p q. omega only (q)) in
+    let iB : All (λ y. y ≤ rb.0 + rb.1) IB = interval_all (λ y. y ≤ rb.0 + rb.1) rb.0 (suc rb.1) (λ y p q. omega only (q)) in
+    let ea = known.ea.is in
+    let eb = known.eb.is in
+    let ha = known.a.is in
+    let hb = known.b.is in
+    elim known.if-ea-b.branch [
+      inl way ↦
+        let hI : All (λ y. y < rb.0) IA =
+            all_mono (λ y. y ≤ ra.0 + ra.1) (λ y. y < rb.0) (λ y h. omega only (h, way.if-ea-b.is, ea, ha, hb)) IA iA in
+        let e : length (and XA XB) ≡ length (and XA' XB) =
+            ap (λ l. length (and l XB)) sA ∙ ap length (skip_first IA XA' XB rb.0 hI wB) in
+        rw (way.count-is, way.j-is, way.i-is, way.i.is) (omega only (la), omega only (lb), omega only (inv.2, e))
+    | inr way ↦ elim way.if-eb-a.branch [
+          inl w2 ↦
+            let hX : All (λ y. rb.0 + rb.1 < y) XA =
+                all_mono (λ z. ra.0 ≤ z) (λ y. rb.0 + rb.1 < y) (λ y h. omega only (h, w2.if-eb-a.is, eb, ha, hb)) XA wA in
+            let e : length (and XA XB) ≡ length (and XA XB') =
+                ap (λ l. length (and XA l)) sB ∙ ap length (drop_second XA IB XB' (rb.0 + rb.1) hX iB) in
+            rw (way.count-is, way.j-is, way.i-is, w2.count-is, w2.i-is, w2.j-is, w2.j.is)
+              (omega only (la), omega only (lb), omega only (inv.2, e))
+        | inr w2 ↦
+            let O = ov ra.0 (suc ra.1) rb.0 (suc rb.1) in
+            let hlo : ((ra.0 < rb.0) × (w2.if-a-b.lo ≡ rb.0)) ⊎ ((rb.0 ≤ ra.0) × (w2.if-a-b.lo ≡ ra.0)) =
+                elim w2.if-a-b.branch [
+                  inl w ↦ inl (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, hb))
+                | inr w ↦ inr (omega only (w.if-a-b.is, ha, hb), omega only (w.lo-is, ha))
+                ] in
+            let hhi : ((ra.0 + ra.1 < rb.0 + rb.1) × (w2.if-ea-eb.hi ≡ ra.0 + ra.1))
+                  ⊎ ((rb.0 + rb.1 ≤ ra.0 + ra.1) × (w2.if-ea-eb.hi ≡ rb.0 + rb.1)) =
+                elim w2.if-ea-eb.branch [
+                  inl w ↦ inl (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, ha, ea))
+                | inr w ↦ inr (omega only (w.if-ea-eb.is, ha, hb, ea, eb), omega only (w.hi-is, hb, eb))
+                ] in
+            let V = ovv ra.0 ra.1 rb.0 rb.1 w2.if-a-b.lo w2.if-ea-eb.hi (length (and IA IB))
+                (omega only (way.if-ea-b.is, ha, hb, ea)) (omega only (w2.if-eb-a.is, ha, hb, eb)) hlo hhi O in
+            let C : w2.count.result ≡ known.loop-i.count + length (and IA IB) = omega only (w2.count.is, V) in
+            let L : length (and XA XB) ≡ length (and (IA ++ XA') (IB ++ XB')) =
+                ap (λ l. length (and l XB)) sA ∙ ap (λ l. length (and (IA ++ XA') l)) sB in
+            let ascA = asc_drop rsA i okA in
+            let ascB = asc_drop rsB j okB in
+            let ascA' = asc_drop rsA (i + 1) okA in
+            let ascB' = asc_drop rsB (j + 1) okB in
+            elim w2.if-ea-eb-else-eb-a.branch [
+              inl w3 ↦
+                let hY : All (λ z. ra.0 + ra.1 < z) XB' =
+                    all_mono (λ z. suc (rb.0 + rb.1) < z) (λ z. ra.0 + ra.1 < z)
+                      (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, ea, eb, ha, hb)) XB' aB' in
+                let T = take_first IA XA' IB XB' (ra.0 + ra.1) iA hY in
+                let e2 : length (and XA' (IB ++ XB')) ≡ length (and XA' XB) = ap (λ l. length (and XA' l)) (sym sB) in
+                rw (way.count-is, way.j-is, way.i-is, w2.count-is, w2.i-is, w2.j-is, w3.i-is, w3.i.is, w3.j-is)
+                  (omega only (la), omega only (lb), omega only (inv.2, C, L, T, e2))
+            | inr w3 ↦ elim w3.if-eb-ea.branch [
+                  inl w4 ↦
+                    let hY : All (λ z. rb.0 + rb.1 < z) XA' =
+                        all_mono (λ z. suc (ra.0 + ra.1) < z) (λ z. rb.0 + rb.1 < z)
+                          (λ z h. omega only (h, w4.if-eb-ea.is, ea, eb, ha, hb)) XA' aA' in
+                    let c1 = lc XA XB ascA ascB in
+                    let L2 : length (and XB XA) ≡ length (and (IB ++ XB') (IA ++ XA')) =
+                        ap (λ l. length (and l XA)) sB ∙ ap (λ l. length (and (IB ++ XB') l)) sA in
+                    let T = take_first IB XB' IA XA' (rb.0 + rb.1) iB hY in
+                    let c2 = lc IB IA (interval_ascending rb.0 (suc rb.1)) (interval_ascending ra.0 (suc ra.1)) in
+                    let e2 : length (and XB' (IA ++ XA')) ≡ length (and XB' XA) = ap (λ l. length (and XB' l)) (sym sA) in
+                    let c3 = lc XB' XA ascB' ascA in
+                    rw (way.count-is, way.j-is, way.i-is, w2.count-is, w2.i-is, w2.j-is, w3.i-is, w3.j-is,
+                        w4.i-is, w4.j-is, w4.j.is)
+                      (omega only (la), omega only (lb), omega only (inv.2, C, c1, L2, T, c2, e2, c3))
+                | inr w4 ↦
+                    let hY : All (λ z. ra.0 + ra.1 < z) XB' =
+                        all_mono (λ z. suc (rb.0 + rb.1) < z) (λ z. ra.0 + ra.1 < z)
+                          (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, w4.if-eb-ea.is, ea, eb, ha, hb)) XB' aB' in
+                    let T = take_first IA XA' IB XB' (ra.0 + ra.1) iA hY in
+                    let hX : All (λ y. rb.0 + rb.1 < y) XA' =
+                        all_mono (λ z. suc (ra.0 + ra.1) < z) (λ y. rb.0 + rb.1 < y)
+                          (λ z h. omega only (h, w3.if-ea-eb-else-eb-a.is, w4.if-eb-ea.is, ea, eb, ha, hb)) XA' aA' in
+                    let e2 : length (and XA' (IB ++ XB')) ≡ length (and XA' XB') =
+                        ap length (drop_second XA' IB XB' (rb.0 + rb.1) hX iB) in
+                    rw (way.count-is, way.j-is, way.i-is, w2.count-is, w2.i-is, w2.j-is, w3.i-is, w3.j-is,
+                        w4.i-is, w4.i.is, w4.j-is, w4.j.is)
+                      (omega only (la), omega only (lb), omega only (inv.2, C, L, T, e2))
+                ]
+            ]
+        ]
+    ]
+
+pub run-impl-RunStore-and_len_merge-returns {𝓁} : run-impl-RunStore-and_len_merge-returns-goal {𝓁}
+run-impl-RunStore-and_len_merge-returns known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let inv = known.loop-i.invariant in
+    let XA = runs_values (drop known.loop-i.i rsA) in
+    let XB = runs_values (drop known.loop-i.j rsB) in
+    let rest : length (and XA XB) ≡ 0 = elim known.not-then-i-len.branch [
+        inl w ↦
+          let d : drop known.loop-i.i rsA ≡ [] = drop_of_length-le rsA (omega only (w.if-i-len.is, known.len-2.ensures.value)) in
+          ap (λ l. length (and (runs_values l) XB)) d
+      | inr w ↦
+          let d : drop known.loop-i.j rsB ≡ [] =
+              drop_of_length-le rsB (omega only (w.if-j-len.is, w.len-then-i-len.ensures.value)) in
+          ap (λ l. length (and XA (runs_values l))) d ∙ ap length (and_nil XA)
+      ] in
+    let sa : values known.args.self.now ≡ runs_values rsA = ap values known.fields_of-self.is in
+    let sb : values known.args.other.now ≡ runs_values rsB = ap values known.fields_of-other.is in
+    omega only (inv.2, rest) ∙ ap (λ l. length (and l (runs_values rsB))) (sym sa)
+    ∙ ap (λ l. length (and (values known.args.self.now) l)) (sym sb)

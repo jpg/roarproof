@@ -349,17 +349,11 @@ container-impl-Container-and_len-returns-clause-values known =
                 (known.fields_of-other.is ∙ w2.in-Array-store-3.is) (way.value-is ∙ w2.value-is)
                 w2.count_in-in-Array-2.ensures.value
           | inr w2 ↦ elim w2 [
-              inl w3 ↦ elim w3.if-runs_cheap.branch [
-                  inl w4 ↦
-                    direct S O way.in-Run-store.field-0 w3.in-Run-store-2.field-0 known.match-store.value
-                      w4.and_len_runs.result
-                      (known.fields_of-self.is ∙ way.in-Run-store.is) (known.fields_of-other.is ∙ w3.in-Run-store-2.is)
-                      (way.value-is ∙ w3.value-is ∙ w4.value-is) w4.and_len_runs.ensures.value
-                | inr w4 ↦
-                    direct S O way.in-Run-store.field-0 O known.match-store.value w4.count_in-else-runs_cheap.result
-                      (known.fields_of-self.is ∙ way.in-Run-store.is) refl
-                      (way.value-is ∙ w3.value-is ∙ w4.value-is) w4.count_in-else-runs_cheap.ensures.value
-                ]
+              inl w3 ↦
+                direct S O way.in-Run-store.field-0 w3.in-Run-store-2.field-0 known.match-store.value
+                  w3.and_len_merge.result
+                  (known.fields_of-self.is ∙ way.in-Run-store.is) (known.fields_of-other.is ∙ w3.in-Run-store-2.is)
+                  (way.value-is ∙ w3.value-is) w3.and_len_merge.ensures.value
             | inr w3 ↦
                 direct S O way.in-Run-store.field-0 w3.in-Bitset-store-2.field-0 known.match-store.value
                   w3.count_in_bits-in-Bitset.result
@@ -424,16 +418,10 @@ container-impl-Container-and_len-returns-clause-bound known =
                   (known.fields_of-other.is ∙ w2.in-Array-store-3.is) (way.value-is ∙ w2.value-is)
                   w2.count_in-in-Array-2.ensures.value
             | inr w2 ↦ elim w2 [
-                inl w3 ↦ elim w3.if-runs_cheap.branch [
-                    inl w4 ↦
-                      direct S O way.in-Run-store.field-0 w3.in-Run-store-2.field-0 v w4.and_len_runs.result
-                        (known.fields_of-self.is ∙ way.in-Run-store.is) (known.fields_of-other.is ∙ w3.in-Run-store-2.is)
-                        (way.value-is ∙ w3.value-is ∙ w4.value-is) w4.and_len_runs.ensures.value
-                  | inr w4 ↦
-                      direct S O way.in-Run-store.field-0 O v w4.count_in-else-runs_cheap.result
-                        (known.fields_of-self.is ∙ way.in-Run-store.is) refl
-                        (way.value-is ∙ w3.value-is ∙ w4.value-is) w4.count_in-else-runs_cheap.ensures.value
-                  ]
+                inl w3 ↦
+                  direct S O way.in-Run-store.field-0 w3.in-Run-store-2.field-0 v w3.and_len_merge.result
+                    (known.fields_of-self.is ∙ way.in-Run-store.is) (known.fields_of-other.is ∙ w3.in-Run-store-2.is)
+                    (way.value-is ∙ w3.value-is) w3.and_len_merge.ensures.value
               | inr w3 ↦
                   direct S O way.in-Run-store.field-0 w3.in-Bitset-store-2.field-0 v w3.count_in_bits-in-Bitset.result
                     (known.fields_of-self.is ∙ way.in-Run-store.is) (known.fields_of-other.is ∙ w3.in-Bitset-store-2.is)
