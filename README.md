@@ -153,6 +153,15 @@ shortens the fixed header by 4 bytes. The file **grows by 122 bytes**
 (`128 − 4 − 2`). Picking the smallest container every time can make a
 larger file.
 
+It can go the other way too. A bitmap of a single ID takes 18 bytes with an
+array container: 8 for the cookie and the count, 4 for the descriptive header,
+4 for the offset and 2 for the value. As a run container it takes **15**, even
+though the run (6 bytes) is larger than the array (2). The run cookie carries
+the count inside it and has no offset header below four containers, which
+saves 7 bytes. A library that picks each container on its own, as CRoaring's
+`run_optimize` does, writes the 18-byte file. The
+[design notes](docs/design/direct-encoder.md) work through more cases.
+
 AVX2 could spot gaps by comparing eight 32-bit IDs with their predecessors
 at once. We'd have to prove the loop handles the last partial vector without
 reading past the end, and splits runs at block boundaries even when the IDs
