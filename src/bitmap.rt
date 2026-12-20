@@ -60,8 +60,20 @@ impl RoaringBitmap {
         }
         ensures bound { elim result [ Ok i ↦ i < length self.now | Err i ↦ i ≤ length self.now ] }
     {
+        let n = self.entries.len();
+        // Values that come in order land at or after the last entry: check it
+        // first.
+        if n > 0 {
+            let last = self.entries[n - 1].0;
+            if last < key {
+                return Err(n);
+            }
+            if last == key {
+                return Ok(n - 1);
+            }
+        }
         let mut lo = 0;
-        let mut hi = self.entries.len();
+        let mut hi = n;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let k = self.entries[mid].0;

@@ -89,8 +89,20 @@ impl ArrayStore {
             ]
         }
     {
+        let n = self.vals.len();
+        // Values that come in order go at or after the last value: check it
+        // first.
+        if n > 0 {
+            let last = self.vals[n - 1];
+            if last < x {
+                return Err(n);
+            }
+            if last == x {
+                return Ok(n - 1);
+            }
+        }
         let mut lo = 0;
-        let mut hi = self.vals.len();
+        let mut hi = n;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let v = self.vals[mid];

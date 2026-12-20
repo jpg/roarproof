@@ -13,6 +13,11 @@ from Rattle.roarproof.crate.needs use
     bitmap-impl-RoaringBitmap-search-loop-lo-init-goal, bitmap-impl-RoaringBitmap-search-loop-lo-preserved-goal,
     bitmap-impl-RoaringBitmap-search-returns-else-key-k-clause-found-goal,
     bitmap-impl-RoaringBitmap-search-returns-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing-goal,
+    bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-missing-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-clause-member-goal,
+    array-impl-ArrayStore-search-returns-then-last-x-2-clause-found-goal,
     array-impl-ArrayStore-search-loop-lo-init-goal, array-impl-ArrayStore-search-loop-lo-preserved-goal,
     array-impl-ArrayStore-search-returns-else-x-v-clause-found-goal,
     array-impl-ArrayStore-search-returns-clause-missing-goal, array-impl-ArrayStore-search-returns-clause-member-goal
@@ -87,9 +92,42 @@ after_of x (y ∷ rest) (suc lo) h a =
 pub bitmap-impl-RoaringBitmap-search-loop-lo-init {𝓁} : bitmap-impl-RoaringBitmap-search-loop-lo-init-goal {𝓁}
 bitmap-impl-RoaringBitmap-search-loop-lo-init known =
     let es = known.fields_of-self.entries in
-    let hl : known.len-hi.result ≡ length es = known.len-hi.ensures.value in
+    let hl : known.len-n.result ≡ length es = known.len-n.ensures.value in
     (omega, omega only (hl), tt,
-     past known.args.key (keys es) known.len-hi.result (omega only (hl, length_keys es)))
+     past known.args.key (keys es) known.len-n.result (omega only (hl, length_keys es)))
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-last-key-clause-missing known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let n = known.len-n.result in
+    let hl : n ≡ length es = known.len-n.ensures.value in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es (n - 1) ≡ Some ev = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fk : get_elem? (keys es) (n - 1) ≡ Some ev.0 = keys_at es (n - 1) ev fe in
+    let b : Below x (n - 1 + 1) (keys es) = lo_step x (keys es) (n - 1) ev.0 asc fk known.if-last-key.is in
+    let ni : n ≡ i = grind only (e) in
+    let at : n - 1 + 1 ≡ i = omega only (known.if-n-gt0.is, ni) in
+    let len : length (keys es) ≡ i = length_keys es ∙ omega only (hl, ni) in
+    rw ks (subst (λ k. Below x k (keys es)) at b, inl len)
+
+pub bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found {𝓁}
+    : bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found-goal {𝓁}
+bitmap-impl-RoaringBitmap-search-returns-then-last-key-2-clause-found known = λ i e.
+    let es = known.fields_of-self.entries in
+    let x = known.args.key in
+    let n = known.len-n.result in
+    let asc : Ascending (keys es) = known.invariant_of-self.ok.0 in
+    let ev = known.element-value.value in
+    let ks : keys known.args.self.now ≡ keys es = ap keys known.fields_of-self.is in
+    let fe : get_elem? es (n - 1) ≡ Some ev = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fk : get_elem? (keys es) (n - 1) ≡ Some x =
+        keys_at es (n - 1) ev fe ∙ ap Some known.if-last-key-then-n-gt0.is in
+    let same : n - 1 ≡ i = grind only (e) in
+    rw (ks, sym same) (found_below x (keys es) (n - 1) asc fk, fk)
 
 pub bitmap-impl-RoaringBitmap-search-loop-lo-preserved {𝓁} : bitmap-impl-RoaringBitmap-search-loop-lo-preserved-goal {𝓁}
 bitmap-impl-RoaringBitmap-search-loop-lo-preserved known =
@@ -242,8 +280,55 @@ run-impl-RunStore-search-returns-clause-sorted known =
 pub array-impl-ArrayStore-search-loop-lo-init {𝓁} : array-impl-ArrayStore-search-loop-lo-init-goal {𝓁}
 array-impl-ArrayStore-search-loop-lo-init known =
     let vals = known.fields_of-self.vals in
-    let hl : known.len-hi.result ≡ length vals = known.len-hi.ensures.value in
-    (omega, omega only (hl), tt, past known.args.x vals known.len-hi.result (omega only (hl)))
+    let hl : known.len-n.result ≡ length vals = known.len-n.ensures.value in
+    (omega, omega only (hl), tt, past known.args.x vals known.len-n.result (omega only (hl)))
+
+-- Past the last value of an ascending list.
+pub past_last : (x : ℕ) (s : List ℕ) (n v : ℕ) → Ascending s → n ≡ length s → 0 < n
+    → get_elem? s (n - 1) ≡ Some v → v < x → Below x n s × After x n s
+past_last x s n v asc hl pos fv lt =
+    let b : Below x (n - 1 + 1) s = lo_step x s (n - 1) v asc fv lt in
+    let at : n - 1 + 1 ≡ n = omega only (pos) in
+    (subst (λ k. Below x k s) at b, inl (sym hl))
+
+pub array-impl-ArrayStore-search-returns-then-last-x-clause-missing {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-clause-missing-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-clause-missing known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let n = known.len-n.result in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let ni : n ≡ i = grind only (e) in
+    rw (vs, sym ni)
+      (past_last known.args.x vals n known.element-value.value known.invariant_of-self.sorted.0
+        known.len-n.ensures.value known.if-n-gt0.is fv known.if-last-x.is)
+
+pub array-impl-ArrayStore-search-returns-then-last-x-clause-member {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-clause-member-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-clause-member known =
+    let vals = known.fields_of-self.vals in
+    let n = known.len-n.result in
+    let asc : Ascending vals = known.invariant_of-self.sorted.0 in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let p = past_last known.args.x vals n known.element-value.value asc
+        known.len-n.ensures.value known.if-n-gt0.is fv known.if-last-x.is in
+    rw vs (after_absent known.args.x vals n asc p.0 p.1)
+
+pub array-impl-ArrayStore-search-returns-then-last-x-2-clause-found {𝓁}
+    : array-impl-ArrayStore-search-returns-then-last-x-2-clause-found-goal {𝓁}
+array-impl-ArrayStore-search-returns-then-last-x-2-clause-found known = λ i e.
+    let vals = known.fields_of-self.vals in
+    let x = known.args.x in
+    let n = known.len-n.result in
+    let vs : values known.args.self.now ≡ vals = ap values known.fields_of-self.is in
+    let fv : get_elem? vals (n - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let fx : get_elem? vals (n - 1) ≡ Some x = fv ∙ ap Some known.if-last-x-then-n-gt0.is in
+    let same : n - 1 ≡ i = grind only (e) in
+    rw (vs, sym same) (found_below x vals (n - 1) known.invariant_of-self.sorted.0 fx, fx)
 
 pub array-impl-ArrayStore-search-loop-lo-preserved {𝓁} : array-impl-ArrayStore-search-loop-lo-preserved-goal {𝓁}
 array-impl-ArrayStore-search-loop-lo-preserved known =
