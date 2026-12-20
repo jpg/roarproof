@@ -554,6 +554,19 @@ impl Container {
         }
         self.check();
         other.check();
+        match &self.store {
+            Store::Run(p) => match &other.store {
+                Store::Run(q) => {
+                    let r = p.or_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
         if Container::dense(self, other) {
             let x = self.to_bitset_store();
             let y = other.to_bitset_store();
