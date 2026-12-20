@@ -182,6 +182,39 @@ impl ArrayStore {
         }
     }
 
+    /// The values in both arrays, merged straight from the two stores.
+    pub(crate) fn and_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.and (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::and(&self.vals, &other.vals)
+    }
+
+    /// The values in this array and not in `other`, merged straight from the
+    /// two stores.
+    pub(crate) fn andnot_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::andnot(&self.vals, &other.vals)
+    }
+
+    /// The values in either array, merged straight from the two stores.
+    pub(crate) fn or_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.or (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::or(&self.vals, &other.vals)
+    }
+
+    /// The values in exactly one array, merged straight from the two stores.
+    pub(crate) fn xor_vec(&self, other: &ArrayStore) -> Vec<u16>
+        ensures values { result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
+        ensures sorted { specs.Ascending result }
+    {
+        crate::merge::xor(&self.vals, &other.vals)
+    }
+
     /// How many values both arrays hold: one walk over both, allocating
     /// nothing.
     pub(crate) fn and_len(&self, other: &ArrayStore) -> usize

@@ -408,6 +408,10 @@ impl Container {
                     return Container::from_bitset(x.and(&y));
                 }
             },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.and_vec(b)),
+                _ => {}
+            },
             _ => {}
         }
         match &other.store {
@@ -487,7 +491,10 @@ impl Container {
                     return Container::from_bitset(x.andnot(&y));
                 }
             },
-            Store::Array(_) => return Container::keep_out(self, other),
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.andnot_vec(b)),
+                _ => return Container::keep_out(self, other),
+            },
             _ => {}
         }
         match &other.store {
@@ -524,6 +531,10 @@ impl Container {
                     return Container::from_bitset(x.or(&y));
                 }
             },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.or_vec(b)),
+                _ => {}
+            },
             _ => {}
         }
         match &other.store {
@@ -559,6 +570,10 @@ impl Container {
                     let y = other.to_bitset_store();
                     return Container::from_bitset(x.xor(&y));
                 }
+            },
+            Store::Array(a) => match &other.store {
+                Store::Array(b) => return Container::from_sorted(a.xor_vec(b)),
+                _ => {}
             },
             _ => {}
         }
