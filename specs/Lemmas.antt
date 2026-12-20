@@ -16,3 +16,4 @@ pub mod Optimize
 pub mod Merge
 pub mod MergeAt
 pub mod Values
+pub mod Bitmap
