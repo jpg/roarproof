@@ -9,3 +9,4 @@ pub mod Arrays
 pub mod Bits
 pub mod Runs
 pub mod RunEdits
+pub mod RunRemove
