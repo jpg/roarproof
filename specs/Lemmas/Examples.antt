@@ -1,0 +1,180 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Small buffers, written by hand from the format spec, checked by `refl`
+-- against the sets that they hold. Bytes are in decimal; each comment gives
+-- them in hex as well.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, None, Some, [], refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.roarproof.specs.Containers use Bitmap, array, bitmap_values, bitset, interval, run
+from Rattle.roarproof.specs.Format use decode, decoded, encode, valid
+
+-- With SERIAL_COOKIE (12347): a run container and an array container.
+-- The set {10, 11, 12, 65541}: key 0 holds the run 10..12, key 1 holds 5.
+abbrev pub with_runs : List ℕ
+with_runs = [
+    -- cookie: 12347 | ((2 - 1) << 16) = 0x0001303b, little endian 3b 30 01 00
+    59, 48, 1, 0,
+    -- run flags, (2 + 7) / 8 = 1 byte: bit 0 set, container 0 is a run container
+    1,
+    -- descriptive header: key 0 (00 00), cardinality - 1 = 2 (02 00)
+    0, 0, 2, 0,
+    -- key 1 (01 00), cardinality - 1 = 0 (00 00)
+    1, 0, 0, 0,
+    -- no offset header: 2 containers, fewer than NO_OFFSET_THRESHOLD = 4
+    -- container 0, a run container: 1 run (01 00), start 10 (0a 00), length - 1 = 2 (02 00)
+    1, 0, 10, 0, 2, 0,
+    -- container 1, an array container (cardinality 1 ≤ 4096, run flag clear): 5 (05 00)
+    5, 0 ]
+
+abbrev pub with_runs_bitmap : Bitmap
+with_runs_bitmap = [ (0, run [ (10, 2) ]), (1, array [ 5 ]) ]
+
+pub with_runs_decodes : decode with_runs ≡ Some with_runs_bitmap
+with_runs_decodes = refl
+
+pub with_runs_valid : valid with_runs
+with_runs_valid = (with_runs_bitmap, refl)
+
+pub with_runs_set : bitmap_values (decoded with_runs with_runs_valid) ≡ [ 10, 11, 12, 65541 ]
+unfolding with_runs_valid
+with_runs_set = refl
+
+pub with_runs_encodes : encode with_runs_bitmap ≡ with_runs
+with_runs_encodes = refl
+
+-- With SERIAL_COOKIE_NO_RUNCONTAINER (12346): two array containers.
+-- The set {3, 7, 196607}: key 0 holds 3 and 7, key 2 holds 65535.
+abbrev pub without_runs : List ℕ
+without_runs = [
+    -- cookie: 12346 = 0x0000303a, little endian 3a 30 00 00
+    58, 48, 0, 0,
+    -- number of containers, 32 bits: 2 (02 00 00 00)
+    2, 0, 0, 0,
+    -- descriptive header: key 0 (00 00), cardinality - 1 = 1 (01 00)
+    0, 0, 1, 0,
+    -- key 2 (02 00), cardinality - 1 = 0 (00 00)
+    2, 0, 0, 0,
+    -- offset header, always there with this cookie. The headers take
+    -- 4 + 4 + 2 * 4 + 2 * 4 = 24 bytes, so container 0 starts at 24 (18 00 00 00)
+    24, 0, 0, 0,
+    -- and container 1 at 24 + 2 * 2 = 28 (1c 00 00 00)
+    28, 0, 0, 0,
+    -- container 0, an array container: 3 (03 00), 7 (07 00)
+    3, 0, 7, 0,
+    -- container 1, an array container: 65535 (ff ff)
+    255, 255 ]
+
+abbrev pub without_runs_bitmap : Bitmap
+without_runs_bitmap = [ (0, array [ 3, 7 ]), (2, array [ 65535 ]) ]
+
+pub without_runs_decodes : decode without_runs ≡ Some without_runs_bitmap
+without_runs_decodes = refl
+
+pub without_runs_valid : valid without_runs
+without_runs_valid = (without_runs_bitmap, refl)
+
+pub without_runs_set : bitmap_values (decoded without_runs without_runs_valid) ≡ [ 3, 7, 196607 ]
+unfolding without_runs_valid
+without_runs_set = refl
+
+pub without_runs_encodes : encode without_runs_bitmap ≡ without_runs
+without_runs_encodes = refl
+
+-- The spec's own "Worked example": 5, 10, 1000 and [131072, 131172).
+abbrev pub worked_example : List ℕ
+worked_example = [
+    59, 48, 1, 0,       -- 3b 30 01 00   cookie: 12347 | ((2 - 1) << 16)
+    2,                  -- 02            run flags: container 1 is a run container
+    0, 0, 2, 0,         -- 00 00 02 00   key 0, cardinality - 1 = 2
+    2, 0, 99, 0,        -- 02 00 63 00   key 2, cardinality - 1 = 99
+    5, 0, 10, 0, 232, 3, -- 05 00 0a 00 e8 03   array container: 5, 10, 1000
+    1, 0, 0, 0, 99, 0 ] -- 01 00 00 00 63 00   run container: 1 run, start 0, length - 1 = 99
+
+abbrev pub worked_example_bitmap : Bitmap
+worked_example_bitmap = [ (0, array [ 5, 10, 1000 ]), (2, run [ (0, 99) ]) ]
+
+pub worked_example_decodes : decode worked_example ≡ Some worked_example_bitmap
+worked_example_decodes = refl
+
+pub worked_example_set :
+    bitmap_values worked_example_bitmap ≡ [ 5, 10, 1000 ] ++ interval 131072 100
+worked_example_set = refl
+
+pub worked_example_encodes : encode worked_example_bitmap ≡ worked_example
+worked_example_encodes = refl
+
+-- The empty bitmap: SERIAL_COOKIE_NO_RUNCONTAINER and no containers.
+pub empty_encodes : encode [] ≡ [ 58, 48, 0, 0, 0, 0, 0, 0 ]
+empty_encodes = refl
+
+pub empty_decodes : decode [ 58, 48, 0, 0, 0, 0, 0, 0 ] ≡ Some []
+empty_decodes = refl
+
+-- Buffers that are refused.
+
+-- Neither cookie.
+pub bad_cookie : decode [ 0, 0, 0, 0, 0, 0, 0, 0 ] ≡ None
+bad_cookie = refl
+
+-- A byte after the bitmap.
+pub trailing_byte : decode (without_runs ++ [ 0 ]) ≡ None
+trailing_byte = refl
+
+-- One byte short.
+pub truncated : decode [ 58, 48, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 24, 0, 0, 0, 28, 0, 0, 0,
+    3, 0, 7, 0, 255 ] ≡ None
+truncated = refl
+
+-- The first offset says 25, but container 0 starts at 24.
+pub wrong_offset : decode [ 58, 48, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 25, 0, 0, 0, 28, 0, 0, 0,
+    3, 0, 7, 0, 255, 255 ] ≡ None
+wrong_offset = refl
+
+-- An array container that is not sorted: 7, then 3.
+pub unsorted_array : decode [ 58, 48, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 24, 0, 0, 0, 28, 0, 0, 0,
+    7, 0, 3, 0, 255, 255 ] ≡ None
+unsorted_array = refl
+
+-- Keys out of order: key 2 before key 0.
+pub unsorted_keys : decode [ 58, 48, 0, 0, 2, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 24, 0, 0, 0, 28, 0, 0, 0,
+    3, 0, 7, 0, 255, 255 ] ≡ None
+unsorted_keys = refl
+
+-- A run container whose cardinality in the header (2 + 1 = 3) is not that of
+-- its runs (one run of 2 values).
+pub wrong_run_cardinality : decode [ 59, 48, 0, 0, 1, 0, 0, 2, 0, 1, 0, 10, 0, 1, 0 ] ≡ None
+wrong_run_cardinality = refl
+
+-- Two runs that touch: 10..11 and 12..12.
+pub adjacent_runs : decode [ 59, 48, 0, 0, 1, 0, 0, 2, 0, 2, 0, 10, 0, 1, 0, 12, 0, 0, 0 ] ≡ None
+adjacent_runs = refl
+
+-- The same runs with a gap: 10..11 and 13..13.
+pub separate_runs : decode [ 59, 48, 0, 0, 1, 0, 0, 2, 0, 2, 0, 10, 0, 1, 0, 13, 0, 0, 0 ]
+    ≡ Some [ (0, run [ (10, 1), (13, 0) ]) ]
+separate_runs = refl
+
+-- An entry that is no byte.
+pub not_a_byte : decode [ 58, 48, 0, 0, 0, 0, 0, 256 ] ≡ None
+not_a_byte = refl
+
+-- A bitset container, too long to write by hand: 4,097 values, so more than
+-- an array container may hold. Words 0 to 63 have all 64 bits set (values 0 to
+-- 4095), word 64 has bit 0 set (value 4096), and the other 959 words are 0.
+
+abbrev pub copies : ℕ → ℕ → List ℕ
+copies zero _ = []
+copies (suc n) w = w ∷ copies n w
+
+abbrev pub bitset_words : List ℕ
+bitset_words = copies 64 18446744073709551615 ++ [ 1 ] ++ copies 959 0
+
+abbrev pub bitset_bitmap : Bitmap
+bitset_bitmap = [ (7, bitset bitset_words) ]
+
+pub bitset_round_trip : decode (encode bitset_bitmap) ≡ Some bitset_bitmap
+bitset_round_trip = refl
+
+pub bitset_set : bitmap_values bitset_bitmap ≡ interval 458752 4097
+bitset_set = refl
