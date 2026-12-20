@@ -12,7 +12,7 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.crate.needs use
     container-impl-Container-keep_in-loop-i-preserved-goal, container-impl-Container-keep_in-from_sorted-requires-goal,
     container-impl-Container-keep_in-returns-clause-values-goal,
-    container-impl-Container-and-returns-then-is_array-2-clause-values-goal
+    container-impl-Container-and-returns-then-not-self_array-clause-values-goal
 from Rattle.roarproof.specs.Containers use values
 from Rattle.roarproof.specs.Lemmas.Containers use container_wf
 from Rattle.roarproof.specs.Lemmas.FastPaths use and_comm, filter_keep, filter_skip
@@ -71,10 +71,10 @@ container-impl-Container-keep_in-returns-clause-values known =
         (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
         known.to_vec-vals.ensures.value
 
-pub container-impl-Container-and-returns-then-is_array-2-clause-values {𝓁}
-    : container-impl-Container-and-returns-then-is_array-2-clause-values-goal {𝓁}
-container-impl-Container-and-returns-then-is_array-2-clause-values known =
-    known.keep_in-then-is_array.ensures.values
+pub container-impl-Container-and-returns-then-not-self_array-clause-values {𝓁}
+    : container-impl-Container-and-returns-then-not-self_array-clause-values-goal {𝓁}
+container-impl-Container-and-returns-then-not-self_array-clause-values known =
+    known.keep_in-then-not-self_array.ensures.values
     ∙ and_comm (values known.args.other.now) (values known.args.self.now)
-        (container_wf known.args.other.now known.check-then-is_array.ensures.ok).0
+        (container_wf known.args.other.now known.check-then-not-self_array.ensures.ok).0
         (container_wf known.args.self.now known.check.ensures.ok).0
