@@ -12,9 +12,11 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true,
-    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+    ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
 from Rattle.roarproof.specs.Containers use
-    Bitmap, BitmapOk, Container, array, bitmap_values, bitset, keys, run, values, words_values
+    Bitmap, BitmapOk, Container, array, bitmap_values, bitset, keys, run, runs_values, values,
+    words_values
+from Rattle.roarproof.specs.Model use contains, filter
 
 -- "Throughout, we use the following constants"
 abbrev pub serial_cookie_no_runcontainer : ℕ
@@ -187,9 +189,15 @@ bitset_container card bytes = then (many 1024 u64 bytes) (λ ws.
 -- starting index of the run followed by the length of the run minus 1."
 -- READING: a run may not go past 65535, runs may not touch either (the next
 -- starts at least two past the end of the one before), and the cardinality in
--- the descriptive header must be the number of values in the runs. "readers
--- must still accept run containers with more than 2047 runs", so there is no
--- limit on their number.
+-- the descriptive header must be the number of values in the runs. The spec
+-- does not say whether touching runs are allowed, but the reference libraries
+-- all reject them when they validate a buffer: CRoaring with "run start equal
+-- to last end, should have combined" (`src/containers/run.c` at commit
+-- `878e4bf8`), roaring-rs when a run starts at or before the previous end plus
+-- one (`roaring/src/bitmap/serialization.rs` at `59b85667`), and Java's
+-- `RunContainer.validate` likewise (at `f0995715`). "readers must still accept
+-- run containers with more than 2047 runs", so there is no limit on their
+-- number when reading; `encode` keeps to the limit (see `normalize`).
 abbrev pub run_container : ℕ → Reader Container
 run_container card bytes = then (u16 bytes) (λ n. then (many n.0 pair16 n.1) (λ rs.
     cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None))
@@ -328,11 +336,72 @@ abbrev pub containers_bytes : Bitmap → List ℕ
 containers_bytes [] = []
 containers_bytes (e ∷ rest) = container_bytes e.1 ++ containers_bytes rest
 
--- A bitmap with no run container takes SERIAL_COOKIE_NO_RUNCONTAINER, as the
--- spec asks of the empty bitmap and as "Isomorphism to its binary
--- representation" suggests; with a run container, SERIAL_COOKIE.
-abbrev pub encode : Bitmap → List ℕ
-encode bm =
+-- The writer limit on runs
+-- "Implementations should not produce run containers with more than 2047 runs.
+-- When an operation (such as adding or removing a value) would leave a run
+-- container with more than 2047 runs, implementations should convert it to an
+-- array container (if its cardinality is at most 4096) or to a bitset
+-- container." ("Recommended limit on the number of runs")
+-- READING: only this limit binds `encode`. The spec's looser advice that a run
+-- container "is only worthwhile if it is no larger than both" other kinds is
+-- not followed: `encode` keeps every run container of up to 2047 runs as it is.
+
+abbrev pub max_runs : ℕ
+max_runs = 2047
+
+abbrev pub ContainerWriterForm : Container → Type 0
+ContainerWriterForm (array _) = ⊤
+ContainerWriterForm (bitset _) = ⊤
+ContainerWriterForm (run rs) = length rs ≤ max_runs
+
+-- Every run container has at most 2047 runs.
+abbrev pub WriterForm : Bitmap → Type 0
+WriterForm [] = ⊤
+WriterForm (e ∷ rest) = ContainerWriterForm e.1 × WriterForm rest
+
+-- The word whose bits 0 to n - 1 stand for `base` to `base + n - 1`, each bit
+-- set when its value is in `vs`.
+abbrev pub pack_word : ℕ → ℕ → List ℕ → ℕ
+pack_word base zero vs = 0
+pack_word base (suc n) vs = cond (contains vs base) 1 0 + 2 * pack_word (suc base) n vs
+
+-- `n` words, the first for the values from `base`. Each word looks only at the
+-- values below its end, and passes on only those at or above it, so that a
+-- word scans a short list; this is only for speed, since both filters keep
+-- every value that a word stands for.
+abbrev pub pack_words : ℕ → ℕ → List ℕ → List ℕ
+pack_words base zero vs = []
+pack_words base (suc n) vs =
+    pack_word base 64 (filter (λ v. ltb v (base + 64)) vs)
+    ∷ pack_words (base + 64) n (filter (λ v. leb (base + 64) v) vs)
+
+-- The 1,024 words of the bitset container that holds the 16-bit values `vs`.
+abbrev pub to_bitset : List ℕ → List ℕ
+to_bitset vs = pack_words 0 1024 vs
+
+-- A run container of more than 2047 runs, as an array container if it holds at
+-- most 4096 values, else as a bitset container.
+abbrev pub normalize_runs : List (ℕ × ℕ) → Container
+normalize_runs rs =
+    cond (leb (length rs) max_runs) (run rs)
+      (let vs = runs_values rs in cond (leb (length vs) 4096) (array vs) (bitset (to_bitset vs)))
+
+abbrev pub normalize_container : Container → Container
+normalize_container (array vs) = array vs
+normalize_container (bitset ws) = bitset ws
+normalize_container (run rs) = normalize_runs rs
+
+-- The bitmap that `encode` writes: the same keys and values, in `WriterForm`.
+abbrev pub normalize : Bitmap → Bitmap
+normalize [] = []
+normalize (e ∷ rest) = (e.0, normalize_container e.1) ∷ normalize rest
+
+-- A bitmap, as it is. A bitmap with no run container takes
+-- SERIAL_COOKIE_NO_RUNCONTAINER, as the spec asks of the empty bitmap and as
+-- "Isomorphism to its binary representation" suggests; with a run container,
+-- SERIAL_COOKIE.
+abbrev pub write : Bitmap → List ℕ
+write bm =
     let n = length bm in
     cond (any (run_flags bm))
       (let flags = flag_bytes ((n + 7) / 8) (run_flags bm) in
@@ -344,21 +413,46 @@ encode bm =
       (le_bytes 4 serial_cookie_no_runcontainer ++ le_bytes 4 n ++ descriptive_bytes bm
         ++ offset_bytes (8 + 8 * n) bm ++ containers_bytes bm)
 
--- The two theorems that milestone 5 proves. Each is stated here, as a type,
+-- The encoder: a bitmap, with no run container of more than 2047 runs.
+abbrev pub encode : Bitmap → List ℕ
+encode bm = write (normalize bm)
+
+-- The three theorems that milestone 5 proves. Each is stated here, as a type,
 -- and not yet proved.
+--
+-- Why they need no hypothesis on size. The offset header stores where each
+-- container starts "using a 32-bit value", so every start must be below 2 ^ 32.
+-- `encode` writes `normalize bm`, in which every container takes at most 8,192
+-- bytes:
+--
+-- * an array container holds at most 4,096 values, 2 bytes each: 8,192;
+-- * a bitset container takes exactly 1,024 × 8 = 8,192;
+-- * a run container has at most 2,047 runs: 2 + 4 × 2,047 = 8,190.
+--
+-- `BitmapOk` gives strictly increasing 16-bit keys, so at most 65,536
+-- containers. The headers then take at most 4 (cookie) + 8,192 (run flags,
+-- (65,536 + 7) / 8 bytes) + 4 × 65,536 (descriptive) + 4 × 65,536 (offsets)
+-- = 532,484 bytes, and the last container starts at most at
+-- 532,484 + 65,535 × 8,192 = 537,395,204 < 2 ^ 32 = 4,294,967,296. The whole
+-- buffer takes at most 532,484 + 65,536 × 8,192 = 537,403,396 bytes.
+--
+-- Without `normalize` that was false. With 32,767 containers (keys 0 to
+-- 32,766), each of the 32,768 runs (0,0), (2,0), ..., (65534,0), the headers
+-- take 4 + 4,096 + 8 × 32,767 = 266,236 bytes and each container
+-- 2 + 4 × 32,768 = 131,074, so the last one starts at
+-- 266,236 + 32,766 × 131,074 = 2 ^ 32 + 69,624, `le_bytes 4` would write
+-- 69,624, and `decode` would refuse the buffer.
 
 -- What the encoder writes is valid, and decodes to the same set.
---
--- The offset header stores where each container starts "using a 32-bit
--- value", so a bitmap whose containers start at 2 ^ 32 or later has no valid
--- encoding with that header. This can only happen with run containers of more
--- than 2047 runs (65536 containers of up to 8192 bytes each start below
--- 2 ^ 32), which the spec recommends writers not to produce. So the statement
--- is for encodings that fit in 2 ^ 32 bytes; without that it is false.
 abbrev pub EncodeIsValid : Type 0
 EncodeIsValid =
-    (bm : Bitmap) → BitmapOk bm → length (encode bm) ≤ 2 ^ 32
+    (bm : Bitmap) → BitmapOk bm
     → (v : valid (encode bm)) × (bitmap_values (decoded (encode bm) v) ≡ bitmap_values bm)
+
+-- A bitmap that keeps to the writer limit decodes back to itself, container
+-- for container.
+abbrev pub EncodeIsExact : Type 0
+EncodeIsExact = (bm : Bitmap) → BitmapOk bm → WriterForm bm → decode (encode bm) ≡ Some bm
 
 -- A valid buffer decodes to a well-formed bitmap.
 abbrev pub DecodeIsWellFormed : Type 0
