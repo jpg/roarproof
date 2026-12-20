@@ -26,6 +26,12 @@ from Rattle.roarproof.specs.Lemmas.Reading use seq, seq_none1, seq_none2, seq_so
 from native.List use get_elem?
 from std.Path use ap, subst, sym, ◌∙◌
 from native.Nat use mul-add, mul-one
+from Rattle.roarproof.specs.Format use decode, descriptive, header, offset_header
+from Rattle.roarproof.specs.Lemmas.Reading use
+    dec_bad, dec_more, dec_ok, decode_none1, decode_none2, decode_none3, decode_none4
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use length-take_of_le
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
 
 -- The bytes of a buffer, as the code sees them: each below 256.
 abbrev pub Bytes : List ℕ → Type 0
@@ -511,3 +517,132 @@ hdr_tuple s q n = (s, true, leb 4 s, q, q + n)
 pub run_hdr_at : (bs : List ℕ) (q s n : ℕ) → n ≡ (s + 7) / 8
     → at_hdr bs (Some (hdr_tuple s q n)) ≡ run_hdr_of bs q s
 run_hdr_at bs q s n e = ap (λ k. at_hdr bs (Some (hdr_tuple s q k))) e
+
+-- Validation: the offsets compared one at a time, as the walk goes.
+
+pub good_step : (has : Bool) (os ps : List ℕ) (i pos v : ℕ)
+    → get_elem? os i ≡ Some v → i ≤ length os → length ps ≡ i
+    → ((not has || same_list (take i os) ps) && (not has || eqb v pos))
+      ≡ (not has || same_list (take (i + 1) os) (ps ++ [ pos ]))
+good_step has os ps i pos v found le len =
+    let lt : length (take i os) ≡ length ps = length-take_of_le i os le ∙ sym len in
+    or_and has (same_list (take i os) ps) (eqb v pos)
+    ∙ ap (λ b. not has || b) (sym (same_snoc (take i os) ps v pos lt))
+    ∙ ap (λ l. not has || same_list l (ps ++ [ pos ])) (sym (take_next os i found))
+
+pub good_end : (has : Bool) (os ps : List ℕ) (i : ℕ) → length os ≤ i
+    → (not has || same_list (take i os) ps) ≡ (not has || same_list os ps)
+good_end has os ps i le = ap (λ l. not has || same_list l ps) (take_of_length-le os le)
+
+pub walk_view_some : (has : Bool) (os : List ℕ) (o : Option (List ((ℕ × Container) × ℕ) × List ℕ)) (g : Bool)
+    (y : List ℕ)
+    → walk_view has os o ≡ Some (g, y)
+    → (cs : List ((ℕ × Container) × ℕ)) × (o ≡ Some (cs, y)) × (g ≡ (not has || same_list os (positions cs)))
+walk_view_some has os None g y e = absurd (none_some (g, y) e)
+walk_view_some has os (Some r) g y e =
+    let s = some_inj (not has || same_list os (positions r.0), r.1) (g, y) e in
+    let p : Some r ≡ Some (r.0, y) = ap (λ w. Some (r.0, w)) (ap (λ t. t.1) s) in
+    (r.0, p, sym (ap (λ t. t.0) s))
+
+pub walk_view_none : (has : Bool) (os : List ℕ) (o : Option (List ((ℕ × Container) × ℕ) × List ℕ))
+    → walk_view has os o ≡ None → o ≡ None
+walk_view_none has os None e = refl
+walk_view_none has os (Some r) e = absurd (none_some (not has || same_list os (positions r.0), r.1) (sym e))
+
+-- The offset header, in place: its offsets, and where it ends.
+abbrev pub off_at : List ℕ → Bool → ℕ → ℕ → Option ℕ → Option (List ℕ × List ℕ)
+off_at bs has p2 count None = None
+off_at bs has p2 count (Some p3) = Some (cond has (vals_at (u32v bs) p2 4 count) [], drop p3 bs)
+
+abbrev pub OffFits : List ℕ → Bool → ℕ → ℕ → Option ℕ → Type 0
+OffFits bs has p2 count None = ⊤
+OffFits bs has p2 count (Some p3) = (p3 ≤ length bs) × (has ≡ true → p2 + 4 * count ≤ length bs)
+
+pub off_in : (bs : List ℕ) (p2 count : ℕ) → Bytes bs → p2 + 4 * count ≤ length bs
+    → off_at bs true p2 count (Some (p2 + 4 * count)) ≡ offset_header true count (drop p2 bs)
+off_in bs p2 count h le = sym (many_fixed u32 4 (u32v bs) bs (u32_fixed bs h) count p2 le)
+
+pub off_short : (bs : List ℕ) (p2 count : ℕ) → Bytes bs → p2 ≤ length bs → length bs < p2 + 4 * count
+    → off_at bs true p2 count None ≡ offset_header true count (drop p2 bs)
+off_short bs p2 count h le lt = sym (many_short u32 4 (u32v bs) bs (u32_fixed bs h) (u32_short bs h) count p2 le lt)
+
+pub off_cond : (has : Bool) (os ps : List ℕ)
+    → (not has || same_list (cond has os []) ps) ≡ (not has || same_list os ps)
+off_cond true os ps = refl
+off_cond false os ps = refl
+
+pub desc_in : (bs : List ℕ) (p1 count : ℕ) → Bytes bs → p1 + 4 * count ≤ length bs
+    → descriptive count (drop p1 bs) ≡ Some (vals_at (pairv bs) p1 4 count, drop (p1 + 4 * count) bs)
+desc_in bs p1 count h le = many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs h) count p1 le
+
+-- Each way validation can fail ...
+
+pub val_none1 : (bs : List ℕ) → None ≡ header bs → false ≡ is_some_b (decode bs)
+val_none1 bs e = ap is_some_b (sym (decode_none1 bs (sym e)))
+
+pub val_none2 : (bs : List ℕ) (h : Header) (p1 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 ≤ length bs → length bs < p1 + 4 * h.count → false ≡ is_some_b (decode bs)
+val_none2 bs h p1 B e le lt =
+    ap is_some_b (sym (decode_none2 bs h (drop p1 bs) e
+      (many_short pair16 4 (pairv bs) bs (pair16_fixed bs B) (pair16_short bs B) h.count p1 le lt)))
+
+pub val_none3 : (bs : List ℕ) (h : Header) (p1 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 + 4 * h.count ≤ length bs → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ None
+    → false ≡ is_some_b (decode bs)
+val_none3 bs h p1 B e le o =
+    ap is_some_b (sym (decode_none3 bs h (vals_at (pairv bs) p1 4 h.count) (drop p1 bs) (drop (p1 + 4 * h.count) bs)
+      e (desc_in bs p1 h.count B le) o))
+
+pub val_none4 : (bs : List ℕ) (h : Header) (os : List ℕ) (p1 p3 : ℕ) → Bytes bs → header bs ≡ Some (h, drop p1 bs)
+    → p1 + 4 * h.count ≤ length bs
+    → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ Some (os, drop p3 bs)
+    → containers (length bs) (vals_at (pairv bs) p1 4 h.count) h.runs (drop p3 bs) ≡ None
+    → false ≡ is_some_b (decode bs)
+val_none4 bs h os p1 p3 B e le o c =
+    ap is_some_b (sym (decode_none4 bs h (vals_at (pairv bs) p1 4 h.count) os (drop p1 bs)
+      (drop (p1 + 4 * h.count) bs) (drop p3 bs) e (desc_in bs p1 h.count B le) o c))
+
+-- ... and when it reads to the end.
+
+pub decode_at : (bs : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ))
+    (y1 y2 y3 : List ℕ) (q : ℕ) (b : Bool)
+    → header bs ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ Some (os, y3)
+    → containers (length bs) ds h.runs y3 ≡ Some (cs, drop q bs)
+    → (ascending_b (keys (entries cs)) && (not h.offsets || same_list os (positions cs))) ≡ b
+    → q ≤ length bs
+    → (b && eqb q (length bs)) ≡ is_some_b (decode bs)
+decode_at bs h ds os cs y1 y2 y3 q false e1 e2 e3 e4 c le =
+    ap is_some_b (sym (dec_bad bs h ds os cs y1 y2 y3 (drop q bs) e1 e2 e3 e4 c))
+decode_at bs h ds os cs y1 y2 y3 q true e1 e2 e3 e4 c le =
+    let cases : (q < length bs) ⊎ (q ≡ length bs) = omega in
+    elim cases [
+      inl lt ↦
+        (eqb-eq-false_iff q (length bs)).1 (λ e. omega)
+        ∙ ap is_some_b (sym (dec_more bs h ds os cs y1 y2 y3 q e1 e2 e3 e4 c lt))
+    | inr eq ↦
+        (eqb-eq-true_iff q (length bs)).1 eq
+        ∙ ap is_some_b (sym (dec_ok bs h ds os cs y1 y2 y3 q e1 e2 e3 e4 c (omega)))
+    ]
+
+pub validate_at : (bs : List ℕ) (h : Header) (os : List ℕ) (cs : List ((ℕ × Container) × ℕ)) (p1 p3 q : ℕ)
+    (a g : Bool)
+    → Bytes bs → header bs ≡ Some (h, drop p1 bs) → p1 + 4 * h.count ≤ length bs
+    → offset_header h.offsets h.count (drop (p1 + 4 * h.count) bs) ≡ Some (cond h.offsets os [], drop p3 bs)
+    → containers (length bs) (vals_at (pairv bs) p1 4 h.count) h.runs (drop p3 bs) ≡ Some (cs, drop q bs)
+    → a ≡ ascending_b (vals_at (u16v bs) p1 4 h.count)
+    → g ≡ (not h.offsets || same_list os (positions cs))
+    → q ≤ length bs
+    → ((a && g) && eqb q (length bs)) ≡ is_some_b (decode bs)
+validate_at bs h os cs p1 p3 q a g B e1 le e3 e4 ea eg lq =
+    let ds = vals_at (pairv bs) p1 4 h.count in
+    let ks : keys (entries cs) ≡ vals_at (u16v bs) p1 4 h.count =
+        containers_keys (length bs) ds h.runs (drop p3 bs) (drop q bs) cs e4 ∙ firsts_vals bs p1 4 h.count in
+    let c : (ascending_b (keys (entries cs)) && (not h.offsets || same_list (cond h.offsets os []) (positions cs)))
+            ≡ (a && g) =
+        ap (λ k. ascending_b k && (not h.offsets || same_list (cond h.offsets os []) (positions cs))) ks
+        ∙ ap (λ x. ascending_b (vals_at (u16v bs) p1 4 h.count) && x) (off_cond h.offsets os (positions cs))
+        ∙ ap (λ x. x && (not h.offsets || same_list os (positions cs))) (sym ea)
+        ∙ ap (λ x. a && x) (sym eg) in
+    decode_at bs h ds (cond h.offsets os []) cs (drop p1 bs) (drop (p1 + 4 * h.count) bs) (drop p3 bs) q (a && g)
+      e1 (desc_in bs p1 h.count B le) e3 e4 c lq

@@ -6,7 +6,7 @@
 
 use crate::serial::{both, read_u32};
 
-ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u32v, u64v, pairv, vals_at, at_pos, FitsAt, ends, flag_bits, at_hdr, HdrFits, FlagsFit, walk_view, is_some_b };
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u32v, u64v, pairv, vals_at, at_pos, FitsAt, ends, flag_bits, at_hdr, HdrFits, FlagsFit, walk_view, is_some_b, off_at, OffFits };
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs };
 ghost { from Prim.Native.Nat use suc };
 
@@ -256,4 +256,82 @@ pub fn run_header_at(bytes: &[u8], q: usize, cookie: u32) -> Option<(usize, bool
         return None;
     }
     Some((size, true, 4 <= size, q, q + nb))
+}
+
+/// `specs.offset_header`: where it ends, if it fits. Its offsets are the
+/// 32-bit values at `p2`, `p2 + 4`, ...
+pub fn offsets_end(bytes: &[u8], has: bool, p2: usize, count: usize) -> Option<usize>
+    requires { p2 ≤ length bytes.now }
+    requires { count ≤ 65536 }
+    ensures value { off_at bytes.now has p2 count result ≡ specs.offset_header has count (drop p2 bytes.now) }
+    ensures fits { OffFits bytes.now has p2 count result }
+{
+    if has {
+        if bytes.len() - p2 < 4 * count {
+            None
+        } else {
+            Some(p2 + 4 * count)
+        }
+    } else {
+        Some(p2)
+    }
+}
+
+/// `specs.containers` over the `count` entries of the descriptive header at
+/// `p1`, from `p3`: where the walk ends, and (with offsets at `p2`) whether
+/// each offset is where its container starts.
+pub fn walk_in(bytes: &[u8], has_runs: bool, flags_at: usize, has_offsets: bool, count: usize,
+               p1: usize, p2: usize, p3: usize) -> Option<(bool, usize)>
+    requires { p1 + 4 * count ≤ length bytes.now }
+    requires { has_offsets ≡ true → p2 + 4 * count ≤ length bytes.now }
+    requires { p3 ≤ length bytes.now }
+    requires { FlagsFit has_runs flags_at count (length bytes.now) }
+    ensures value {
+        at bytes.now result
+        ≡ walk_view has_offsets (vals_at (u32v bytes.now) p2 4 count)
+            (specs.containers (length bytes.now) (vals_at (pairv bytes.now) p1 4 count)
+               (hdr_runs count (flag_bits bytes.now flags_at count) has_runs) (drop p3 bytes.now))
+    }
+    ensures fits { Fits bytes.now result }
+{
+    let mut pos = p3;
+    let mut good = true;
+    let mut i = 0;
+    while i < count {
+        let card = (u16_at(bytes, p1 + 4 * i + 2) as usize) + 1;
+        let run = flag_in(bytes, flags_at, has_runs, count, i);
+        match skip_container(bytes, pos, run, card) {
+            None => {
+                return None;
+            }
+            Some(q) => {
+                good = both(good, offset_matches(bytes, has_offsets, p2, i, pos));
+                pos = q;
+            }
+        }
+        i += 1;
+    }
+    Some((good, pos))
+}
+
+/// Whether `specs.decode` reads `bytes`, read in place.
+pub fn validate(bytes: &[u8]) -> bool
+    ensures { result ≡ is_some_b (specs.decode bytes.now) }
+{
+    match check_header(bytes) {
+        None => false,
+        Some((count, has_runs, has_offsets, flags_at, p1)) => {
+            if bytes.len() - p1 < 4 * count {
+                return false;
+            }
+            let p2 = p1 + 4 * count;
+            match offsets_end(bytes, has_offsets, p2, count) {
+                None => false,
+                Some(p3) => match walk_in(bytes, has_runs, flags_at, has_offsets, count, p1, p2, p3) {
+                    None => false,
+                    Some((good, end)) => both(both(ascending_at4(bytes, p1, count), good), end == bytes.len()),
+                },
+            }
+        }
+    }
 }

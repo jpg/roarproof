@@ -26,6 +26,22 @@ from Rattle.roarproof.crate.needs use
 from Rattle.roarproof.specs.Lemmas.InPlace use
     bit_of, flag_bit, flag_bits, run_hdr_at, run_hdr_in2, run_hdr_of, run_hdr_short
 from Rattle.roarproof.specs.Lemmas.Reading use flag_off, flag_true
+from Rattle.roarproof.crate.needs use
+    inplace-walk_in-loop-i-preserved-goal, inplace-walk_in-returns-in-None-goal, inplace-walk_in-returns-goal
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    ends, fits_at_some, good_end, good_step, u32v, walk_in_end, walk_in_none, walk_in_step, walk_view
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
+from Rattle.roarproof.specs.Format use container, containers, first_flag, positions, same_list
+from native.List use length-append
+from RattleGenerated.Prelude use not, ◌||◌, ◌&&◌, take, refl
+from Rattle.roarproof.crate.needs use
+    inplace-offsets_end-returns-goal, inplace-validate-returns-then-len-count-goal, inplace-validate-returns-goal
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    HdrFits, at_hdr, off_at, off_in, off_short, val_none1, val_none2, val_none3, val_none4, validate_at,
+    walk_view_none, walk_view_some
+from Rattle.roarproof.specs.Lemmas.Reading use Fits, at
+from Rattle.roarproof.specs.Format use Header, header, offset_header
+from RattleGenerated.Prelude use cond, eqb
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
 from Rattle.roarproof.specs.Lemmas.InPlace use byte, byte_eq, pairv, u16v, u64v, vals_at, vals_get, vals_length
 from Rattle.roarproof.specs.Lemmas.Reading use
@@ -320,3 +336,200 @@ inplace-run_header_at-returns known =
     run_hdr_at bs q known.size.result known.nb.result ni
     ∙ ap (run_hdr_of bs q) (let e : known.size.result ≡ suc (c / 65536) = omega in e)
     ∙ run_hdr_in2 bs q (suc (c / 65536)) known.ranges.bytes-items (omega)
+
+-- The walk, in place
+
+pub inplace-walk_in-loop-i-preserved {𝓁} : inplace-walk_in-loop-i-preserved-goal {𝓁}
+inplace-walk_in-loop-i-preserved known =
+    let bs = known.args.bytes.now in
+    let count = known.args.count in
+    let p1 = known.args.p1 in
+    let p2 = known.args.p2 in
+    let has = known.args.has_offsets in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let os = vals_at (u32v bs) p2 4 count in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    let cs = inv.0 in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let q = known.in-Some.field-0 in
+    let r = known.skip_container.result in
+    let lt_c = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let lo = vals_length (u32v bs) p2 4 count in
+    let lt : i < length ds = omega in
+    let d = pairv bs (p1 + 4 * i) in
+    let found : get_elem? ds i ≡ Some d = vals_get (pairv bs) p1 4 count i lt_c in
+    let ec : known.card.result ≡ suc d.1 =
+        known.card.is ∙ ap (λ x. x + 1) known.u16_at.ensures.value
+        ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+    let ens : at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) =
+        known.skip_container.ensures.value
+        ∙ ap (λ b. ends (container b known.card.result (drop pos bs))) known.flag_in-run.ensures.value
+        ∙ ap (λ c. ends (container (first_flag (drop i fl)) c (drop pos bs))) ec in
+    let step = walk_in_step (length bs) bs ds fl known.args.p3 i pos q d cs r refl found lt inv.2 inv.3 ens
+        known.in-Some.is in
+    let cs2 = step.0 in
+    let pe = step.2 in
+    let la = length-append (positions cs) [ pos ] in
+    let lp : length (positions cs2) ≡ known.i.result = ap length pe ∙ la ∙ ap (λ n. n + 1) inv.4 ∙ sym known.i.is in
+    let le_os : i ≤ length os = omega in
+    let g : known.both-good.result ≡ (not has || same_list (take known.i.result os) (positions cs2)) =
+        known.both-good.ensures.value
+        ∙ ap (λ x. x && known.offset_matches.result) inv.5
+        ∙ ap (λ y. (not has || same_list (take i os) (positions cs)) && y) known.offset_matches.ensures.value
+        ∙ good_step has os (positions cs) i pos (u32v bs (p2 + 4 * i)) (vals_get (u32v bs) p2 4 count i lt_c) le_os inv.4
+        ∙ ap (λ k. not has || same_list (take k os) (positions cs ++ [ pos ])) (sym known.i.is)
+        ∙ ap (λ l. not has || same_list (take known.i.result os) l) (sym pe) in
+    let ii = known.i.is in
+    ( cs2
+    , omega
+    , fits_at_some bs r q known.skip_container.ensures.fits known.in-Some.is
+    , ap (λ k. containers (length bs) (take k ds) fl (drop known.args.p3 bs)) ii ∙ step.1
+    , lp
+    , g )
+
+pub inplace-walk_in-returns-in-None {𝓁} : inplace-walk_in-returns-in-None-goal {𝓁}
+inplace-walk_in-returns-in-None known =
+    let bs = known.args.bytes.now in
+    let count = known.args.count in
+    let p1 = known.args.p1 in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let os = vals_at (u32v bs) known.args.p2 4 count in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let r = known.skip_container.result in
+    let lt_c = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let lt : i < length ds = omega in
+    let d = pairv bs (p1 + 4 * i) in
+    let found : get_elem? ds i ≡ Some d = vals_get (pairv bs) p1 4 count i lt_c in
+    let ec : known.card.result ≡ suc d.1 =
+        known.card.is ∙ ap (λ x. x + 1) known.u16_at.ensures.value
+        ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+    let ens : at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) =
+        known.skip_container.ensures.value
+        ∙ ap (λ b. ends (container b known.card.result (drop pos bs))) known.flag_in-run.ensures.value
+        ∙ ap (λ c. ends (container (first_flag (drop i fl)) c (drop pos bs))) ec in
+    ap (walk_view known.args.has_offsets os)
+      (sym (walk_in_none (length bs) bs ds fl known.args.p3 i pos d inv.0 r found lt inv.3 ens known.in-None.is))
+
+pub inplace-walk_in-returns {𝓁} : inplace-walk_in-returns-goal {𝓁}
+inplace-walk_in-returns known =
+    let bs = known.args.bytes.now in
+    let count = known.args.count in
+    let ds = vals_at (pairv bs) known.args.p1 4 count in
+    let os = vals_at (u32v bs) known.args.p2 4 count in
+    let has = known.args.has_offsets in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    let inv = known.loop-i.invariant in
+    let cs = inv.0 in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let ge = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) known.args.p1 4 count in
+    let lo = vals_length (u32v bs) known.args.p2 4 count in
+    ap (λ g. Some (g, drop pos bs)) (inv.5 ∙ good_end has os (positions cs) i (omega))
+    ∙ sym (ap (walk_view has os) (walk_in_end (length bs) bs ds fl known.args.p3 i (drop pos bs) cs (omega) inv.3))
+
+-- Validation
+
+pub inplace-offsets_end-returns {𝓁} : inplace-offsets_end-returns-goal {𝓁}
+inplace-offsets_end-returns known =
+    let bs = known.args.bytes.now in
+    let p2 = known.args.p2 in
+    let count = known.args.count in
+    let has = known.args.has in
+    let B = known.ranges.bytes-items in
+    let back = ap (λ h. offset_header h count (drop p2 bs)) in
+    elim known.if-has.branch [
+      inl way ↦
+        let l = way.len.ensures.value in
+        elim way.if-len-count.branch [
+          inl w2 ↦
+            let t = w2.if-len-count.is in
+            ap (off_at bs has p2 count) (way.value-is ∙ w2.value-is)
+            ∙ ap (λ h. off_at bs h p2 count None) way.if-has.is
+            ∙ off_short bs p2 count B known.requires.unnamed-1 (omega)
+            ∙ back (sym way.if-has.is)
+        | inr w2 ↦
+            let t = w2.if-len-count.is in
+            ap (off_at bs has p2 count) (way.value-is ∙ w2.value-is)
+            ∙ ap (λ h. off_at bs h p2 count (Some (p2 + 4 * count))) way.if-has.is
+            ∙ off_in bs p2 count B (omega)
+            ∙ back (sym way.if-has.is)
+        ]
+    | inr way ↦
+        ap (off_at bs has p2 count) way.value-is
+        ∙ ap (λ h. off_at bs h p2 count (Some p2)) way.if-has.is
+        ∙ ap (λ h. offset_header h count (drop p2 bs)) (sym way.if-has.is)
+    ]
+
+pub inplace-validate-returns-then-len-count {𝓁} : inplace-validate-returns-then-len-count-goal {𝓁}
+inplace-validate-returns-then-len-count known =
+    let bs = known.args.bytes.now in
+    let f = known.in-Some.field-0 in
+    let H : Header = record { count = f.0; runs = hdr_runs f.0 (flag_bits bs f.3 f.0) f.1; offsets = f.2; } in
+    let e1 : header bs ≡ Some (H, drop f.4 bs) =
+        sym known.check_header.ensures.value ∙ ap (at_hdr bs) known.in-Some.is in
+    let hf : HdrFits bs (Some f) = subst (HdrFits bs) known.in-Some.is known.check_header.ensures.fits in
+    let le = hf.1 in
+    let l = known.len.ensures.value in
+    let t = known.if-len-count.is in
+    val_none2 bs H f.4 known.ranges.bytes-items e1 le (omega)
+
+pub inplace-validate-returns {𝓁} : inplace-validate-returns-goal {𝓁}
+inplace-validate-returns known =
+    let bs = known.args.bytes.now in
+    let B = known.ranges.bytes-items in
+    elim known.match-check_header.branch [
+      inl way ↦
+        way.value-is ∙ val_none1 bs (ap (at_hdr bs) (sym way.in-None.is) ∙ known.check_header.ensures.value)
+    | inr way ↦
+        let f = way.in-Some.field-0 in
+        let H : Header = record { count = f.0; runs = hdr_runs f.0 (flag_bits bs f.3 f.0) f.1; offsets = f.2; } in
+        let e1 : header bs ≡ Some (H, drop f.4 bs) =
+            sym known.check_header.ensures.value ∙ ap (at_hdr bs) way.in-Some.is in
+        let l = way.len.ensures.value in
+        let t = way.if-len-count.is in
+        let hf : HdrFits bs (Some f) = subst (HdrFits bs) way.in-Some.is known.check_header.ensures.fits in
+        let h1 = hf.1 in
+        let le : f.4 + 4 * f.0 ≤ length bs = omega in
+        let p2 = way.p2.result in
+        let to_p2 = ap (λ k. offset_header f.2 f.0 (drop k bs)) (sym way.p2.is) in
+        let ens = way.offsets_end.ensures in
+        elim way.match-offsets_end.branch [
+          inl w2 ↦
+            let o = to_p2 ∙ sym ens.value ∙ ap (off_at bs f.2 p2 f.0) w2.in-None-offsets_end.is in
+            way.value-is ∙ w2.value-is ∙ val_none3 bs H f.4 B e1 le o
+        | inr w2 ↦
+            let p3 = w2.in-Some-offsets_end.field-0 in
+            let os = vals_at (u32v bs) p2 4 f.0 in
+            let o : offset_header f.2 f.0 (drop (f.4 + 4 * f.0) bs) ≡ Some (cond f.2 os [], drop p3 bs) =
+                to_p2 ∙ sym ens.value ∙ ap (off_at bs f.2 p2 f.0) w2.in-Some-offsets_end.is in
+            let C = containers (length bs) (vals_at (pairv bs) f.4 4 f.0) H.runs (drop p3 bs) in
+            let wens = w2.walk_in.ensures in
+            elim w2.match-walk_in.branch [
+              inl w3 ↦
+                let wv : walk_view f.2 os C ≡ None = sym wens.value ∙ ap (at bs) w3.in-None-walk_in.is in
+                way.value-is ∙ w2.value-is ∙ w3.value-is
+                ∙ val_none4 bs H (cond f.2 os []) f.4 p3 B e1 le o (walk_view_none f.2 os C wv)
+            | inr w3 ↦
+                let r = w3.in-Some-walk_in.field-0 in
+                let g = r.0 in
+                let q = r.1 in
+                let ws : walk_view f.2 os C ≡ Some (g, drop q bs) = sym wens.value ∙ ap (at bs) w3.in-Some-walk_in.is in
+                let vs = walk_view_some f.2 os C g (drop q bs) ws in
+                let fq : Fits bs (Some r) = subst (Fits bs) w3.in-Some-walk_in.is wens.fits in
+                let a = w3.ascending_at4.result in
+                way.value-is ∙ w2.value-is ∙ w3.value-is
+                ∙ w3.both-in-Some.ensures.value
+                ∙ ap (λ x. x && eqb q w3.len-in-Some.result) w3.both.ensures.value
+                ∙ ap (λ n. (a && g) && eqb q n) w3.len-in-Some.ensures.value
+                ∙ validate_at bs H os vs.0 f.4 p3 q a g B e1 le o vs.1 w3.ascending_at4.ensures.value vs.2 fq
+            ]
+        ]
+    ]

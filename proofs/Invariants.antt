@@ -27,8 +27,8 @@ from Rattle.roarproof.crate.given use
     serial-same_positions-given, serial-expand_bits-given,
     bitmap-impl-RoaringBitmap-2-read_containers-given,
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
-    inplace-flag_in-given
-from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, pairv, u16v, u64v, vals_at
+    inplace-flag_in-given, inplace-walk_in-given
+from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, flag_bits, pairv, u16v, u32v, u64v, vals_at
 from RattleGenerated.Prelude use ◌/◌, ◌%◌
 from Rattle.roarproof.specs.Containers use Container
 from Rattle.roarproof.specs.Format use containers, entries, normalize, positions
@@ -53,7 +53,7 @@ from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
-    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌
 
 abbrev pub array-impl-ArrayStore-to_vec {𝓁} : array-impl-ArrayStore-to_vec-given {𝓁, _}
 array-impl-ArrayStore-to_vec = record {
@@ -441,4 +441,17 @@ inplace-runs_ok_at = record {
 abbrev pub inplace-flag_in {𝓁} : inplace-flag_in-given {𝓁, _}
 inplace-flag_in = record {
   loop-k = λ now. bit_of (byte now.args.bytes.now (now.args.at + now.args.i / 8)) (now.args.i % 8) ≡ bit_of now.b now.k;
+}
+
+abbrev pub inplace-walk_in {𝓁} : inplace-walk_in-given {𝓁, _}
+inplace-walk_in = record {
+  loop-i = λ now. (cs : List ((ℕ × Container) × ℕ))
+      × (now.i ≤ now.args.count) × (now.pos ≤ length now.args.bytes.now)
+      × (containers (length now.args.bytes.now) (take now.i (vals_at (pairv now.args.bytes.now) now.args.p1 4 now.args.count))
+           (hdr_runs now.args.count (flag_bits now.args.bytes.now now.args.flags_at now.args.count) now.args.has_runs)
+           (drop now.args.p3 now.args.bytes.now)
+         ≡ Some (cs, drop now.pos now.args.bytes.now))
+      × (length (positions cs) ≡ now.i)
+      × (now.good ≡ (not now.args.has_offsets
+           || same_list (take now.i (vals_at (u32v now.args.bytes.now) now.args.p2 4 now.args.count)) (positions cs)));
 }
