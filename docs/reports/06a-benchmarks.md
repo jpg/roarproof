@@ -2,7 +2,7 @@
 
 # Task 06a: benchmarks and cross-reading tests
 
-Run of 2026-12-20, 12:44 to __END__ UTC, on branch
+Run of 2026-12-20, 12:44 to 16:10 UTC, on branch
 `agent/06a-benchmarks-20261220T124443Z`.
 
 ## Summary
@@ -43,8 +43,12 @@ proven").
 bazel build //...
 ```
 
-That command exits 0 at every commit of this branch. The last check, with
-`infra/scripts/measure.sh warm //...`, took __VERDICT__. It checks:
+That command exits 0 at every commit of this branch. The proof agent ran it
+before each of its commits, and I ran it after each round; my bench-only
+commits did not touch `src/` or `proofs/`. The last warm check, with
+`infra/scripts/measure.sh warm //...`, took 9.0 s. A cold run,
+`infra/scripts/measure.sh cold //...`, also exits 0 at commit `1ad508f`
+(the code is the same as at `02ce3d0`). It checks:
 
 - everything that was proved before this task;
 - **`RoaringBitmap::and_len`** (`src/bitmap.rt`), with
@@ -145,6 +149,10 @@ bazel-bin/experiments/bench/roarproof/bench_roarproof suite $D all 7 > final-roa
 bazel-bin/experiments/bench/report final-*.txt > tables-final.md
 ```
 
+- `tables-end.md` was made the same way, with `end-roarproof.txt` in place
+  of `final-roarproof.txt`.
+- The CRoaring harness gained a `stats` mode after its timings. The timed
+  code did not change.
 - Each harness was run alone on an otherwise idle box: one untimed warm-up
   pass, then 7 timed passes. Every table shows the median, and the full tables
   also give `[min–max]`.
@@ -204,8 +212,9 @@ sha256sum *.by-*
   used it after rounds 2 and 3, and at the end. Every time, all 16 cells
   gave the same hash.
 - Byte-identical output: with the final binary, our blobs equal CRoaring's
-  in 25,123 of 40,000 results (run 1) and 50,278 of 80,000 (run 2). Ours are
-  larger in the rest (250 MB against 151 MB in run 1), for two reasons. Our harness inserts a
+  in 25,123 of 40,000 results (run 1) and 50,278 of 80,000 (run 2). Of the rest, ours
+  is smaller in 28 (run 1) and 49 (run 2) and larger in all the others: 250
+  MB against 151 MB in run 1. There are two reasons. Our harness inserts a
   range value by value, because roarproof has no `insert_range`. Our
   operations' results also stay arrays or bitsets where CRoaring keeps runs.
   Both are valid portable bitmaps, since every reader read them.
@@ -643,12 +652,12 @@ All harness code is new, under `experiments/bench/`, and carries
 
 ## Time, proof runs
 
-- **Wall clock:** 12:44 to __END__ UTC, about __HOURS__ in all.
+- **Wall clock:** 12:44 to 16:10 UTC, about 3 h 25 min in all.
   - Setup, Bazel and the harnesses: 12:44–13:10.
   - Pre-Part-4 tables and cross-reading: 13:10–13:55.
   - Part 4, in five rounds: 12:58–15:46. This overlapped my measuring, which
     ran between rounds.
-  - Final measurements, the report and the README: 15:46–__END__.
+  - Final measurements, the report and the README: 15:46–16:10.
 - **Proof runs:**
   - about 151 by the proof agent (`.dev` runs and incremental
     `bazel build //...`);
@@ -663,10 +672,13 @@ All harness code is new, under `experiments/bench/`, and carries
   - an incremental `bazel build //...`: 7–19 s;
   - the first warm `bazel build //...` of the run: 31.6 s;
   - the cold `bazel build //...` (`measure.sh cold //...`, which runs
-    `bazel clean --expunge` first): __COLD__.
+    `bazel clean --expunge` first): 5.8 s, exit 0. The critical path was
+    0.5 s, so Bazel's disk cache, which survives the expunge, still served
+    the actions. This is not a from-scratch proof time.
 - **Benchmark time:**
-  - one roarproof suite (R = 7): about 1–2 minutes at the end, against more
-    than 30 minutes before Part 4;
+  - one roarproof suite (R = 7): about 1–2 minutes at the end. Before
+    Part 4, a single pass of the build workload on sparse input alone took
+    398 s;
   - a cross-reading run of 10,000 scripts: about 12 s for ours to run them,
     and 1–2 s per reader.
 - **Disk:** the values files of the cross-reading are 0.9–1.7 GB each, and

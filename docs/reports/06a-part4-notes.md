@@ -368,7 +368,18 @@ None.
   proof runs.
 - All five rounds together: about 150 minutes and about 151 proof runs.
 
-## What the next run should do first
+## Measured outcome and what next
+
+The measurements after each round are in
+[the task report](06a-benchmarks.md), together with its list of what the
+next run should do first. That list supersedes the one below.
+
+One round-5 change was taken back out after measuring (`02ce3d0`). The
+bitset × array `or`/`xor`/`andnot` in place (`or_into`, `flip_into`,
+`clear_from`) were 3–16% slower than the word-by-word path. They are no
+longer called, but stay proved.
+
+The original list, kept for the record:
 
 - Measure again. The coordinator's "before" numbers:
   - sparse 10M IDs: 398 s;
