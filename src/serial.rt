@@ -110,3 +110,115 @@ pub fn read_pair16(bytes: &[u8], p: usize) -> Option<((u16, u16), usize)>
         },
     }
 }
+
+// `specs.many n R`, for each reader `R` that the format repeats.
+
+/// `specs.many n specs.u8`.
+pub fn read_u8s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u8>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u8 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u8(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u16`.
+pub fn read_u16s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u16>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u16> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u16(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u32`.
+pub fn read_u32s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u32>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u32 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u32(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.u64`.
+pub fn read_u64s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u64>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.u64 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<u64> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_u64(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}
+
+/// `specs.many n specs.pair16`.
+pub fn read_pairs(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<(u16, u16)>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.many n specs.pair16 (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    let mut q = p;
+    let mut k = 0;
+    while k < n {
+        match read_pair16(bytes, q) {
+            None => return None,
+            Some((v, r)) => {
+                out.push(v);
+                q = r;
+            }
+        }
+        k += 1;
+    }
+    Some((out, q))
+}

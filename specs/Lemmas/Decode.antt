@@ -136,7 +136,7 @@ many_some P read r (suc n) bytes p h =
 abbrev pub Good : Container → Type 0
 Good c = ContainerOk c × (0 < length (values c))
 
-array_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card → card ≤ 4096
+pub array_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card → card ≤ 4096
     → array_container card bytes ≡ Some p → Good p.0
 array_good card bytes p pos le h =
     let t = then_some (many card u16 bytes)
@@ -148,7 +148,7 @@ array_good card bytes p pos le h =
     subst (λ q. Good q.0) (some_inj (array vs.0, vs.1) p c.1)
       ( ( (ascending_b_true vs.0 c.0, each_all (λ v. v < 65536) vs.0 m.0), omega ), omega )
 
-bitset_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 4096 < card
+pub bitset_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 4096 < card
     → bitset_container card bytes ≡ Some p → Good p.0
 bitset_good card bytes p gt h =
     let t = then_some (many 1024 u64 bytes)
@@ -160,7 +160,7 @@ bitset_good card bytes p gt h =
     subst (λ q. Good q.0) (some_inj (bitset ws.0, ws.1) p c.1)
       ((m.1, each_all (λ w. w < 2 ^ 64) ws.0 m.0, omega), omega)
 
-run_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card
+pub run_good : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ) → 0 < card
     → run_container card bytes ≡ Some p → Good p.0
 run_good card bytes p pos h =
     let t1 = then_some (u16 bytes) (λ n. then (many n.0 pair16 n.1) (λ rs.

@@ -7,8 +7,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod Reading ⦃this_target : ThisTarget⦄ where
 
 from Rattle.roarproof.crate.needs use serial-read_u8-returns-goal
-from Rattle.roarproof.specs.Format use u8
-from Rattle.roarproof.specs.Lemmas.Reading use at, u8_at, u8_end
+from Rattle.roarproof.crate.needs use
+    serial-read_u8s-returns-in-None-goal, serial-read_u8s-loop-k-preserved-goal,
+    serial-read_u16s-returns-in-None-goal, serial-read_u16s-loop-k-preserved-goal,
+    serial-read_u32s-returns-in-None-goal, serial-read_u32s-loop-k-preserved-goal,
+    serial-read_u64s-returns-in-None-goal, serial-read_u64s-loop-k-preserved-goal,
+    serial-read_pairs-returns-in-None-goal, serial-read_pairs-loop-k-preserved-goal
+from Rattle.roarproof.specs.Format use pair16, u16, u32, u64, u8
+from Rattle.roarproof.specs.Lemmas.Reading use at, many_loop_none, many_loop_step, u8_at, u8_end
 from native.List use get_elem?
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -30,3 +36,71 @@ serial-read_u8-returns known =
         let t = way.if-p-len.is in
         ap (at {A = ℕ} bs) way.value-is ∙ sym (u8_end bs p (omega))
     ]
+
+-- The loops of `many`
+
+pub serial-read_u8s-returns-in-None {𝓁} : serial-read_u8s-returns-in-None-goal {𝓁}
+serial-read_u8s-returns-in-None known =
+    many_loop_none u8 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+      known.read_u8.result known.loop-k.invariant.2 known.read_u8.ensures.value known.in-None.is known.loop-k-test.is
+
+pub serial-read_u8s-loop-k-preserved {𝓁} : serial-read_u8s-loop-k-preserved-goal {𝓁}
+serial-read_u8s-loop-k-preserved known =
+    rw known.k.is
+      (many_loop_step u8 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+        known.borrow-push.new known.read_u8.result known.in-Some.field-0 known.loop-k.invariant.2
+        known.read_u8.ensures.value known.read_u8.ensures.fits known.in-Some.is known.push.ensures.value
+        known.loop-k-test.is)
+
+pub serial-read_u16s-returns-in-None {𝓁} : serial-read_u16s-returns-in-None-goal {𝓁}
+serial-read_u16s-returns-in-None known =
+    many_loop_none u16 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+      known.read_u16.result known.loop-k.invariant.2 known.read_u16.ensures.value known.in-None.is known.loop-k-test.is
+
+pub serial-read_u16s-loop-k-preserved {𝓁} : serial-read_u16s-loop-k-preserved-goal {𝓁}
+serial-read_u16s-loop-k-preserved known =
+    rw known.k.is
+      (many_loop_step u16 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+        known.borrow-push.new known.read_u16.result known.in-Some.field-0 known.loop-k.invariant.2
+        known.read_u16.ensures.value known.read_u16.ensures.fits known.in-Some.is known.push.ensures.value
+        known.loop-k-test.is)
+
+pub serial-read_u32s-returns-in-None {𝓁} : serial-read_u32s-returns-in-None-goal {𝓁}
+serial-read_u32s-returns-in-None known =
+    many_loop_none u32 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+      known.read_u32.result known.loop-k.invariant.2 known.read_u32.ensures.value known.in-None.is known.loop-k-test.is
+
+pub serial-read_u32s-loop-k-preserved {𝓁} : serial-read_u32s-loop-k-preserved-goal {𝓁}
+serial-read_u32s-loop-k-preserved known =
+    rw known.k.is
+      (many_loop_step u32 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+        known.borrow-push.new known.read_u32.result known.in-Some.field-0 known.loop-k.invariant.2
+        known.read_u32.ensures.value known.read_u32.ensures.fits known.in-Some.is known.push.ensures.value
+        known.loop-k-test.is)
+
+pub serial-read_u64s-returns-in-None {𝓁} : serial-read_u64s-returns-in-None-goal {𝓁}
+serial-read_u64s-returns-in-None known =
+    many_loop_none u64 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+      known.read_u64.result known.loop-k.invariant.2 known.read_u64.ensures.value known.in-None.is known.loop-k-test.is
+
+pub serial-read_u64s-loop-k-preserved {𝓁} : serial-read_u64s-loop-k-preserved-goal {𝓁}
+serial-read_u64s-loop-k-preserved known =
+    rw known.k.is
+      (many_loop_step u64 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+        known.borrow-push.new known.read_u64.result known.in-Some.field-0 known.loop-k.invariant.2
+        known.read_u64.ensures.value known.read_u64.ensures.fits known.in-Some.is known.push.ensures.value
+        known.loop-k-test.is)
+
+pub serial-read_pairs-returns-in-None {𝓁} : serial-read_pairs-returns-in-None-goal {𝓁}
+serial-read_pairs-returns-in-None known =
+    many_loop_none pair16 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q known.loop-k.out
+      known.read_pair16.result known.loop-k.invariant.2 known.read_pair16.ensures.value known.in-None.is
+      known.loop-k-test.is
+
+pub serial-read_pairs-loop-k-preserved {𝓁} : serial-read_pairs-loop-k-preserved-goal {𝓁}
+serial-read_pairs-loop-k-preserved known =
+    rw known.k.is
+      (many_loop_step pair16 known.args.bytes.now known.args.p known.args.n known.loop-k.k known.loop-k.q
+        known.loop-k.out known.borrow-push.new known.read_pair16.result known.in-Some.field-0 known.loop-k.invariant.2
+        known.read_pair16.ensures.value known.read_pair16.ensures.fits known.in-Some.is known.push.ensures.value
+        known.loop-k-test.is)

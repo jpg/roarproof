@@ -9,13 +9,18 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
     true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
-from Rattle.roarproof.specs.Containers use Bitmap, Container
+from Rattle.roarproof.specs.Containers use Bitmap, Container, keys
+from Rattle.roarproof.specs.Format use
+    Header, all_bits, ascending_b, bits, decode, descriptive, finished, header, no_runs, offset_header,
+    parse, same_list
+from native.List use drop-nil, drop-take, take-nil
 from Rattle.roarproof.specs.Format use
     Reader, container, containers, entries, first_flag, many, normalize, normalize_container,
     positions, then, u16, u32, u64, u8, pair16
 from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj, then_some
 from Rattle.roarproof.specs.Lemmas.Readers use then_eq, u8_byte
-from native.List use drop-drop, drop_of_length-le, get_elem?, length-append, length-drop
+from native.List use
+    drop-drop, drop_of_length-le, get_elem?, length-append, length-drop, length-take_of_le, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -198,3 +203,298 @@ containers_snoc_some total (e0 ∷ ds) d fl x y z cs c h h2 =
     ∙ then_eq (containers total (ds ++ [ d ]) (drop 1 fl) a.1) (r.0 ++ [ ((d.0, c), total - length r.1) ], z)
         (λ s. Some (((e0.0, a.0), total - length x) ∷ s.0, s.1)) ih
     ∙ ap (λ q. Some (q.0 ++ [ ((d.0, c), total - length q.1) ], z)) e
+
+containers_snoc_none : (total : ℕ) (ds : List (ℕ × ℕ)) (d : ℕ × ℕ) (fl : List Bool) (x y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → containers total ds fl x ≡ Some (cs, y)
+    → container (first_flag (drop (length ds) fl)) (suc d.1) y ≡ None
+    → containers total (ds ++ [ d ]) fl x ≡ None
+containers_snoc_none total [] d fl x y cs h h2 =
+    let e = some_inj ([], x) (cs, y) h in
+    subst (λ q. container (first_flag fl) (suc d.1) q.1 ≡ None → containers total [ d ] fl x ≡ None) e
+      (λ h3. ap (λ o. then {B = List ((ℕ × Container) × ℕ) × List ℕ} o
+          (λ c. then {B = List ((ℕ × Container) × ℕ) × List ℕ} (containers total [] (drop 1 fl) c.1)
+              (λ r. Some (((d.0, c.0), total - length x) ∷ r.0, r.1)))) h3) h2
+containers_snoc_none total (e0 ∷ ds) d fl x y cs h h2 =
+    let t1 = then_some (container (first_flag fl) (suc e0.1) x)
+        (λ c. then (containers total ds (drop 1 fl) c.1)
+            (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) (cs, y) h in
+    let a = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 fl) a.1)
+        (λ r. Some (((e0.0, a.0), total - length x) ∷ r.0, r.1)) (cs, y) t1.2 in
+    let r = t2.0 in
+    let e = some_inj (((e0.0, a.0), total - length x) ∷ r.0, r.1) (cs, y) t2.2 in
+    let h3 : container (first_flag (drop (length ds) (drop 1 fl))) (suc d.1) r.1 ≡ None =
+        subst {A = List Bool × List ℕ} (λ w. container (first_flag w.0) (suc d.1) w.1 ≡ None)
+          (let p : (drop (length (e0 ∷ ds)) fl, y) ≡ (drop (length ds) (drop 1 fl), r.1) =
+              ap (λ w. (w, y)) (drop_flags_cons e0 ds fl)
+              ∙ ap (λ w. (drop (length ds) (drop 1 fl), w)) (sym (ap (λ q. q.1) e)) in p)
+          h2 in
+    let ih = containers_snoc_none total ds d (drop 1 fl) a.1 r.1 r.0 t2.1 h3 in
+    then_eq (container (first_flag fl) (suc e0.1) x) a
+      (λ c. then (containers total (ds ++ [ d ]) (drop 1 fl) c.1)
+          (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) t1.1
+    ∙ ap (λ o. then {B = List ((ℕ × Container) × ℕ) × List ℕ} o
+          (λ s. Some (((e0.0, a.0), total - length x) ∷ s.0, s.1))) ih
+
+cmore_step : (total : ℕ) (e0 : ℕ × ℕ) (ds es : List (ℕ × ℕ)) (fl : List Bool) (x : List ℕ)
+    (o : Option (Container × List ℕ))
+    → ((y : List ℕ) → containers total ds (drop 1 fl) y ≡ None
+        → containers total (ds ++ es) (drop 1 fl) y ≡ None)
+    → then {B = List ((ℕ × Container) × ℕ) × List ℕ} o (λ c.
+        then {B = List ((ℕ × Container) × ℕ) × List ℕ} (containers total ds (drop 1 fl) c.1)
+          (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) ≡ None
+    → then {B = List ((ℕ × Container) × ℕ) × List ℕ} o (λ c.
+        then {B = List ((ℕ × Container) × ℕ) × List ℕ} (containers total (ds ++ es) (drop 1 fl) c.1)
+          (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1))) ≡ None
+cmore_step total e0 ds es fl x None ih h = refl
+cmore_step total e0 ds es fl x (Some c) ih h =
+    ap (λ o. then {B = List ((ℕ × Container) × ℕ) × List ℕ} o
+        (λ r. Some (((e0.0, c.0), total - length x) ∷ r.0, r.1)))
+      (ih c.1 (inner_none (containers total ds (drop 1 fl) c.1) ((e0.0, c.0), total - length x) h))
+
+containers_more_none : (total : ℕ) (ds es : List (ℕ × ℕ)) (fl : List Bool) (x : List ℕ)
+    → containers total ds fl x ≡ None → containers total (ds ++ es) fl x ≡ None
+containers_more_none total [] es fl x h = absurd (none_some ([], x) (sym h))
+containers_more_none total (e0 ∷ ds) es fl x h =
+    cmore_step total e0 ds es (drop 0 fl) x (container (first_flag fl) (suc e0.1) x)
+      (λ y hy. containers_more_none total ds es (drop 1 fl) y hy) h
+
+pub containers_step : (total : ℕ) (ds : List (ℕ × ℕ)) (i : ℕ) (d : ℕ × ℕ) (fl : List Bool) (x y z : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (c : Container)
+    → get_elem? ds i ≡ Some d → i < length ds
+    → containers total (take i ds) fl x ≡ Some (cs, y)
+    → container (first_flag (drop i fl)) (suc d.1) y ≡ Some (c, z)
+    → containers total (take (i + 1) ds) fl x ≡ Some (cs ++ [ ((d.0, c), total - length y) ], z)
+containers_step total ds i d fl x y z cs c found lt h h2 =
+    let li : length (take i ds) ≡ i = length-take_of_le i ds (omega) in
+    let h3 = subst (λ k. container (first_flag (drop k fl)) (suc d.1) y ≡ Some (c, z)) (sym li) h2 in
+    ap (λ l. containers total l fl x) (take_next ds i found)
+    ∙ containers_snoc_some total (take i ds) d fl x y z cs c h h3
+
+pub containers_stop : (total : ℕ) (ds : List (ℕ × ℕ)) (i : ℕ) (d : ℕ × ℕ) (fl : List Bool) (x y : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ))
+    → get_elem? ds i ≡ Some d → i < length ds
+    → containers total (take i ds) fl x ≡ Some (cs, y)
+    → container (first_flag (drop i fl)) (suc d.1) y ≡ None
+    → containers total ds fl x ≡ None
+containers_stop total ds i d fl x y cs found lt h h2 =
+    let li : length (take i ds) ≡ i = length-take_of_le i ds (omega) in
+    let h3 = subst (λ k. container (first_flag (drop k fl)) (suc d.1) y ≡ None) (sym li) h2 in
+    let n1 = containers_snoc_none total (take i ds) d fl x y cs h h3 in
+    let n2 = containers_more_none total (take i ds ++ [ d ]) (drop (i + 1) ds) fl x n1 in
+    ap (λ l. containers total l fl x)
+      (sym (take-append-drop (i + 1) ds) ∙ ap (λ l. l ++ drop (i + 1) ds) (take_next ds i found))
+    ∙ n2
+
+-- Building the entries and the positions one at a time
+
+pub entries_snoc : (cs : List ((ℕ × Container) × ℕ)) (x : (ℕ × Container) × ℕ)
+    → entries (cs ++ [ x ]) ≡ entries cs ++ [ x.0 ]
+entries_snoc [] x = refl
+entries_snoc (c ∷ rest) x = ap (λ l. c.0 ∷ l) (entries_snoc rest x)
+
+pub positions_snoc : (cs : List ((ℕ × Container) × ℕ)) (x : (ℕ × Container) × ℕ)
+    → positions (cs ++ [ x ]) ≡ positions cs ++ [ x.1 ]
+positions_snoc [] x = refl
+positions_snoc (c ∷ rest) x = ap (λ l. c.1 ∷ l) (positions_snoc rest x)
+
+pub normalize_snoc : (bm : Bitmap) (e : ℕ × Container)
+    → normalize (bm ++ [ e ]) ≡ normalize bm ++ [ (e.0, normalize_container e.1) ]
+normalize_snoc [] e = refl
+normalize_snoc (d ∷ rest) e = ap (λ l. (d.0, normalize_container d.1) ∷ l) (normalize_snoc rest e)
+
+-- A container reader's result, normalized as `encode` would write it.
+abbrev pub norm_read : Option (Container × List ℕ) → Option (Container × List ℕ)
+norm_read None = None
+norm_read (Some r) = Some (normalize_container r.0, r.1)
+
+pub norm_read_some : (o : Option (Container × List ℕ)) (c : Container) (y : List ℕ)
+    → norm_read o ≡ Some (c, y) → (c0 : Container) × (o ≡ Some (c0, y)) × (normalize_container c0 ≡ c)
+norm_read_some None c y h = absurd (none_some (c, y) h)
+norm_read_some (Some r) c y h =
+    let e = some_inj (normalize_container r.0, r.1) (c, y) h in
+    let p : Some r ≡ Some (r.0, y) = ap (λ w. Some (r.0, w)) (ap (λ q. q.1) e) in
+    (r.0, p, ap (λ q. q.0) e)
+
+pub norm_read_none : (o : Option (Container × List ℕ)) → norm_read o ≡ None → o ≡ None
+norm_read_none None h = refl
+norm_read_none (Some r) h = absurd (none_some (normalize_container r.0, r.1) (sym h))
+
+-- The walk over the containers: the normalized entries and the positions.
+abbrev pub norm_walk : Option (List ((ℕ × Container) × ℕ) × List ℕ) → Option ((Bitmap × List ℕ) × List ℕ)
+norm_walk None = None
+norm_walk (Some r) = Some ((normalize (entries r.0), positions r.0), r.1)
+
+pub norm_walk_some : (o : Option (List ((ℕ × Container) × ℕ) × List ℕ)) (es : Bitmap) (ps : List ℕ) (y : List ℕ)
+    → norm_walk o ≡ Some ((es, ps), y)
+    → (cs : List ((ℕ × Container) × ℕ)) × (o ≡ Some (cs, y)) × (normalize (entries cs) ≡ es) × (positions cs ≡ ps)
+norm_walk_some None es ps y h = absurd (none_some ((es, ps), y) h)
+norm_walk_some (Some r) es ps y h =
+    let e = some_inj ((normalize (entries r.0), positions r.0), r.1) ((es, ps), y) h in
+    let p : Some r ≡ Some (r.0, y) = ap (λ w. Some (r.0, w)) (ap (λ q. q.1) e) in
+    (r.0, p, ap (λ q. q.0.0) e, ap (λ q. q.0.1) e)
+
+pub norm_walk_none : (o : Option (List ((ℕ × Container) × ℕ) × List ℕ)) → norm_walk o ≡ None → o ≡ None
+norm_walk_none None h = refl
+norm_walk_none (Some r) h = absurd (none_some ((normalize (entries r.0), positions r.0), r.1) (sym h))
+
+-- The header, as the code holds it: the count, the run flags bit by bit (all
+-- of `all_bits` of the flag bytes), whether there are run flags, and whether
+-- there is an offset header.
+
+abbrev pub hdr_runs : ℕ → List Bool → Bool → List Bool
+hdr_runs count all has = cond has (take count all) (no_runs count)
+
+abbrev pub hdr_of : ℕ × List Bool × Bool × Bool → Header
+hdr_of h = record { count = h.0; runs = hdr_runs h.0 h.1 h.2; offsets = h.3 }
+
+abbrev pub at_header : List ℕ → Option ((ℕ × List Bool × Bool × Bool) × ℕ) → Option (Header × List ℕ)
+at_header bytes None = None
+at_header bytes (Some r) = Some (hdr_of r.0, drop r.1 bytes)
+
+pub flag_found : (all : List Bool) (i count : ℕ) (b : Bool) → get_elem? all i ≡ Some b → i < count
+    → first_flag (drop i (take count all)) ≡ b
+flag_found all i count b found lt =
+    ap first_flag
+      (drop-take i count all ∙ ap (take (count - i)) (drop_next all i found)
+       ∙ ap (λ k. take k (b ∷ drop (i + 1) all)) (let q : count - i ≡ suc (count - i - 1) = omega in q))
+
+pub flag_past : (all : List Bool) (i count : ℕ) → length all ≤ i
+    → first_flag (drop i (take count all)) ≡ false
+flag_past all i count le =
+    ap first_flag
+      (drop-take i count all ∙ ap (take (count - i)) (drop_of_length-le all {i = i} le) ∙ take-nil (count - i))
+
+pub flag_none : (n i : ℕ) → first_flag (drop i (no_runs n)) ≡ false
+flag_none zero i = ap first_flag (drop-nil i)
+flag_none (suc n) zero = refl
+flag_none (suc n) (suc i) = flag_none n i
+
+pub all_bits_snoc : (bs : List ℕ) (b : ℕ) → all_bits (bs ++ [ b ]) ≡ all_bits bs ++ bits 8 b
+all_bits_snoc [] b = append-nil (bits 8 b)
+all_bits_snoc (x ∷ rest) b =
+    ap (λ l. bits 8 x ++ l) (all_bits_snoc rest b) ∙ sym (append_assoc (bits 8 x) (all_bits rest) (bits 8 b))
+
+pub bits_step : (out : List Bool) (k cur : ℕ)
+    → (out ++ [ eqb (cur % 2) 1 ]) ++ bits k (cur / 2) ≡ out ++ bits (suc k) cur
+bits_step out k cur = append_assoc out [ eqb (cur % 2) 1 ] (bits k (cur / 2))
+
+-- `parse`, step by step
+
+abbrev k4 : List ℕ → Header × List ℕ → List (ℕ × ℕ) × List ℕ → List ℕ × List ℕ
+    → List ((ℕ × Container) × ℕ) × List ℕ → Option (Bitmap × List ℕ)
+k4 bytes h d o cs =
+    cond (ascending_b (keys (entries cs.0)) && (not h.0.offsets || same_list o.0 (positions cs.0)))
+      (Some (entries cs.0, cs.1)) None
+
+abbrev k3 : List ℕ → Header × List ℕ → List (ℕ × ℕ) × List ℕ → List ℕ × List ℕ → Option (Bitmap × List ℕ)
+k3 bytes h d o = then (containers (length bytes) d.0 h.0.runs o.1) (k4 bytes h d o)
+
+abbrev k2 : List ℕ → Header × List ℕ → List (ℕ × ℕ) × List ℕ → Option (Bitmap × List ℕ)
+k2 bytes h d = then (offset_header h.0.offsets h.0.count d.1) (k3 bytes h d)
+
+abbrev k1 : List ℕ → Header × List ℕ → Option (Bitmap × List ℕ)
+k1 bytes h = then (descriptive h.0.count h.1) (k2 bytes h)
+
+parse_k : (bytes : List ℕ) → parse bytes ≡ then (header bytes) (k1 bytes)
+parse_k bytes = refl
+
+pub decode_chain : (bytes : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (os : List ℕ)
+    (cs : List ((ℕ × Container) × ℕ)) (y1 y2 y3 y4 : List ℕ)
+    → header bytes ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ Some (os, y3)
+    → containers (length bytes) ds h.runs y3 ≡ Some (cs, y4)
+    → decode bytes
+      ≡ then (cond (ascending_b (keys (entries cs)) && (not h.offsets || same_list os (positions cs)))
+          (Some (entries cs, y4)) None) finished
+decode_chain bytes h ds os cs y1 y2 y3 y4 e1 e2 e3 e4 =
+    ap (λ o. then o finished)
+      (parse_k bytes
+       ∙ then_eq (header bytes) (h, y1) (k1 bytes) e1
+       ∙ then_eq (descriptive h.count y1) (ds, y2) (k2 bytes (h, y1)) e2
+       ∙ then_eq (offset_header h.offsets h.count y2) (os, y3) (k3 bytes (h, y1) (ds, y2)) e3
+       ∙ then_eq (containers (length bytes) ds h.runs y3) (cs, y4) (k4 bytes (h, y1) (ds, y2) (os, y3)) e4)
+
+pub decode_none1 : (bytes : List ℕ) → header bytes ≡ None → decode bytes ≡ None
+decode_none1 bytes e1 = ap (λ o. then o finished) (parse_k bytes ∙ ap (λ o. then o (k1 bytes)) e1)
+
+pub decode_none2 : (bytes : List ℕ) (h : Header) (y1 : List ℕ)
+    → header bytes ≡ Some (h, y1) → descriptive h.count y1 ≡ None → decode bytes ≡ None
+decode_none2 bytes h y1 e1 e2 =
+    ap (λ o. then o finished)
+      (parse_k bytes
+       ∙ then_eq (header bytes) (h, y1) (k1 bytes) e1
+       ∙ ap (λ o. then o (k2 bytes (h, y1))) e2)
+
+pub decode_none3 : (bytes : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (y1 y2 : List ℕ)
+    → header bytes ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ None → decode bytes ≡ None
+decode_none3 bytes h ds y1 y2 e1 e2 e3 =
+    ap (λ o. then o finished)
+      (parse_k bytes
+       ∙ then_eq (header bytes) (h, y1) (k1 bytes) e1
+       ∙ then_eq (descriptive h.count y1) (ds, y2) (k2 bytes (h, y1)) e2
+       ∙ ap (λ o. then o (k3 bytes (h, y1) (ds, y2))) e3)
+
+pub decode_none4 : (bytes : List ℕ) (h : Header) (ds : List (ℕ × ℕ)) (os : List ℕ) (y1 y2 y3 : List ℕ)
+    → header bytes ≡ Some (h, y1) → descriptive h.count y1 ≡ Some (ds, y2)
+    → offset_header h.offsets h.count y2 ≡ Some (os, y3)
+    → containers (length bytes) ds h.runs y3 ≡ None → decode bytes ≡ None
+decode_none4 bytes h ds os y1 y2 y3 e1 e2 e3 e4 =
+    ap (λ o. then o finished)
+      (parse_k bytes
+       ∙ then_eq (header bytes) (h, y1) (k1 bytes) e1
+       ∙ then_eq (descriptive h.count y1) (ds, y2) (k2 bytes (h, y1)) e2
+       ∙ then_eq (offset_header h.offsets h.count y2) (os, y3) (k3 bytes (h, y1) (ds, y2)) e3
+       ∙ ap (λ o. then o (k4 bytes (h, y1) (ds, y2) (os, y3))) e4)
+
+-- The end: no byte may be left.
+
+pub finished_end : (bm : Bitmap) (bytes : List ℕ) (q : ℕ) → length bytes ≤ q
+    → finished (bm, drop q bytes) ≡ Some bm
+finished_end bm bytes q le = ap (λ l. finished (bm, l)) (drop_of_length-le bytes {i = q} le)
+
+fin_cons : (bm : Bitmap) (l : List ℕ) → 0 < length l → finished (bm, l) ≡ None
+fin_cons bm [] lt = absurd (omega)
+fin_cons bm (x ∷ rest) lt = refl
+
+pub finished_more : (bm : Bitmap) (bytes : List ℕ) (q : ℕ) → q < length bytes
+    → finished (bm, drop q bytes) ≡ None
+finished_more bm bytes q lt =
+    let l = length-drop q bytes in
+    fin_cons bm (drop q bytes) (omega)
+
+and_false : (b : Bool) → b && false ≡ false
+and_false true = refl
+and_false false = refl
+
+-- Lists of different lengths are not the same.
+pub same_list_length : (xs ys : List ℕ) → (length xs ≡ length ys → ⊥) → same_list xs ys ≡ false
+same_list_length [] [] h = absurd (h refl)
+same_list_length [] (y ∷ ys) h = refl
+same_list_length (x ∷ xs) [] h = refl
+same_list_length (x ∷ xs) (y ∷ ys) h =
+    let ih = same_list_length xs ys (λ e. h (ap suc e)) in
+    ap (λ b. eqb x y && b) ih ∙ and_false (eqb x y)
+
+-- A loop that reads `n` values with a code reader, one at a time.
+
+pub many_loop_step : {A : Type 0} (R : Reader A) (bs : List ℕ) (p n k q : ℕ) (out new : List A)
+    (r : Option (A × ℕ)) (f : A × ℕ)
+    → many k R (drop p bs) ≡ Some (out, drop q bs)
+    → at bs r ≡ R (drop q bs) → Fits bs r → r ≡ Some f → new ≡ out ++ [ f.0 ] → k < n
+    → (k + 1 ≤ n) × (f.1 ≤ length bs) × (many (k + 1) R (drop p bs) ≡ Some (new, drop f.1 bs))
+many_loop_step R bs p n k q out new r f inv ens fit is push lt =
+    ( omega
+    , fits_some bs r f.0 f.1 fit is
+    , many_snoc R k (drop p bs) (drop q bs) (drop f.1 bs) out f.0 inv (at_some bs r (R (drop q bs)) f.0 f.1 ens is)
+      ∙ ap (λ l. Some (l, drop f.1 bs)) (sym push) )
+
+pub many_loop_none : {A : Type 0} (R : Reader A) (bs : List ℕ) (p n k q : ℕ) (out : List A)
+    (r : Option (A × ℕ))
+    → many k R (drop p bs) ≡ Some (out, drop q bs)
+    → at bs r ≡ R (drop q bs) → r ≡ None → k < n
+    → None ≡ many n R (drop p bs)
+many_loop_none R bs p n k q out r inv ens is lt =
+    sym (many_stop R k n (drop p bs) (drop q bs) out inv (at_none bs r (R (drop q bs)) ens is) lt)

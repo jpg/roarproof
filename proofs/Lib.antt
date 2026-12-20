@@ -159,7 +159,12 @@ pub from Rattle.roarproof.crate.proofs.Serial use
 
 pub mod Reading
 pub from Rattle.roarproof.crate.proofs.Reading use
-    serial-read_u8-returns
+    serial-read_u8-returns,
+    serial-read_u8s-returns-in-None, serial-read_u8s-loop-k-preserved,
+    serial-read_u16s-returns-in-None, serial-read_u16s-loop-k-preserved,
+    serial-read_u32s-returns-in-None, serial-read_u32s-loop-k-preserved,
+    serial-read_u64s-returns-in-None, serial-read_u64s-loop-k-preserved,
+    serial-read_pairs-returns-in-None, serial-read_pairs-loop-k-preserved
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

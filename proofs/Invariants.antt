@@ -21,7 +21,10 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-has_runs-given, bitmap-impl-RoaringBitmap-flags_byte_at-given,
     bitmap-impl-RoaringBitmap-write_flags-given, bitmap-impl-RoaringBitmap-write_descriptive-given,
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
-    bitmap-impl-RoaringBitmap-serialized_size-given
+    bitmap-impl-RoaringBitmap-serialized_size-given,
+    serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
+    serial-read_pairs-given
+from Rattle.roarproof.specs.Format use many, pair16, u16, u32, u64, u8
 from Rattle.roarproof.specs.Format use
     all_le_bytes, any, containers_bytes, descriptive_bytes, flag_bytes, flags_byte, le_bytes, offset_bytes,
     run_flags, runs_bytes
@@ -276,6 +279,12 @@ run-impl-RunStore-write_to = record {
           ++ runs_bytes (take now.i now.fields_of-self.runs));
 }
 
+abbrev pub serial-read_u8s {𝓁} : serial-read_u8s-given {𝓁, _}
+serial-read_u8s = record {
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
+      × (many now.k u8 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+}
+
 abbrev pub bitmap-impl-RoaringBitmap-has_runs {𝓁} : bitmap-impl-RoaringBitmap-has_runs-given {𝓁, _}
 bitmap-impl-RoaringBitmap-has_runs = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
@@ -320,4 +329,28 @@ abbrev pub bitmap-impl-RoaringBitmap-serialized_size {𝓁} : bitmap-impl-Roarin
 bitmap-impl-RoaringBitmap-serialized_size = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
       × (now.total ≡ length (containers_bytes (take now.i now.fields_of-self.entries)));
+}
+
+abbrev pub serial-read_u16s {𝓁} : serial-read_u16s-given {𝓁, _}
+serial-read_u16s = record {
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
+      × (many now.k u16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+}
+
+abbrev pub serial-read_u32s {𝓁} : serial-read_u32s-given {𝓁, _}
+serial-read_u32s = record {
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
+      × (many now.k u32 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+}
+
+abbrev pub serial-read_u64s {𝓁} : serial-read_u64s-given {𝓁, _}
+serial-read_u64s = record {
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
+      × (many now.k u64 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+}
+
+abbrev pub serial-read_pairs {𝓁} : serial-read_pairs-given {𝓁, _}
+serial-read_pairs = record {
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
+      × (many now.k pair16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
 }
