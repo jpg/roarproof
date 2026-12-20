@@ -9,7 +9,11 @@ direct encoder, and task 06c the dense kernels.
 
 ## Read first
 
-1. `README.md`, "How fast could it be?", and its paragraph "How we'd test it".
+1. `docs/bench/PROTOCOL.md`: the implementations and their pins, the machine
+   and method, the inputs, the exact workloads and the measures. Follow it, and
+   record in the report anything that you had to decide where it is silent.
+   `README.md`, "How fast could it be?", has the tables to fill in and the
+   pencilled-in targets.
 2. The reading list in `CLAUDE.md`, and the `rattle` skill.
 3. The reports of tasks 03, 04 and 05, above all their lists of what milestone
    6 should make faster.
@@ -79,6 +83,17 @@ other library's bytes and must get the same values. Run at least 10,000
 sequences; give the seed; report every mismatch with the smallest case you can
 find. Our code is proved against our spec, so a mismatch would mean that the
 spec disagrees with a mainstream library: report it at once.
+
+## Part 3b: `and_len`
+
+The other libraries can count an intersection without building it, so give
+roarproof the same: `RoaringBitmap::and_len(&self, other: &RoaringBitmap) ->
+u64`, with `result ≡ length (specs.and (specs.bitmap_values self.now)
+(specs.bitmap_values other.now))`, allocating nothing. Per pair of containers:
+`count_ones` of the ANDed words for two bitsets, the count of the array's
+values that the other side contains for an array, and a counting merge
+otherwise. It is the one new public function this task adds, with a full
+contract.
 
 ## Part 4: remove the placeholders
 
