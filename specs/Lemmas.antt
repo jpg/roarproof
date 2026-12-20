@@ -20,3 +20,4 @@ pub mod Bitmap
 pub mod BitmapEdit
 pub mod BitmapOps
 pub mod FastPaths
+pub mod Words

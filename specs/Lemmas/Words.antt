@@ -1,0 +1,153 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Combining two bitsets word by word. `zip_words g ws vs` is `g` of the words
+-- of `ws` and `vs`, one pair at a time. If every bit of `g a b` is `f` of the
+-- bits of `a` and `b`, the values of the result are the operation with
+-- members `f` on the values of the two bitsets (`words_op`). The count of
+-- values in a word is `specs.bits.count_ones 64` of it (`length_word`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, eqb, false, inl, inr, length, ltb, not,
+    refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Containers use word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Bits use bitset_contains
+from Rattle.roarproof.specs.Lemmas.BitmapOps use Laws
+from Rattle.roarproof.specs.Lemmas.Containers use words_ascending
+from Rattle.roarproof.specs.Lemmas.Model use ext
+from Rattle.roarproof.specs.Model use Ascending, contains
+from native.Bits use test_bit
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_or, length-append
+from native.Nat use div-div-eq-div-mul, pow-suc
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub zip_words : (ℕ → ℕ → ℕ) → List ℕ → List ℕ → List ℕ
+zip_words g [] t = []
+zip_words g (w ∷ ws) [] = []
+zip_words g (w ∷ ws) (v ∷ vs) = g w v ∷ zip_words g ws vs
+
+pub zip_snoc : (g : ℕ → ℕ → ℕ) (s t : List ℕ) (w v : ℕ) → length s ≡ length t
+    → zip_words g (s ++ [ w ]) (t ++ [ v ]) ≡ zip_words g s t ++ [ g w v ]
+zip_snoc g [] [] w v h = refl
+zip_snoc g [] (b ∷ t) w v h = absurd (omega)
+zip_snoc g (a ∷ s) [] w v h = absurd (omega)
+zip_snoc g (a ∷ s) (b ∷ t) w v h = ap (λ l. g a b ∷ l) (zip_snoc g s t w v (omega))
+
+pub length_zip : (g : ℕ → ℕ → ℕ) (s t : List ℕ) → length s ≡ length t → length (zip_words g s t) ≡ length s
+length_zip g [] t h = refl
+length_zip g (a ∷ s) [] h = absurd (omega)
+length_zip g (a ∷ s) (b ∷ t) h = ap suc (length_zip g s t (omega))
+
+pub get_zip : (g : ℕ → ℕ → ℕ) (s t : List ℕ) (k : ℕ) → k < length s → length s ≡ length t
+    → get_or (zip_words g s t) k 0 ≡ g (get_or s k 0) (get_or t k 0)
+get_zip g [] t k lt h = absurd (omega)
+get_zip g (a ∷ s) [] k lt h = absurd (omega)
+get_zip g (a ∷ s) (b ∷ t) zero lt h = refl
+get_zip g (a ∷ s) (b ∷ t) (suc k) lt h = get_zip g s t k (omega) (omega)
+
+pub length_take_same : {A : Type 0} (i : ℕ) (s t : List A) → length s ≡ length t
+    → length (take i s) ≡ length (take i t)
+length_take_same zero s t h = refl
+length_take_same (suc i) [] [] h = refl
+length_take_same (suc i) [] (b ∷ t) h = absurd (omega)
+length_take_same (suc i) (a ∷ s) [] h = absurd (omega)
+length_take_same (suc i) (a ∷ s) (b ∷ t) h = ap suc (length_take_same i s t (omega))
+
+-- One more word on the end.
+pub words_snoc : (base : ℕ) (s : List ℕ) (w : ℕ)
+    → words_values base (s ++ [ w ]) ≡ words_values base s ++ word_values (base + 64 * length s) w 64
+words_snoc base [] w =
+    let e : base ≡ base + 64 * 0 = omega in
+    append-nil (word_values base w 64) ∙ ap (λ b. word_values b w 64) e
+words_snoc base (a ∷ s) w =
+    let e : base + 64 + 64 * length s ≡ base + 64 * suc (length s) = omega in
+    ap (λ l. word_values base a 64 ++ l) (words_snoc (base + 64) s w)
+    ∙ sym (append_assoc (word_values base a 64) (words_values (base + 64) s)
+        (word_values (base + 64 + 64 * length s) w 64))
+    ∙ ap (λ b. (word_values base a 64 ++ words_values (base + 64) s) ++ word_values b w 64) e
+
+-- The count of a word.
+
+low_bit : (base w : ℕ) (rest : List ℕ) → length (cond (eqb (w % 2) 1) [ base ] [] ++ rest) ≡ w % 2 + length rest
+low_bit base w rest =
+    elim (eqb (w % 2) 1) as (λ c. eqb (w % 2) 1 ≡ c → length (cond c [ base ] [] ++ rest) ≡ w % 2 + length rest) [
+      true ↦ λ h. let one : w % 2 ≡ 1 = (eqb-eq-true_iff (w % 2) 1).0 h in omega
+    | false ↦ λ h. let other : w % 2 ≢ 1 = (eqb-eq-false_iff (w % 2) 1).0 h in omega
+    ] refl
+
+-- Counting the top bit first or the bottom bit first.
+peel : (n w : ℕ) → count_ones (suc n) w ≡ w % 2 + count_ones n (w / 2)
+peel zero w = let e : w / 2 ^ 0 ≡ w = omega in omega
+peel (suc m) w =
+    let ih = peel m w in
+    let p : 2 ^ suc m ≡ 2 * 2 ^ m = omega only (pow-suc 2 m) in
+    let d : w / 2 ^ suc m ≡ w / 2 / 2 ^ m = ap (λ q. w / q) p ∙ sym (div-div-eq-div-mul w 2 (2 ^ m)) in
+    omega only (ih, d)
+
+pub length_word : (base w n : ℕ) → length (word_values base w n) ≡ count_ones n w
+length_word base w zero = refl
+length_word base w (suc n) =
+    low_bit base w (word_values (suc base) (w / 2) n) ∙ ap (λ c. w % 2 + c) (length_word (suc base) (w / 2) n)
+    ∙ sym (peel n w)
+
+pub word_short : (base w n : ℕ) → length (word_values base w n) ≤ n
+word_short base w zero = omega
+word_short base w (suc n) =
+    let a = low_bit base w (word_values (suc base) (w / 2) n) in
+    let b = word_short (suc base) (w / 2) n in
+    omega
+
+pub words_short : (base : ℕ) (ws : List ℕ) → length (words_values base ws) ≤ 64 * length ws
+words_short base [] = omega
+words_short base (w ∷ rest) =
+    let a = word_short base w 64 in
+    let b = words_short (base + 64) rest in
+    let c = length-append (word_values base w 64) (words_values (base + 64) rest) in
+    omega
+
+-- Word by word.
+
+pub words_op : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (g : ℕ → ℕ → ℕ) → ((a b j : ℕ) → test_bit (g a b) j ≡ f (test_bit a j) (test_bit b j))
+    → (ws vs : List ℕ) → length ws ≡ 1024 → length vs ≡ 1024
+    → words_values 0 (zip_words g ws vs) ≡ F (words_values 0 ws) (words_values 0 vs)
+words_op F f laws g bits ws vs lw lv =
+    let rs = zip_words g ws vs in
+    let lr : length rs ≡ 1024 = length_zip g ws vs (omega) ∙ lw in
+    ext (words_values 0 rs) (F (words_values 0 ws) (words_values 0 vs)) (words_ascending 0 rs)
+      (laws.2 (words_values 0 ws) (words_values 0 vs) (words_ascending 0 ws) (words_ascending 0 vs))
+      (λ y.
+        let cr = bitset_contains rs y in
+        let cw = bitset_contains ws y in
+        let cv = bitset_contains vs y in
+        let m = laws.0 (words_values 0 ws) (words_values 0 vs) y in
+        let cases : (y < 65536) ⊎ (65536 ≤ y) = omega in
+        elim cases [
+          inl lt ↦
+            let tr : ltb y (64 * length rs) ≡ true = (ltb-eq-true_iff y (64 * length rs)).1 (omega) in
+            let tw : ltb y (64 * length ws) ≡ true = (ltb-eq-true_iff y (64 * length ws)).1 (omega) in
+            let tv : ltb y (64 * length vs) ≡ true = (ltb-eq-true_iff y (64 * length vs)).1 (omega) in
+            let gz : get_or rs (y / 64) 0 ≡ g (get_or ws (y / 64) 0) (get_or vs (y / 64) 0) =
+                get_zip g ws vs (y / 64) (omega) (omega) in
+            let gb = bits (get_or ws (y / 64) 0) (get_or vs (y / 64) 0) (y % 64) in
+            cr ∙ ap (λ c. c && test_bit (get_or rs (y / 64) 0) (y % 64)) tr
+            ∙ ap (λ v. test_bit v (y % 64)) gz ∙ gb
+            ∙ ap (λ c. f c (test_bit (get_or vs (y / 64) 0) (y % 64)))
+                (sym (cw ∙ ap (λ c. c && test_bit (get_or ws (y / 64) 0) (y % 64)) tw))
+            ∙ ap (λ c. f (contains (words_values 0 ws) y) c)
+                (sym (cv ∙ ap (λ c. c && test_bit (get_or vs (y / 64) 0) (y % 64)) tv))
+            ∙ sym m
+        | inr ge ↦
+            let fr : ltb y (64 * length rs) ≡ false = (ltb-eq-false_iff y (64 * length rs)).1 (omega) in
+            let fw : ltb y (64 * length ws) ≡ false = (ltb-eq-false_iff y (64 * length ws)).1 (omega) in
+            let fv : ltb y (64 * length vs) ≡ false = (ltb-eq-false_iff y (64 * length vs)).1 (omega) in
+            cr ∙ ap (λ c. c && test_bit (get_or rs (y / 64) 0) (y % 64)) fr
+            ∙ sym laws.1
+            ∙ ap (λ c. f c false) (sym (cw ∙ ap (λ c. c && test_bit (get_or ws (y / 64) 0) (y % 64)) fw))
+            ∙ ap (λ c. f (contains (words_values 0 ws) y) c)
+                (sym (cv ∙ ap (λ c. c && test_bit (get_or vs (y / 64) 0) (y % 64)) fv))
+            ∙ sym m
+        ])

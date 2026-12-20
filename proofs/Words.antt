@@ -1,0 +1,216 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the word-by-word operations on bitset stores (src/bitset.rt).
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, false, length, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-and-overflow_add-count-goal, bitset-impl-BitsetStore-and-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-and-returns-goal,
+    bitset-impl-BitsetStore-or-overflow_add-count-goal, bitset-impl-BitsetStore-or-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-or-returns-goal,
+    bitset-impl-BitsetStore-xor-overflow_add-count-goal, bitset-impl-BitsetStore-xor-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-xor-returns-goal,
+    bitset-impl-BitsetStore-andnot-overflow_add-count-goal, bitset-impl-BitsetStore-andnot-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-andnot-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Containers use Container, values, word_values, words_values
+from Rattle.roarproof.specs.Lemmas.BitmapOps use Laws, and_laws, andnot_laws, or_laws, xor_laws
+from Rattle.roarproof.specs.Lemmas.Words use
+    length_take_same, length_word, words_op, words_short, words_snoc, zip_snoc, zip_words
+from Rattle.roarproof.specs.Model use and, andnot, or, xor, xorb
+from native.Bits use test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-bit_xor
+from native.List use get_elem?, length-append, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The bits of each word operation.
+
+bits_and : (a b j : ℕ) → test_bit (bit_and a b) j ≡ (test_bit a j && test_bit b j)
+bits_and a b j = test_bit-bit_and a b j
+
+bits_or : (a b j : ℕ) → test_bit (bit_or a b) j ≡ (test_bit a j || test_bit b j)
+bits_or a b j = test_bit-bit_or a b j
+
+bits_xor : (a b j : ℕ) → test_bit (bit_xor a b) j ≡ xorb (test_bit a j) (test_bit b j)
+bits_xor a b j = grind only (test_bit-bit_xor a b j)
+
+bits_andnot : (a b j : ℕ) → test_bit (bit_xor a (bit_and a b)) j ≡ (test_bit a j && not (test_bit b j))
+bits_andnot a b j = grind only (test_bit-bit_xor a (bit_and a b) j, test_bit-bit_and a b j)
+
+-- What the loop keeps.
+abbrev Kept : (ℕ → ℕ → ℕ) → List ℕ → List ℕ → List ℕ → ℕ → ℕ → Type 0
+Kept g ws vs words count i =
+    (i ≤ 1024) × (length words ≡ i) × (words ≡ zip_words g (take i ws) (take i vs))
+    × (count ≡ length (words_values 0 words))
+
+-- The count stays small.
+count_small : (g : ℕ → ℕ → ℕ) (ws vs words : List ℕ) (count i c : ℕ) → Kept g ws vs words count i → i < 1024
+    → c ≤ 64 → count + c < 2 ^ 32
+count_small g ws vs words count i c k lt hc =
+    let s = words_short 0 words in
+    omega only (s, k.1, k.3, lt, hc)
+
+step : (g : ℕ → ℕ → ℕ) (ws vs words words' : List ℕ) (i a b w c count count' : ℕ)
+    → length ws ≡ 1024 → length vs ≡ 1024 → i < 1024
+    → get_elem? ws i ≡ Some a → get_elem? vs i ≡ Some b → w ≡ g a b
+    → c ≡ count_ones 64 w → count' ≡ count + c → words' ≡ words ++ [ w ]
+    → Kept g ws vs words count i → Kept g ws vs words' count' (i + 1)
+step g ws vs words words' i a b w c count count' lw lv lt fa fb hw hc hcount hwords k =
+    let same : length (take i ws) ≡ length (take i vs) = length_take_same i ws vs (lw ∙ sym lv) in
+    let zs : words' ≡ zip_words g (take (i + 1) ws) (take (i + 1) vs) =
+        hwords ∙ ap (λ l. l ++ [ w ]) k.2 ∙ ap (λ x. zip_words g (take i ws) (take i vs) ++ [ x ]) hw
+        ∙ sym (zip_snoc g (take i ws) (take i vs) a b same)
+        ∙ ap (λ l. zip_words g l (take i vs ++ [ b ])) (sym (take_next ws i fa))
+        ∙ ap (λ l. zip_words g (take (i + 1) ws) l) (sym (take_next vs i fb)) in
+    let L : length (words_values 0 words') ≡ length (words_values 0 words) + count_ones 64 w =
+        ap (λ l. length (words_values 0 l)) hwords ∙ ap length (words_snoc 0 words w)
+        ∙ length-append (words_values 0 words) (word_values (0 + 64 * length words) w 64)
+        ∙ ap (λ n. length (words_values 0 words) + n) (length_word (0 + 64 * length words) w 64) in
+    let ln : length words' ≡ i + 1 = ap length hwords ∙ length-append words [ w ] ∙ ap (λ n. n + 1) k.1 in
+    (omega, ln, zs, omega only (L, hcount, hc, k.3))
+
+-- At the end, the words are the operation on all the words.
+done : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f → (g : ℕ → ℕ → ℕ)
+    → ((a b j : ℕ) → test_bit (g a b) j ≡ f (test_bit a j) (test_bit b j))
+    → (ws vs words : List ℕ) (count i : ℕ) → length ws ≡ 1024 → length vs ≡ 1024 → 1024 ≤ i
+    → Kept g ws vs words count i → words_values 0 words ≡ F (words_values 0 ws) (words_values 0 vs)
+done F f laws g bits ws vs words count i lw lv ge k =
+    let ta : take i ws ≡ ws = take_of_length-le ws (omega) in
+    let tb : take i vs ≡ vs = take_of_length-le vs (omega) in
+    ap (words_values 0) (k.2 ∙ ap (λ l. zip_words g l (take i vs)) ta ∙ ap (zip_words g ws) tb)
+    ∙ words_op F f laws g bits ws vs lw lv
+
+-- The answer in terms of the arguments.
+answer : (F : List ℕ → List ℕ → List ℕ) (words ws vs : List ℕ) (a b : Container)
+    → values a ≡ words_values 0 ws → values b ≡ words_values 0 vs
+    → words_values 0 words ≡ F (words_values 0 ws) (words_values 0 vs)
+    → words_values 0 words ≡ F (values a) (values b)
+answer F words ws vs a b ea eb h =
+    h ∙ ap (λ x. F x (words_values 0 vs)) (sym ea) ∙ ap (λ x. F (values a) x) (sym eb)
+
+-- and
+
+pub bitset-impl-BitsetStore-and-overflow_add-count {𝓁} : bitset-impl-BitsetStore-and-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-and-overflow_add-count known =
+    count_small bit_and known.fields_of-self.words known.fields_of-other.words known.loop-i.words known.loop-i.count
+      known.loop-i.i known.count_ones.result known.loop-i.invariant known.loop-i-test.is known.count_ones.ensures.value.1
+
+pub bitset-impl-BitsetStore-and-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-and-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-and-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    let i = known.loop-i.i in
+    let fa : get_elem? ws i ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
+        grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    rw known.i.is
+      (step bit_and ws vs known.loop-i.words known.borrow-push.new i known.element-value.value known.element-value-2.value
+         known.w.result known.count_ones.result known.loop-i.count known.count.result
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
+         known.count_ones.ensures.value.0 known.count.is known.push.ensures.value known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-and-returns {𝓁} : bitset-impl-BitsetStore-and-returns-goal {𝓁}
+bitset-impl-BitsetStore-and-returns known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    answer and known.loop-i.words ws vs known.args.self.now known.args.other.now
+      (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+      (done and (λ a b. a && b) and_laws bit_and bits_and ws vs known.loop-i.words known.loop-i.count known.loop-i.i
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is known.loop-i.invariant)
+
+-- or, xor and andnot
+
+pub bitset-impl-BitsetStore-or-overflow_add-count {𝓁} : bitset-impl-BitsetStore-or-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-or-overflow_add-count known =
+    count_small bit_or known.fields_of-self.words known.fields_of-other.words known.loop-i.words known.loop-i.count
+      known.loop-i.i known.count_ones.result known.loop-i.invariant known.loop-i-test.is known.count_ones.ensures.value.1
+
+pub bitset-impl-BitsetStore-or-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-or-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-or-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    let i = known.loop-i.i in
+    let fa : get_elem? ws i ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
+        grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    rw known.i.is
+      (step bit_or ws vs known.loop-i.words known.borrow-push.new i known.element-value.value known.element-value-2.value
+         known.w.result known.count_ones.result known.loop-i.count known.count.result
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
+         known.count_ones.ensures.value.0 known.count.is known.push.ensures.value known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-or-returns {𝓁} : bitset-impl-BitsetStore-or-returns-goal {𝓁}
+bitset-impl-BitsetStore-or-returns known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    answer or known.loop-i.words ws vs known.args.self.now known.args.other.now
+      (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+      (done or (λ a b. a || b) or_laws bit_or bits_or ws vs known.loop-i.words known.loop-i.count known.loop-i.i
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-xor-overflow_add-count {𝓁} : bitset-impl-BitsetStore-xor-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-xor-overflow_add-count known =
+    count_small bit_xor known.fields_of-self.words known.fields_of-other.words known.loop-i.words known.loop-i.count
+      known.loop-i.i known.count_ones.result known.loop-i.invariant known.loop-i-test.is known.count_ones.ensures.value.1
+
+pub bitset-impl-BitsetStore-xor-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-xor-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-xor-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    let i = known.loop-i.i in
+    let fa : get_elem? ws i ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref.ensures.value) in
+    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
+        grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    rw known.i.is
+      (step bit_xor ws vs known.loop-i.words known.borrow-push.new i known.element-value.value known.element-value-2.value
+         known.w.result known.count_ones.result known.loop-i.count known.count.result
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
+         known.count_ones.ensures.value.0 known.count.is known.push.ensures.value known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-xor-returns {𝓁} : bitset-impl-BitsetStore-xor-returns-goal {𝓁}
+bitset-impl-BitsetStore-xor-returns known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    answer xor known.loop-i.words ws vs known.args.self.now known.args.other.now
+      (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+      (done xor xorb xor_laws bit_xor bits_xor ws vs known.loop-i.words known.loop-i.count known.loop-i.i
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-andnot-overflow_add-count {𝓁} : bitset-impl-BitsetStore-andnot-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-andnot-overflow_add-count known =
+    count_small (λ a b. bit_xor a (bit_and a b)) known.fields_of-self.words known.fields_of-other.words
+      known.loop-i.words known.loop-i.count known.loop-i.i known.count_ones.result known.loop-i.invariant
+      known.loop-i-test.is known.count_ones.ensures.value.1
+
+pub bitset-impl-BitsetStore-andnot-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-andnot-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-andnot-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    let i = known.loop-i.i in
+    let fa : get_elem? ws i ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-a.ensures.value) in
+    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
+        grind only (known.element-value-2.is, known.deref.ensures.value) in
+    rw known.i.is
+      (step (λ a b. bit_xor a (bit_and a b)) ws vs known.loop-i.words known.borrow-push.new i known.element-value.value
+         known.element-value-2.value known.w.result known.count_ones.result known.loop-i.count known.count.result
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
+         known.count_ones.ensures.value.0 known.count.is known.push.ensures.value known.loop-i.invariant)
+
+pub bitset-impl-BitsetStore-andnot-returns {𝓁} : bitset-impl-BitsetStore-andnot-returns-goal {𝓁}
+bitset-impl-BitsetStore-andnot-returns known =
+    let ws = known.fields_of-self.words in
+    let vs = known.fields_of-other.words in
+    answer andnot known.loop-i.words ws vs known.args.self.now known.args.other.now
+      (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+      (done andnot (λ a b. a && not b) andnot_laws (λ a b. bit_xor a (bit_and a b)) bits_andnot ws vs
+         known.loop-i.words known.loop-i.count known.loop-i.i
+         known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is known.loop-i.invariant)
