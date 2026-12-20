@@ -5,9 +5,9 @@
 -- them in hex as well.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, None, Some, [], refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use List, None, Some, [], refl, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌/◌, ◌∷◌, ◌≡◌
 from Rattle.roarproof.specs.Containers use Bitmap, array, bitmap_values, bitset, interval, run
-from Rattle.roarproof.specs.Format use decode, decoded, encode, valid
+from Rattle.roarproof.specs.Format use decode, decoded, encode, normalize, valid
 
 -- With SERIAL_COOKIE (12347): a run container and an array container.
 -- The set {10, 11, 12, 65541}: key 0 holds the run 10..12, key 1 holds 5.
@@ -104,6 +104,58 @@ worked_example_set = refl
 pub worked_example_encodes : encode worked_example_bitmap ≡ worked_example
 worked_example_encodes = refl
 
+-- With SERIAL_COOKIE and four containers, so NO_OFFSET_THRESHOLD = 4 is met
+-- and the offset header is there. The set {10, 11, 12} ∪ {65541} ∪
+-- {131073, 196607} ∪ {196608, 196613, 196614}: key 0 holds the run 10..12,
+-- key 1 holds 5, key 2 holds 1 and 65535, key 3 holds the runs 0..0 and 5..6.
+abbrev pub runs_with_offsets : List ℕ
+runs_with_offsets = [
+    -- cookie: 12347 | ((4 - 1) << 16) = 0x0003303b, little endian 3b 30 03 00
+    59, 48, 3, 0,
+    -- run flags, (4 + 7) / 8 = 1 byte: bits 0 and 3 set (0b1001 = 09),
+    -- containers 0 and 3 are run containers
+    9,
+    -- descriptive header: key 0 (00 00), cardinality - 1 = 2 (02 00)
+    0, 0, 2, 0,
+    -- key 1 (01 00), cardinality - 1 = 0 (00 00)
+    1, 0, 0, 0,
+    -- key 2 (02 00), cardinality - 1 = 1 (01 00)
+    2, 0, 1, 0,
+    -- key 3 (03 00), cardinality - 1 = 2 (02 00)
+    3, 0, 2, 0,
+    -- offset header, 4 × 32 bits. The headers take 4 + 1 + 4 × 4 + 4 × 4 = 37
+    -- bytes, so container 0 starts at 37 (25 00 00 00);
+    37, 0, 0, 0,
+    -- container 1 at 37 + (2 + 4 × 1) = 43 (2b 00 00 00);
+    43, 0, 0, 0,
+    -- container 2 at 43 + 2 × 1 = 45 (2d 00 00 00);
+    45, 0, 0, 0,
+    -- container 3 at 45 + 2 × 2 = 49 (31 00 00 00)
+    49, 0, 0, 0,
+    -- container 0, a run container: 1 run (01 00), start 10 (0a 00), length - 1 = 2 (02 00)
+    1, 0, 10, 0, 2, 0,
+    -- container 1, an array container (cardinality 1 ≤ 4096, run flag clear): 5 (05 00)
+    5, 0,
+    -- container 2, an array container: 1 (01 00), 65535 (ff ff)
+    1, 0, 255, 255,
+    -- container 3, a run container: 2 runs (02 00), start 0 (00 00), length - 1 = 0 (00 00),
+    -- start 5 (05 00), length - 1 = 1 (01 00); it ends at 49 + 2 + 4 × 2 = 59
+    2, 0, 0, 0, 0, 0, 5, 0, 1, 0 ]
+
+abbrev pub runs_with_offsets_bitmap : Bitmap
+runs_with_offsets_bitmap =
+    [ (0, run [ (10, 2) ]), (1, array [ 5 ]), (2, array [ 1, 65535 ]), (3, run [ (0, 0), (5, 1) ]) ]
+
+pub runs_with_offsets_decodes : decode runs_with_offsets ≡ Some runs_with_offsets_bitmap
+runs_with_offsets_decodes = refl
+
+pub runs_with_offsets_set :
+    bitmap_values runs_with_offsets_bitmap ≡ [ 10, 11, 12, 65541, 131073, 196607, 196608, 196613, 196614 ]
+runs_with_offsets_set = refl
+
+pub runs_with_offsets_encodes : encode runs_with_offsets_bitmap ≡ runs_with_offsets
+runs_with_offsets_encodes = refl
+
 -- The empty bitmap: SERIAL_COOKIE_NO_RUNCONTAINER and no containers.
 pub empty_encodes : encode [] ≡ [ 58, 48, 0, 0, 0, 0, 0, 0 ]
 empty_encodes = refl
@@ -155,9 +207,17 @@ pub separate_runs : decode [ 59, 48, 0, 0, 1, 0, 0, 2, 0, 2, 0, 10, 0, 1, 0, 13,
     ≡ Some [ (0, run [ (10, 1), (13, 0) ]) ]
 separate_runs = refl
 
--- An entry that is no byte.
-pub not_a_byte : decode [ 58, 48, 0, 0, 0, 0, 0, 256 ] ≡ None
+-- An entry that is no byte. The buffer is that of the array [256], with the
+-- value written as the "bytes" 256, 0 instead of 0, 1: only the byte check
+-- refuses it, since 256 + 256 × 0 = 256 = 0 + 256 × 1.
+pub not_a_byte : decode [ 58, 48, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 256, 0 ] ≡ None
 not_a_byte = refl
+
+-- Its valid counterpart: cookie 12346, 1 container, key 0 with cardinality
+-- - 1 = 0, offset 16 (10 00 00 00), and the value 256 (00 01).
+pub a_byte : decode [ 58, 48, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 1 ]
+    ≡ Some [ (0, array [ 256 ]) ]
+a_byte = refl
 
 -- A bitset container, too long to write by hand: 4,097 values, so more than
 -- an array container may hold. Words 0 to 63 have all 64 bits set (values 0 to
@@ -178,3 +238,90 @@ bitset_round_trip = refl
 
 pub bitset_set : bitmap_values bitset_bitmap ≡ interval 458752 4097
 bitset_set = refl
+
+-- The same bitmap, as bytes written from the format spec rather than by
+-- `encode`, so that an encoder and a decoder that were wrong the same way
+-- would not agree with it.
+abbrev pub bitset_fixture : List ℕ
+bitset_fixture = [
+    -- cookie: 12346 = 0x0000303a, little endian 3a 30 00 00
+    58, 48, 0, 0,
+    -- number of containers, 32 bits: 1 (01 00 00 00)
+    1, 0, 0, 0,
+    -- descriptive header: key 7 (07 00), cardinality - 1 = 4096 = 0x1000 (00 10);
+    -- above 4096 values and no run flag, so a bitset container
+    7, 0, 0, 16,
+    -- offset header: the headers take 4 + 4 + 4 + 4 = 16 bytes, so the
+    -- container starts at 16 (10 00 00 00)
+    16, 0, 0, 0 ]
+    -- the container: 1,024 words of 8 bytes, little endian. Words 0 to 63 are
+    -- all ones: 64 × 8 = 512 bytes ff. Word 64 is 1: the byte 01, then its 7
+    -- other bytes 00, and words 65 to 1023 are 0: 7 + 959 × 8 = 7,679 bytes 00.
+    -- In all 16 + 512 + 1 + 7,679 = 8,208 bytes.
+    ++ copies 512 255 ++ [ 1 ] ++ copies 7679 0
+
+pub bitset_fixture_decodes : decode bitset_fixture ≡ Some bitset_bitmap
+bitset_fixture_decodes = refl
+
+pub bitset_fixture_encodes : encode bitset_bitmap ≡ bitset_fixture
+bitset_fixture_encodes = refl
+
+-- The writer limit on runs. `encode` writes no run container of more than
+-- 2047 runs, as an array container if it holds at most 4096 values.
+
+-- The `n` runs of one value each, `start`, `start + 2`, ...
+abbrev pub spaced_runs : ℕ → ℕ → List (ℕ × ℕ)
+spaced_runs start zero = []
+spaced_runs start (suc n) = (start, 0) ∷ spaced_runs (start + 2) n
+
+-- The values `start`, `start + 2`, ..., `n` of them.
+abbrev pub spaced : ℕ → ℕ → List ℕ
+spaced start zero = []
+spaced start (suc n) = start ∷ spaced (start + 2) n
+
+-- Their bytes, 16-bit little endian, written apart from `encode`'s own.
+abbrev pub spaced_bytes : ℕ → ℕ → List ℕ
+spaced_bytes start zero = []
+spaced_bytes start (suc n) = start % 256 ∷ start / 256 ∷ spaced_bytes (start + 2) n
+
+-- 2,048 runs (0,0), (2,0), ..., (4094,0): one more than the limit. They hold
+-- 2,048 values, at most 4,096, so they become an array container.
+abbrev pub many_runs_bitmap : Bitmap
+many_runs_bitmap = [ (0, run (spaced_runs 0 2048)) ]
+
+pub many_runs_normalize : normalize many_runs_bitmap ≡ [ (0, array (spaced 0 2048)) ]
+many_runs_normalize = refl
+
+pub many_runs_encodes : encode many_runs_bitmap ≡
+    [ -- cookie 12346 (3a 30 00 00), as no run container is left
+      58, 48, 0, 0,
+      -- 1 container (01 00 00 00)
+      1, 0, 0, 0,
+      -- key 0 (00 00), cardinality - 1 = 2047 = 0x07ff (ff 07)
+      0, 0, 255, 7,
+      -- the container starts at 16 (10 00 00 00)
+      16, 0, 0, 0 ]
+    -- 0 (00 00), 2 (02 00), ..., 4094 (fe 0f)
+    ++ spaced_bytes 0 2048
+many_runs_encodes = refl
+
+pub many_runs_decodes : decode (encode many_runs_bitmap) ≡ Some [ (0, array (spaced 0 2048)) ]
+many_runs_decodes = refl
+
+-- The `n` runs of three values each, `start` to `start + 2`, then from
+-- `start + 4`, ...
+abbrev pub triple_runs : ℕ → ℕ → List (ℕ × ℕ)
+triple_runs start zero = []
+triple_runs start (suc n) = (start, 2) ∷ triple_runs (start + 4) n
+
+-- 2,048 runs (0,2), (4,2), ..., (8188,2) hold 6,144 values, more than 4,096,
+-- so they become a bitset container. The values 0 to 8,191 fill words 0 to
+-- 127, each bit pattern 0111 repeated, the word 0x7777777777777777 =
+-- 8608480567731124087; the other 896 words are 0.
+pub triple_runs_normalize : normalize [ (0, run (triple_runs 0 2048)) ]
+    ≡ [ (0, bitset (copies 128 8608480567731124087 ++ copies 896 0)) ]
+triple_runs_normalize = refl
+
+-- 2,047 runs are within the limit, and stay a run container.
+pub limit_runs_kept : normalize [ (0, run (spaced_runs 0 2047)) ] ≡ [ (0, run (spaced_runs 0 2047)) ]
+limit_runs_kept = refl
