@@ -13,7 +13,8 @@ from Rattle.roarproof.crate.given use
     container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
     bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
-    bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given
+    bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given,
+    container-impl-Container-keep_in-given
 from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
 from Rattle.roarproof.specs.Containers use
     BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
@@ -73,6 +74,11 @@ abbrev pub bitmap-impl-RoaringBitmap-run_optimize {𝓁} : bitmap-impl-RoaringBi
 bitmap-impl-RoaringBitmap-run_optimize = record {
   loop-i = λ now. BitmapOk now.fields_of-self.entries × WriterForm now.fields_of-self.entries
       × (bitmap_values now.fields_of-self.entries ≡ bitmap_values now.fields_of-self-initial.entries);
+}
+
+abbrev pub container-impl-Container-keep_in {𝓁} : container-impl-Container-keep_in-given {𝓁, _}
+container-impl-Container-keep_in = record {
+  loop-i = λ now. (now.i ≤ length now.vals) × (now.out ≡ and (take now.i now.vals) (values now.b.now));
 }
 
 -- The bitmap operations: the walk over both lists of entries.

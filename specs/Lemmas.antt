@@ -19,3 +19,4 @@ pub mod Values
 pub mod Bitmap
 pub mod BitmapEdit
 pub mod BitmapOps
+pub mod FastPaths
