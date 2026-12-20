@@ -1,0 +1,82 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="860" height="334" viewBox="0 0 860 334" role="img" aria-labelledby="title desc">
+  <title id="title">Three ways to store a block of 65,536 positions</title>
+  <desc id="desc">Each row shows the first and last 64 positions in a different block. Blue squares mark the positions in a set. A sorted array stores just 7 and 42 in 4 bytes. Every even position makes 32,768 members in an 8,192-byte bitset. The same number of consecutive members fits in a single 6-byte run container. Sizes exclude headers.</desc>
+  <style>
+    text { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 18px; fill: #1e2c3f }
+    .head { font-size: 16px; font-weight: 700; fill: #40516b }
+    .label { font-size: 17px; fill: #526177 }
+    .name { font-size: 20px; font-weight: 700 }
+    .count { font-family: Menlo, Consolas, monospace; font-size: 18px }
+    .size { font-family: Menlo, Consolas, monospace; font-weight: 700; font-size: 19px; fill: #076758 }
+    .note { font-size: 16px; fill: #526177 }
+    .set { fill: #205daf }
+    .unset { fill: #d8e0ea }
+  </style>
+  <defs>
+    <rect id="slot" width="8" height="8" rx="1.5"/>
+    <g id="evens">
+      <use xlink:href="#slot"/><use xlink:href="#slot" x="20"/>
+      <use xlink:href="#slot" x="40"/><use xlink:href="#slot" x="60"/>
+      <use xlink:href="#slot" x="80"/><use xlink:href="#slot" x="100"/>
+      <use xlink:href="#slot" x="120"/><use xlink:href="#slot" x="140"/>
+    </g>
+    <g id="alternating">
+      <use xlink:href="#evens"/><use xlink:href="#evens" y="10"/>
+      <use xlink:href="#evens" y="20"/><use xlink:href="#evens" y="30"/>
+    </g>
+    <g id="grid">
+      <use xlink:href="#alternating"/><use xlink:href="#alternating" x="10"/>
+    </g>
+    <g id="gap" fill="#8593a7">
+      <circle cx="-8" cy="0" r="2"/><circle cx="0" cy="0" r="2"/><circle cx="8" cy="0" r="2"/>
+    </g>
+  </defs>
+  <rect width="860" height="334" rx="14" fill="#f8fafc"/>
+  <path d="M23 54H837 M23 131H837 M23 208H837 M23 285H837" stroke="#c6d0db"/>
+  <text x="25" y="35" class="head">Container</text>
+  <g text-anchor="middle">
+    <text x="286" y="35" class="head">First 64 positions</text>
+    <text x="492" y="35" class="head">Last 64 positions</text>
+  </g>
+  <g text-anchor="end">
+    <text x="695" y="35" class="head">IDs stored</text>
+    <text x="835" y="35" class="head">Bytes</text>
+  </g>
+  <g transform="translate(0 73)">
+    <text x="25" y="14" class="name">Array</text>
+    <text x="25" y="38" class="label">Only 7 and 42</text>
+    <use xlink:href="#grid" x="207" class="unset"/>
+    <use xlink:href="#slot" x="277" class="set"/>
+    <use xlink:href="#slot" x="307" y="20" class="set"/>
+    <use xlink:href="#gap" x="389" y="19"/>
+    <use xlink:href="#grid" x="413" class="unset"/>
+    <text x="695" y="25" class="count" text-anchor="end">2</text>
+    <text x="835" y="25" class="size" text-anchor="end">4</text>
+  </g>
+  <g transform="translate(0 150)">
+    <text x="25" y="14" class="name">Bitset</text>
+    <text x="25" y="38" class="label">Every even position</text>
+    <use xlink:href="#alternating" x="207" class="set"/>
+    <use xlink:href="#alternating" x="217" class="unset"/>
+    <use xlink:href="#gap" x="389" y="19"/>
+    <use xlink:href="#alternating" x="413" class="set"/>
+    <use xlink:href="#alternating" x="423" class="unset"/>
+    <text x="695" y="25" class="count" text-anchor="end">32,768</text>
+    <text x="835" y="25" class="size" text-anchor="end">8,192</text>
+  </g>
+  <g transform="translate(0 227)">
+    <text x="25" y="14" class="name">Run</text>
+    <text x="25" y="38" class="label">First 32,768 positions</text>
+    <use xlink:href="#grid" x="207" class="set"/>
+    <use xlink:href="#gap" x="389" y="19"/>
+    <use xlink:href="#grid" x="413" class="unset"/>
+    <text x="695" y="25" class="count" text-anchor="end">32,768</text>
+    <text x="835" y="25" class="size" text-anchor="end">6</text>
+  </g>
+  <rect x="25" y="304" width="10" height="10" rx="1.5" class="set"/>
+  <text x="44" y="315" class="note">Present</text>
+  <rect x="129" y="304" width="10" height="10" rx="1.5" class="unset"/>
+  <text x="148" y="315" class="note">Absent</text>
+  <text x="835" y="315" text-anchor="end" class="note">One block per row · 65,536 positions · Portable sizes exclude headers</text>
+</svg>
