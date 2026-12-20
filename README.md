@@ -166,13 +166,123 @@ the four languages can take that shortcut. With a Rattle `requires` clause,
 the build would reject a caller that couldn't prove the ordering. For
 untrusted input we'd have to check the order first.
 
-**How we'd test it.** In the general case, reading the input twice could
-erase the gain. We'd time all three workloads separately on the same CPU
-with sparse, dense and run-heavy data. For encoding we'd compare each
-library's bulk builder and writer, then give C the same two-pass algorithm
-to isolate the benefit of the design. We'd match input checks and compression
-settings, check that each library can read the others' output in randomized
-tests, and report time, allocations and output bytes.
+### How we'll compare them
+
+The targets below are pencilled in before any measurement, and we'll report
+them whether we hit them or not. Every blank (_tbd_) gets a measured value,
+and every conclusion is written after the numbers are in.
+
+**The setup**
+
+- **Machine:** one core of an AWS `m7i.2xlarge` (Intel Xeon, _tbd_), Amazon
+  Linux 2023. It has AVX-512, which Rattle doesn't target, so CRoaring is
+  measured twice: built for AVX2 only, and with its defaults.
+- **Implementations,** each pinned by version and hash:
+
+  | Implementation | Version | Checked by |
+  |---|---|---|
+  | roarproof (Rattle, `o3`) | this repository, _tbd_ | machine-checked proofs |
+  | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build | _tbd_ | its tests |
+  | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs) | _tbd_ | its tests |
+  | [Roaring for Go](https://github.com/RoaringBitmap/roaring) | _tbd_ | its tests |
+  | our two-pass encoder, ported to C | this repository | none: it isolates the design |
+
+- **Data:** synthetic sparse, dense and run-heavy sets from a seeded
+  generator, and the standard [real-data sets](https://github.com/RoaringBitmap/real-roaring-datasets)
+  (`census1881`, `census-income`, `weather_sept_85`, `wikileaks-noquotes`,
+  `uscensus2000`).
+- **Method:** each workload timed on its own, single-threaded, the median of at
+  least five runs. Input checks and compression settings are matched across
+  libraries: the same `run_optimize` setting everywhere, and trusted input
+  compared only with trusted input.
+- **What we report:** time, allocations and output bytes.
+
+**Correctness first.** Each library reads every other library's output, for
+the same random sequences of operations. A mismatch would mean our
+specification disagrees with a mainstream implementation, so it would stop the
+benchmarks until we understood it.
+
+| Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Go |
+|---|---|---|---|---|
+| roarproof | proved (milestone 5) | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring | _tbd_ | — | _tbd_ | _tbd_ |
+| roaring-rs | _tbd_ | _tbd_ | — | _tbd_ |
+| Go | _tbd_ | _tbd_ | _tbd_ | — |
+
+Each cell: mismatches out of _tbd_ sequences (seed _tbd_). We also read the two
+[official test files](https://github.com/RoaringBitmap/RoaringFormatSpec/tree/master/testdata)
+and write them back byte for byte: _tbd_.
+
+#### 1. Dense intersections
+
+Pairs of bitsets (1,024 words each), synthetic and from the real data.
+Nanoseconds per pair of containers:
+
+| Implementation | `and` | `and` count | `or` | `xor` | `andnot` |
+|---|---|---|---|---|---|
+| roarproof, scalar | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof, `Simd` | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof, `asm fn` (AVX2) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring, AVX2 build | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring, default build (AVX-512) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| Roaring for Go | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+
+**Target:** within 10% of CRoaring's AVX2 build on every column, with every
+kernel proved against the same contract as the scalar loop. We'll report the
+gap to the AVX-512 build without a target.
+
+**What we found:** _to come._
+
+#### 2. Writing an existing bitmap
+
+`serialize` to the portable format. Output gigabytes per second:
+
+| Implementation | bitset-heavy | array-heavy | run-heavy | real data |
+|---|---|---|---|---|
+| roarproof | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roaring-rs | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| Roaring for Go | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| `memcpy` of the same bytes | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+
+**Target:** within 10% of `memcpy` on bitset-heavy bitmaps, and within 10% of
+the fastest library on the others.
+
+**What we found:** _to come._
+
+#### 3. Building an index
+
+From sorted, distinct IDs to portable bytes. Reading the input twice could
+erase the gain, so this is where the design has to prove itself. Nanoseconds
+per ID, allocations per bitmap, and output size relative to the smallest:
+
+| Implementation | Input | sparse | dense | run-heavy | real data | allocations | bytes |
+|---|---|---|---|---|---|---|---|
+| roarproof `encode_sorted` | proved by the caller | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof `encode_sorted_checked` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roarproof `from_slice` + `serialize` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| our two-pass encoder in C | trusted | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| Go `AddMany`, `RunOptimize`, `WriteTo` | any order | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+
+**Targets:**
+
+- `encode_sorted` at least 1.5× faster than the fastest library on sparse and
+  dense IDs, and at least 5× on run-heavy IDs, where a block without a gap
+  costs two reads.
+- `encode_sorted_checked` at least 1.2× faster than the fastest library.
+- One allocation per bitmap.
+- Output never larger than any library's. This one won't be a measurement:
+  the encoder's `smallest` clause will prove it.
+
+**What the C port tells us:** if it runs as fast as `encode_sorted`, the gain
+comes from the design, which any language could adopt, and the proofs add
+safety rather than speed. If Rattle is slower, the gap is what verification
+costs here. _To come._
+
+**What we found:** _to come._
 
 [containers]: docs/reports/03-containers.md
 [bitmap]: docs/reports/04-bitmap-ops.md
