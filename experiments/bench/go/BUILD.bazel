@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_go//go:def.bzl", "go_binary")
+load("//experiments/bench:levels.bzl", "go_v3_binary")
 
 # The Roaring for Go harness: rules_go's default build.
 go_binary(
@@ -9,4 +10,20 @@ go_binary(
     tags = ["manual"],
     visibility = ["//experiments/bench:__pkg__"],
     deps = ["@com_github_roaringbitmap_roaring_v2//:roaring"],
+)
+
+# The same harness built for GOAMD64=v3, named go-v3 by x_defs.
+go_binary(
+    name = "bench_go_v3_main",
+    srcs = ["main.go"],
+    tags = ["manual"],
+    x_defs = {"main.level": "-v3"},
+    deps = ["@com_github_roaringbitmap_roaring_v2//:roaring"],
+)
+
+go_v3_binary(
+    name = "bench_go_v3",
+    binary = ":bench_go_v3_main",
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
 )

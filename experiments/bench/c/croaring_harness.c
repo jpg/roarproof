@@ -30,10 +30,16 @@
 #include "experiments/bench/c/common.h"
 #include "experiments/bench/croaring/roaring.h"
 
-#if CROARING_COMPILER_SUPPORTS_AVX512
-#define VARIANT "croaring-default"
+// Named after the build: -march=x86-64-v3 adds "-v3" (BUILD.bazel).
+#ifdef __BMI2__
+#define LEVEL "-v3"
 #else
-#define VARIANT "croaring-avx2"
+#define LEVEL ""
+#endif
+#if CROARING_COMPILER_SUPPORTS_AVX512
+#define VARIANT "croaring-default" LEVEL
+#else
+#define VARIANT "croaring-avx2" LEVEL
 #endif
 
 static int repeats = 7;

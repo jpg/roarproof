@@ -86,6 +86,7 @@ static row *find(const char *impl, const char *w, const char *input, const char 
 
 static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof-encode_sorted_checked",
                               "c-encoder", "c-encoder-scalar", "croaring-avx2", "croaring-default", "roaring-rs", "go",
+                              "croaring-avx2-v3", "croaring-default-v3", "roaring-rs-v3", "go-v3",
                               "memcpy", 0};
 
 // The direct encoder (task 06b), in Rattle or in C: its files are the planned

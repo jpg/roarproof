@@ -30,6 +30,10 @@ bazel-bin/experiments/bench/bench_croaring_avx2 suite $D all 7 > croaring-avx2.t
 bazel-bin/experiments/bench/bench_croaring_default suite $D all 7 > croaring-default.txt
 bazel-bin/experiments/bench/rust/bench_roaring_rs suite $D all 7 > roaring-rs.txt
 bazel-bin/experiments/bench/go/bench_go_/bench_go suite $D all 7 > go.txt
+bazel-bin/experiments/bench/bench_croaring_avx2_v3 suite $D all 7 > croaring-avx2-v3.txt
+bazel-bin/experiments/bench/bench_croaring_default_v3 suite $D all 7 > croaring-default-v3.txt
+bazel-bin/experiments/bench/rust/bench_roaring_rs_v3 suite $D all 7 > roaring-rs-v3.txt
+bazel-bin/experiments/bench/go/bench_go_v3 suite $D all 7 > go-v3.txt
 bazel-bin/experiments/bench/roarproof/bench_roarproof suite $D all 7 > roarproof.txt
 bazel-bin/experiments/bench/report *.txt
 ```

@@ -22,7 +22,10 @@ import (
 	"github.com/RoaringBitmap/roaring/v2"
 )
 
-const impl = "go"
+// level is "-v3" in the GOAMD64=v3 build (x_defs in BUILD.bazel).
+var level string
+
+var impl = "go" + level
 
 func readWords(path string) []uint32 {
 	b, err := os.ReadFile(path)

@@ -18,12 +18,13 @@ and record the decision in the run's report.
 If a toolchain can't be fetched through Bazel in reasonable time, leave that
 implementation out and say why.
 
-**The same processor level, from task 06d on.** Rattle compiles all of
+**The same processor level, from task 06b on.** Rattle compiles all of
 roarproof for x86-64-v3 (AVX2, BMI2, `popcnt`), while the builds above compile
 CRoaring's and roaring-rs's general code for baseline x86-64 and choose only
 their SIMD kernels at run time. So also build each library for x86-64-v3:
 CRoaring with `-march=x86-64-v3` (keeping its two builds), roaring-rs with
-`-C target-cpu=x86-64-v3`, and Go with `GOAMD64=v3`. Report both, and count
+`-C target-cpu=x86-64-v3`, and Go with `GOAMD64=v3`: the `_v3` targets in
+`experiments/bench`, which name themselves with `-v3`. Report both, and count
 each library's faster build as the one to beat.
 
 ## Machine and method

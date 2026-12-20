@@ -18,14 +18,18 @@ filegroup(
     name = "bench",
     srcs = [
         ":bench_croaring_avx2",
+        ":bench_croaring_avx2_v3",
         ":bench_croaring_default",
         ":bench_c_encoder",
+        ":bench_croaring_default_v3",
         ":data",
         ":report",
         ":scripts",
         "//experiments/bench/go:bench_go",
+        "//experiments/bench/go:bench_go_v3",
         "//experiments/bench/roarproof:bench_roarproof",
         "//experiments/bench/rust:bench_roaring_rs",
+        "//experiments/bench/rust:bench_roaring_rs_v3",
     ],
     tags = MANUAL,
 )
@@ -47,39 +51,53 @@ genrule(
     tags = MANUAL,
 )
 
-# Its defaults: on this CPU it picks AVX-512 kernels at run time.
-cc_library(
-    name = "croaring_default",
-    srcs = ["croaring/roaring.c"],
-    hdrs = ["croaring/roaring.h"],
-    copts = ["-O3"],
-    tags = MANUAL,
-)
+# Each build twice: as the protocol first had it (`-O3` for baseline x86-64,
+# choosing its SIMD kernels at run time), and for x86-64-v3, the level Rattle
+# compiles roarproof for (`_v3`). The harness names itself after the build.
+#
+#   default: on this CPU it picks AVX-512 kernels at run time.
+#   avx2: AVX-512 turned off by its own switch,
+#     CROARING_COMPILER_SUPPORTS_AVX512 (roaring.h, line 818), so it picks AVX2
+#     kernels at run time.
+CROARING_BUILDS = {
+    "default": [],
+    "avx2": ["CROARING_COMPILER_SUPPORTS_AVX512=0"],
+}
 
-# AVX-512 turned off by its own switch, CROARING_COMPILER_SUPPORTS_AVX512
-# (roaring.h, line 818): it then picks AVX2 kernels at run time.
-cc_library(
-    name = "croaring_avx2",
+LEVELS = {
+    "": ["-O3"],
+    "_v3": [
+        "-O3",
+        "-march=x86-64-v3",
+    ],
+}
+
+[cc_library(
+    name = "croaring_" + variant + level,
     srcs = ["croaring/roaring.c"],
     hdrs = ["croaring/roaring.h"],
-    copts = ["-O3"],
-    defines = ["CROARING_COMPILER_SUPPORTS_AVX512=0"],
+    copts = copts,
+    defines = defines,
     tags = MANUAL,
-)
+) for variant, defines in CROARING_BUILDS.items() for level, copts in LEVELS.items()]
 
 [cc_binary(
-    name = "bench_croaring_" + variant,
+    name = "bench_croaring_" + variant + level,
     srcs = ["c/croaring_harness.c"],
-    copts = ["-O3"],
+    copts = copts,
     tags = MANUAL,
     deps = [
         ":common",
-        ":croaring_" + variant,
+        ":croaring_" + variant + level,
     ],
-) for variant in [
-    "default",
-    "avx2",
-]]
+) for variant in CROARING_BUILDS for level, copts in LEVELS.items()]
+
+# The platform the Go harness's x86-64-v3 build targets (levels.bzl).
+platform(
+    name = "linux_x86_64_v3",
+    constraint_values = ["@rules_go//go/constraints/amd64:v3"],
+    parents = ["@bazel_tools//tools:host_platform"],
+)
 
 cc_library(
     name = "common",
