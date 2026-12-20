@@ -27,7 +27,9 @@ from Rattle.roarproof.crate.given use
     serial-same_positions-given, serial-expand_bits-given,
     bitmap-impl-RoaringBitmap-2-read_containers-given,
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
-    inplace-flag_in-given, inplace-walk_in-given
+    inplace-flag_in-given, inplace-walk_in-given,
+    view-arr_has-given, view-runs_has-given, view-impl-View-a-contains-given
+from Rattle.roarproof.specs.Containers use bitmap_contains
 from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, flag_bits, pairv, u16v, u32v, u64v, vals_at
 from RattleGenerated.Prelude use ◌/◌, ◌%◌
 from Rattle.roarproof.specs.Containers use Container
@@ -454,4 +456,31 @@ inplace-walk_in = record {
       × (length (positions cs) ≡ now.i)
       × (now.good ≡ (not now.args.has_offsets
            || same_list (take now.i (vals_at (u32v now.args.bytes.now) now.args.p2 4 now.args.count)) (positions cs)));
+}
+
+abbrev pub view-arr_has {𝓁} : view-arr_has-given {𝓁, _}
+view-arr_has = record {
+  loop-j = λ now. (now.j ≤ now.args.n)
+      × (now.found ≡ contains (take now.j (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n)) now.args.low);
+}
+
+abbrev pub view-runs_has {𝓁} : view-runs_has-given {𝓁, _}
+view-runs_has = record {
+  loop-j = λ now. (now.j ≤ now.args.n)
+      × (now.found ≡ contains (runs_values (take now.j (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n)))
+           now.args.low);
+}
+
+abbrev pub view-impl-View-a-contains {𝓁} : view-impl-View-a-contains-given {𝓁, _}
+view-impl-View-a-contains = record {
+  loop-i = λ now. (cs : List ((ℕ × Container) × ℕ))
+      × (now.i ≤ now.fields_of-self.count) × (now.pos ≤ length now.fields_of-self.bytes.now)
+      × (containers (length now.fields_of-self.bytes.now)
+           (take now.i (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4 now.fields_of-self.count))
+           (hdr_runs now.fields_of-self.count
+              (flag_bits now.fields_of-self.bytes.now now.fields_of-self.flags_at now.fields_of-self.count)
+              now.fields_of-self.has_runs)
+           (drop now.fields_of-self.p3 now.fields_of-self.bytes.now)
+         ≡ Some (cs, drop now.pos now.fields_of-self.bytes.now))
+      × (now.found ≡ bitmap_contains (entries cs) now.args.x);
 }

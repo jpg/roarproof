@@ -206,6 +206,18 @@ pub from Rattle.roarproof.crate.proofs.InPlace use
     inplace-walk_in-loop-i-preserved, inplace-walk_in-returns-in-None, inplace-walk_in-returns,
     inplace-offsets_end-returns, inplace-validate-returns-then-len-count, inplace-validate-returns
 
+pub mod View
+pub from Rattle.roarproof.crate.proofs.View use
+    view-arr_has-loop-j-preserved, view-arr_has-returns,
+    view-runs_has-loop-j-preserved, view-runs_has-returns,
+    view-bits_has-returns,
+    view-container_has-runs_has-requires, view-container_has-arr_has-requires,
+    view-container_has-bits_has-requires, view-container_has-returns,
+    view-impl-View-a-new-returns-then-len-count, view-impl-View-a-new-invariant_of-result,
+    view-impl-View-a-new-returns,
+    view-impl-View-a-contains-loop-i-preserved, view-impl-View-a-contains-returns-in-None,
+    view-impl-View-a-contains-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,

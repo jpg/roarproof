@@ -14,3 +14,4 @@ pub mod inplace;
 pub mod merge;
 pub mod run;
 pub mod serial;
+pub mod view;

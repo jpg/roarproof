@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A borrowed view of a buffer in the portable format, made only by a
+//! validation that succeeds, whose `contains` reads the buffer in place and
+//! allocates nothing.
+
+use crate::inplace::{ascending_at4, check_header, flag_in, offsets_end, skip_container, u16_at, u64_at, walk_in};
+use crate::serial::both;
+use core::marker::Model;
+
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u64v, pairv, vals_at, is_some_b, FlagsFit };
+ghost { from Rattle.roarproof.specs.Lemmas.View use ViewOk, or_empty, has_in };
+
+/// `a || b`.
+#[total]
+pub fn either(a: bool, b: bool) -> bool
+    ensures { result ≡ (a || b) }
+{
+    if a { true } else { b }
+}
+
+/// Whether `low` is one of the `n` 16-bit values at `p`, `p + 2`, ...
+pub fn arr_has(bytes: &[u8], p: usize, n: usize, low: usize) -> bool
+    requires { p + 2 * n ≤ length bytes.now }
+    ensures { result ≡ specs.contains (vals_at (u16v bytes.now) p 2 n) low }
+{
+    let mut found = false;
+    let mut j = 0;
+    while j < n {
+        found = either(found, (u16_at(bytes, p + 2 * j) as usize) == low);
+        j += 1;
+    }
+    found
+}
+
+/// Whether `low` is in one of the `n` runs at `p`, `p + 4`, ...
+pub fn runs_has(bytes: &[u8], p: usize, n: usize, low: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    ensures { result ≡ specs.contains (specs.runs_values (vals_at (pairv bytes.now) p 4 n)) low }
+{
+    let mut found = false;
+    let mut j = 0;
+    while j < n {
+        let s = u16_at(bytes, p + 4 * j) as usize;
+        let l = u16_at(bytes, p + 4 * j + 2) as usize;
+        found = either(found, both(s <= low, low <= s + l));
+        j += 1;
+    }
+    found
+}
+
+/// Whether bit `low` of the 1,024 words at `p` is set.
+pub fn bits_has(bytes: &[u8], p: usize, low: usize) -> bool
+    requires { p + 8192 ≤ length bytes.now }
+    requires { low < 65536 }
+    ensures { result ≡ specs.contains (specs.words_values 0 (vals_at (u64v bytes.now) p 8 1024)) low }
+{
+    let w = u64_at(bytes, p + 8 * (low / 64));
+    w & crate::bitset::bit((low % 64) as u16) != 0
+}
+
+/// Whether `low` is in the container that `specs.container run card` reads at `p`.
+pub fn container_has(bytes: &[u8], p: usize, run: bool, card: usize, low: usize) -> bool
+    requires { p ≤ length bytes.now }
+    requires { low < 65536 }
+    requires { is_some_b (specs.container run card (drop p bytes.now)) ≡ true }
+    ensures { result ≡ has_in (specs.container run card (drop p bytes.now)) low }
+{
+    if run {
+        let n = u16_at(bytes, p) as usize;
+        runs_has(bytes, p + 2, n, low)
+    } else if card <= 4096 {
+        arr_has(bytes, p, card, low)
+    } else {
+        bits_has(bytes, p, low)
+    }
+}
+
+/// Whether `key` is `k` and `low` is in that container.
+pub fn hit_at(bytes: &[u8], p: usize, run: bool, card: usize, low: usize, key: usize, k: usize) -> bool
+    requires { p ≤ length bytes.now }
+    requires { low < 65536 }
+    requires { is_some_b (specs.container run card (drop p bytes.now)) ≡ true }
+    ensures { result ≡ (eqb key k && has_in (specs.container run card (drop p bytes.now)) low) }
+{
+    if key == k {
+        container_has(bytes, p, run, card, low)
+    } else {
+        false
+    }
+}
+
+/// A buffer that `specs.decode` reads, with where its parts start: the
+/// number of containers, whether there are run flags and where, the
+/// descriptive header, and the first container.
+#[derive(Drop)]
+pub struct View<'a> {
+    bytes: &'a [u8],
+    count: usize,
+    has_runs: bool,
+    flags_at: usize,
+    p1: usize,
+    p3: usize,
+    ghost ok: { ViewOk bytes.now count has_runs flags_at p1 p3 },
+}
+
+impl<'a> Model for View<'a> {
+    ghost Value = { specs.Bitmap };
+    ghost View = { λ bytes count has_runs flags_at p1 p3. or_empty (specs.decode bytes.now) };
+}
+
+impl<'a> View<'a> {
+    /// The view of `bytes`, if `specs.decode` reads them: as a bitmap, what
+    /// `decode` gives.
+    pub fn new(bytes: &'a [u8]) -> Option<View<'a>>
+        ensures { result ≡ specs.decode bytes.now }
+    {
+        match check_header(bytes) {
+            None => None,
+            Some((count, has_runs, has_offsets, flags_at, p1)) => {
+                if bytes.len() - p1 < 4 * count {
+                    return None;
+                }
+                let p2 = p1 + 4 * count;
+                match offsets_end(bytes, has_offsets, p2, count) {
+                    None => None,
+                    Some(p3) => match walk_in(bytes, has_runs, flags_at, has_offsets, count, p1, p2, p3) {
+                        None => None,
+                        Some((good, end)) => {
+                            if both(both(ascending_at4(bytes, p1, count), good), end == bytes.len()) {
+                                Some(View { bytes, count, has_runs, flags_at, p1, p3 })
+                            } else {
+                                None
+                            }
+                        }
+                    },
+                }
+            }
+        }
+    }
+
+    /// `specs.bitmap_contains` of the decoded bitmap, read in place: the walk
+    /// goes over the containers, and looks inside the one whose key is that
+    /// of `x`.
+    pub fn contains(&self, x: u32) -> bool
+        ensures { result ≡ specs.bitmap_contains self.now x }
+    {
+        let bytes = self.bytes;
+        let key = (x / 65536) as usize;
+        let low = (x % 65536) as usize;
+        let mut found = false;
+        let mut pos = self.p3;
+        let mut i = 0;
+        while i < self.count {
+            let k = u16_at(bytes, self.p1 + 4 * i) as usize;
+            let card = (u16_at(bytes, self.p1 + 4 * i + 2) as usize) + 1;
+            let run = flag_in(bytes, self.flags_at, self.has_runs, self.count, i);
+            match skip_container(bytes, pos, run, card) {
+                None => {
+                    return false;
+                }
+                Some(q) => {
+                    let hit = hit_at(bytes, pos, run, card, low, key, k);
+                    found = either(found, hit);
+                    pos = q;
+                }
+            }
+            i += 1;
+        }
+        found
+    }
+}

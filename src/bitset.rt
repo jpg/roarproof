@@ -26,7 +26,7 @@ impl Model for BitsetStore {
 
 /// The mask of bit `j` of a word.
 #[total]
-fn bit(j: u16) -> u64
+pub(crate) fn bit(j: u16) -> u64
     requires { j < 64 }
     ensures { result ≡ 2 ^ j }
 {

@@ -12,6 +12,7 @@
 
 use roarproof::bitmap::RoaringBitmap;
 use roarproof::serial::{read_header, read_pairs};
+use roarproof::view::View;
 use std::io::{self, Read};
 use std::process;
 use std::vec::Vec;
@@ -105,6 +106,31 @@ fn main() {
     let v_longer = RoaringBitmap::validate(&longer);
     println!("validate, without the last byte: {}; with a byte more: {}", v_short, v_longer);
     ok = ok && !v_short && !v_longer;
+    match View::new(&bytes) {
+        None => {
+            println!("view: REJECTED");
+            ok = false;
+        }
+        Some(view) => {
+            let want = expected();
+            let mut same = true;
+            let mut first: u32 = 0;
+            let mut x: u32 = 0;
+            while x < 900000 {
+                if same && view.contains(x) != want.contains(x) {
+                    same = false;
+                    first = x;
+                }
+                x += 1;
+            }
+            if same {
+                println!("view: contains agrees with the expected bitmap on every value in [0, 900000)");
+            } else {
+                println!("view: contains DIFFERS from the expected bitmap, first at {}", first);
+            }
+            ok = ok && same;
+        }
+    }
     match RoaringBitmap::deserialize(&bytes) {
         None => {
             println!("deserialize: REJECTED");

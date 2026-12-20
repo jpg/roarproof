@@ -1,0 +1,409 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The borrowed view (src/view.rt): a container read in place, the view's
+-- constructor, and `contains`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod View ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    view-arr_has-loop-j-preserved-goal, view-arr_has-returns-goal,
+    view-runs_has-loop-j-preserved-goal, view-runs_has-returns-goal,
+    view-bits_has-returns-goal,
+    view-container_has-runs_has-requires-goal, view-container_has-arr_has-requires-goal,
+    view-container_has-bits_has-requires-goal, view-container_has-returns-goal
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, leb, not, refl, take, true, ℕ,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌||◌, bit_and, inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use take_of_length-le
+from Rattle.roarproof.specs.Containers use runs_values, words_values
+from Rattle.roarproof.specs.Model use contains
+from Rattle.roarproof.specs.Format use container
+from Rattle.roarproof.specs.Lemmas.InPlace use is_some_b, pairv, u16v, u64v, vals_at, vals_get, vals_length
+from Rattle.roarproof.specs.Lemmas.View use
+    arr_val, bs_val, cont_arr, cont_bits, cont_run, contains_step, eqb_sym, has_in, run_val, runs_step
+from Rattle.roarproof.specs.Lemmas.Bits use mask_test, member_at
+from Rattle.roarproof.crate.needs use
+    view-impl-View-a-new-returns-then-len-count-goal, view-impl-View-a-new-invariant_of-result-goal,
+    view-impl-View-a-new-returns-goal,
+    view-impl-View-a-contains-loop-i-preserved-goal, view-impl-View-a-contains-returns-in-None-goal,
+    view-impl-View-a-contains-returns-goal
+from Prim.Native.Nat use suc
+from native.List use get_elem?
+from Rattle.roarproof.specs.Containers use bitmap_contains, key_of, low_of
+from Rattle.roarproof.specs.Format use Header, containers, decode, entries, first_flag, header, offset_header
+from Rattle.roarproof.specs.Lemmas.Reading use Fits, at, hdr_runs
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    HdrFits, OffFits, at_hdr, at_pos, ends, fits_at_some, flag_bits, off_at, u32v, val_none1, val_none2, val_none3,
+    val_none4, validate_at, validate_ok, walk_in_end, walk_in_none, walk_view, walk_view_none, walk_view_some
+from Rattle.roarproof.specs.Lemmas.View use
+    flags_fit_le, is_some_none, some_or_empty, view_end, view_step, view_stop
+
+-- A container read in place
+
+pub view-arr_has-loop-j-preserved {𝓁} : view-arr_has-loop-j-preserved-goal {𝓁}
+view-arr_has-loop-j-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let low = known.args.low in
+    let vs = vals_at (u16v bs) p 2 n in
+    let j = known.loop-j.j in
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let ji = known.j.is in
+    let v = u16v bs (p + 2 * j) in
+    ( omega
+    , known.either-found.ensures.value
+      ∙ ap (λ a. a || eqb known.u16_at.result low) inv.1
+      ∙ ap (λ w. contains (take j vs) low || eqb w low) known.u16_at.ensures.value
+      ∙ ap (λ b. contains (take j vs) low || b) (eqb_sym v low)
+      ∙ sym (contains_step vs j v low (vals_get (u16v bs) p 2 n j t))
+      ∙ ap (λ k. contains (take k vs) low) (sym ji) )
+
+pub view-arr_has-returns {𝓁} : view-arr_has-returns-goal {𝓁}
+view-arr_has-returns known =
+    let vs = vals_at (u16v known.args.bytes.now) known.args.p 2 known.args.n in
+    let l = vals_length (u16v known.args.bytes.now) known.args.p 2 known.args.n in
+    let t = known.loop-j-test.is in
+    known.loop-j.invariant.1 ∙ ap (λ s. contains s known.args.low) (take_of_length-le vs (omega))
+
+pub view-runs_has-loop-j-preserved {𝓁} : view-runs_has-loop-j-preserved-goal {𝓁}
+view-runs_has-loop-j-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let low = known.args.low in
+    let rs = vals_at (pairv bs) p 4 n in
+    let j = known.loop-j.j in
+    let inv = known.loop-j.invariant in
+    let t = known.loop-j-test.is in
+    let ji = known.j.is in
+    let r = pairv bs (p + 4 * j) in
+    let es : known.s.result ≡ u16v bs (p + 4 * j) = known.s.is ∙ known.u16_at.ensures.value in
+    let el : known.l.result ≡ u16v bs (p + 4 * j + 2) = known.l.is ∙ known.u16_at-2.ensures.value in
+    let C = contains (runs_values (take j rs)) low in
+    ( omega
+    , known.either-found.ensures.value
+      ∙ ap (λ a. a || known.both.result) inv.1
+      ∙ ap (λ b. C || b)
+          (known.both.ensures.value
+           ∙ ap (λ a. leb a low && leb low (a + known.l.result)) es
+           ∙ ap (λ b. leb r.0 low && leb low (r.0 + b)) el)
+      ∙ sym (runs_step rs j low r (vals_get (pairv bs) p 4 n j t))
+      ∙ ap (λ k. contains (runs_values (take k rs)) low) (sym ji) )
+
+pub view-runs_has-returns {𝓁} : view-runs_has-returns-goal {𝓁}
+view-runs_has-returns known =
+    let rs = vals_at (pairv known.args.bytes.now) known.args.p 4 known.args.n in
+    let l = vals_length (pairv known.args.bytes.now) known.args.p 4 known.args.n in
+    let t = known.loop-j-test.is in
+    known.loop-j.invariant.1 ∙ ap (λ s. contains (runs_values s) known.args.low) (take_of_length-le rs (omega))
+
+pub view-bits_has-returns {𝓁} : view-bits_has-returns-goal {𝓁}
+view-bits_has-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let low = known.args.low in
+    let w = u64v bs (p + 8 * (low / 64)) in
+    let lt = known.requires.unnamed-2 in
+    ap (λ b. not (eqb (bit_and known.u64_at-w.result b) 0)) known.bit.ensures.value
+    ∙ ap (λ v. not (eqb (bit_and v (2 ^ (low % 64))) 0)) known.u64_at-w.ensures.value
+    ∙ mask_test w (low % 64)
+    ∙ sym (member_at (vals_at (u64v bs) p 8 1024) low w (vals_get (u64v bs) p 8 1024 (low / 64) (omega)))
+
+pub view-container_has-runs_has-requires {𝓁} : view-container_has-runs_has-requires-goal {𝓁}
+view-container_has-runs_has-requires known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let E = cont_run bs p card known.args.run known.if-run.is in
+    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
+    let f = (run_val bs p card known.args.low known.ranges.bytes-items known.requires.unnamed-1 h).0 in
+    let e = known.n.is ∙ known.u16_at.ensures.value in
+    omega
+
+pub view-container_has-arr_has-requires {𝓁} : view-container_has-arr_has-requires-goal {𝓁}
+view-container_has-arr_has-requires known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let E = cont_arr bs p card known.args.run known.if-run.is known.if-card-le4096.is in
+    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
+    (arr_val bs p card known.args.low known.ranges.bytes-items known.requires.unnamed-1 h).0
+
+pub view-container_has-bits_has-requires {𝓁} : view-container_has-bits_has-requires-goal {𝓁}
+view-container_has-bits_has-requires known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let E = cont_bits bs p card known.args.run known.if-run.is known.if-card-le4096.is in
+    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
+    record {
+      unnamed-1 = (bs_val bs p card known.args.low known.ranges.bytes-items known.requires.unnamed-1 h).0;
+      unnamed-2 = known.requires.unnamed-2;
+    }
+
+pub view-container_has-returns {𝓁} : view-container_has-returns-goal {𝓁}
+view-container_has-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let low = known.args.low in
+    let run = known.args.run in
+    let B = known.ranges.bytes-items in
+    let le = known.requires.unnamed-1 in
+    let some = known.requires.unnamed-3 in
+    elim known.if-run.branch [
+      inl way ↦
+        let E = cont_run bs p card run way.if-run.is in
+        let h = ap is_some_b (sym E) ∙ some in
+        way.value-is ∙ way.runs_has.ensures.value
+        ∙ ap (λ m. contains (runs_values (vals_at (pairv bs) (p + 2) 4 m)) low) (way.n.is ∙ way.u16_at.ensures.value)
+        ∙ sym (run_val bs p card low B le h).1
+        ∙ ap (λ o. has_in o low) (sym E)
+    | inr way ↦
+        elim way.if-card-le4096.branch [
+          inl w2 ↦
+            let E = cont_arr bs p card run way.if-run.is w2.if-card-le4096.is in
+            let h = ap is_some_b (sym E) ∙ some in
+            way.value-is ∙ w2.value-is ∙ w2.arr_has.ensures.value
+            ∙ sym (arr_val bs p card low B le h).1
+            ∙ ap (λ o. has_in o low) (sym E)
+        | inr w2 ↦
+            let E = cont_bits bs p card run way.if-run.is w2.if-card-le4096.is in
+            let h = ap is_some_b (sym E) ∙ some in
+            way.value-is ∙ w2.value-is ∙ w2.bits_has.ensures.value
+            ∙ sym (bs_val bs p card low B le h).1
+            ∙ ap (λ o. has_in o low) (sym E)
+        ]
+    ]
+
+-- The view's constructor
+
+pub view-impl-View-a-new-returns-then-len-count {𝓁} : view-impl-View-a-new-returns-then-len-count-goal {𝓁}
+view-impl-View-a-new-returns-then-len-count known =
+    let bs = known.args.bytes.now in
+    let f = known.in-Some.field-0 in
+    let H : Header = record { count = f.0; runs = hdr_runs f.0 (flag_bits bs f.3 f.0) f.1; offsets = f.2; } in
+    let e1 : header bs ≡ Some (H, drop f.4 bs) =
+        sym known.check_header.ensures.value ∙ ap (at_hdr bs) known.in-Some.is in
+    let hf : HdrFits bs (Some f) = subst (HdrFits bs) known.in-Some.is known.check_header.ensures.fits in
+    let h1 = hf.1 in
+    let l = known.len.ensures.value in
+    let t = known.if-len-count.is in
+    is_some_none (decode bs) (val_none2 bs H f.4 known.ranges.bytes-items e1 h1 (omega))
+
+pub view-impl-View-a-new-invariant_of-result {𝓁} : view-impl-View-a-new-invariant_of-result-goal {𝓁}
+view-impl-View-a-new-invariant_of-result known =
+    let bs = known.args.bytes.now in
+    let B = known.ranges.bytes-items in
+    let f = known.in-Some.field-0 in
+    let H : Header = record { count = f.0; runs = hdr_runs f.0 (flag_bits bs f.3 f.0) f.1; offsets = f.2; } in
+    let e1 : header bs ≡ Some (H, drop f.4 bs) =
+        sym known.check_header.ensures.value ∙ ap (at_hdr bs) known.in-Some.is in
+    let hf : HdrFits bs (Some f) = subst (HdrFits bs) known.in-Some.is known.check_header.ensures.fits in
+    let h1 = hf.1 in
+    let l = known.len.ensures.value in
+    let t = known.if-len-count.is in
+    let le : f.4 + 4 * f.0 ≤ length bs = omega in
+    let p2 = known.p2.result in
+    let to_p2 = ap (λ k. offset_header f.2 f.0 (drop k bs)) (sym known.p2.is) in
+    let ens = known.offsets_end.ensures in
+    let p3 = known.in-Some-offsets_end.field-0 in
+    let os = vals_at (u32v bs) p2 4 f.0 in
+    let o : offset_header f.2 f.0 (drop (f.4 + 4 * f.0) bs) ≡ Some (cond f.2 os [], drop p3 bs) =
+        to_p2 ∙ sym ens.value ∙ ap (off_at bs f.2 p2 f.0) known.in-Some-offsets_end.is in
+    let of : OffFits bs f.2 p2 f.0 (Some p3) = subst (OffFits bs f.2 p2 f.0) known.in-Some-offsets_end.is ens.fits in
+    let C = containers (length bs) (vals_at (pairv bs) f.4 4 f.0) H.runs (drop p3 bs) in
+    let wens = known.walk_in.ensures in
+    let r = known.in-Some-walk_in.field-0 in
+    let g = r.0 in
+    let q = r.1 in
+    let ws : walk_view f.2 os C ≡ Some (g, drop q bs) = sym wens.value ∙ ap (at bs) known.in-Some-walk_in.is in
+    let vs = walk_view_some f.2 os C g (drop q bs) ws in
+    let fq : Fits bs (Some r) = subst (Fits bs) known.in-Some-walk_in.is wens.fits in
+    let a = known.ascending_at4.result in
+    let tt : ((a && g) && eqb q (length bs)) ≡ true =
+        sym (known.both-in-Some.ensures.value
+             ∙ ap (λ y. y && eqb q known.len-in-Some.result) known.both.ensures.value
+             ∙ ap (λ n. (a && g) && eqb q n) known.len-in-Some.ensures.value)
+        ∙ known.if-both.is in
+    let ok = validate_ok bs H os vs.0 f.4 p3 q a g B e1 le o vs.1 known.ascending_at4.ensures.value vs.2 fq tt in
+    record {
+      ok = ( vs.0
+           , vs.1 ∙ ap (λ k. Some (vs.0, drop k bs)) ok.1
+           , ok.0
+           , le
+           , of.0
+           , flags_fit_le f.1 f.3 f.0 f.4 (length bs) hf.2 h1
+           , hf.0 );
+    }
+
+pub view-impl-View-a-new-returns {𝓁} : view-impl-View-a-new-returns-goal {𝓁}
+view-impl-View-a-new-returns known =
+    let bs = known.args.bytes.now in
+    let B = known.ranges.bytes-items in
+    elim known.match-check_header.branch [
+      inl way ↦
+        way.value-is
+        ∙ is_some_none (decode bs) (val_none1 bs (ap (at_hdr bs) (sym way.in-None.is) ∙ known.check_header.ensures.value))
+    | inr way ↦
+        let f = way.in-Some.field-0 in
+        let H : Header = record { count = f.0; runs = hdr_runs f.0 (flag_bits bs f.3 f.0) f.1; offsets = f.2; } in
+        let e1 : header bs ≡ Some (H, drop f.4 bs) =
+            sym known.check_header.ensures.value ∙ ap (at_hdr bs) way.in-Some.is in
+        let hf : HdrFits bs (Some f) = subst (HdrFits bs) way.in-Some.is known.check_header.ensures.fits in
+        let h1 = hf.1 in
+        let l = way.len.ensures.value in
+        let t = way.if-len-count.is in
+        let le : f.4 + 4 * f.0 ≤ length bs = omega in
+        let p2 = way.p2.result in
+        let to_p2 = ap (λ k. offset_header f.2 f.0 (drop k bs)) (sym way.p2.is) in
+        let ens = way.offsets_end.ensures in
+        elim way.match-offsets_end.branch [
+          inl w2 ↦
+            let o = to_p2 ∙ sym ens.value ∙ ap (off_at bs f.2 p2 f.0) w2.in-None-offsets_end.is in
+            way.value-is ∙ w2.value-is ∙ is_some_none (decode bs) (val_none3 bs H f.4 B e1 le o)
+        | inr w2 ↦
+            let p3 = w2.in-Some-offsets_end.field-0 in
+            let os = vals_at (u32v bs) p2 4 f.0 in
+            let o : offset_header f.2 f.0 (drop (f.4 + 4 * f.0) bs) ≡ Some (cond f.2 os [], drop p3 bs) =
+                to_p2 ∙ sym ens.value ∙ ap (off_at bs f.2 p2 f.0) w2.in-Some-offsets_end.is in
+            let C = containers (length bs) (vals_at (pairv bs) f.4 4 f.0) H.runs (drop p3 bs) in
+            let wens = w2.walk_in.ensures in
+            elim w2.match-walk_in.branch [
+              inl w3 ↦
+                let wv : walk_view f.2 os C ≡ None = sym wens.value ∙ ap (at bs) w3.in-None-walk_in.is in
+                way.value-is ∙ w2.value-is ∙ w3.value-is
+                ∙ is_some_none (decode bs) (val_none4 bs H (cond f.2 os []) f.4 p3 B e1 le o (walk_view_none f.2 os C wv))
+            | inr w3 ↦
+                let r = w3.in-Some-walk_in.field-0 in
+                let g = r.0 in
+                let q = r.1 in
+                let ws : walk_view f.2 os C ≡ Some (g, drop q bs) = sym wens.value ∙ ap (at bs) w3.in-Some-walk_in.is in
+                let vs = walk_view_some f.2 os C g (drop q bs) ws in
+                let fq : Fits bs (Some r) = subst (Fits bs) w3.in-Some-walk_in.is wens.fits in
+                let a = w3.ascending_at4.result in
+                let X : w3.both-in-Some.result ≡ ((a && g) && eqb q (length bs)) =
+                    w3.both-in-Some.ensures.value
+                    ∙ ap (λ y. y && eqb q w3.len-in-Some.result) w3.both.ensures.value
+                    ∙ ap (λ n. (a && g) && eqb q n) w3.len-in-Some.ensures.value in
+                elim w3.if-both.branch [
+                  inl w4 ↦
+                    let ok = validate_ok bs H os vs.0 f.4 p3 q a g B e1 le o vs.1 w3.ascending_at4.ensures.value vs.2 fq
+                        (sym X ∙ w4.if-both.is) in
+                    way.value-is ∙ w2.value-is ∙ w3.value-is ∙ w4.value-is
+                    ∙ some_or_empty (decode bs) (entries vs.0) ok.0
+                | inr w4 ↦
+                    way.value-is ∙ w2.value-is ∙ w3.value-is ∙ w4.value-is
+                    ∙ is_some_none (decode bs)
+                        (sym w4.if-both.is ∙ X
+                         ∙ validate_at bs H os vs.0 f.4 p3 q a g B e1 le o vs.1 w3.ascending_at4.ensures.value vs.2 fq)
+                ]
+            ]
+        ]
+    ]
+
+-- `contains`
+
+pub view-impl-View-a-contains-loop-i-preserved {𝓁} : view-impl-View-a-contains-loop-i-preserved-goal {𝓁}
+view-impl-View-a-contains-loop-i-preserved known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let count = F.count in
+    let p1 = F.p1 in
+    let x = known.args.x in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs F.flags_at count) F.has_runs in
+    let inv = known.loop-i.invariant in
+    let cs = inv.0 in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let q = known.in-Some.field-0 in
+    let r = known.skip_container.result in
+    let lt_c = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let lt : i < length ds = omega in
+    let d = pairv bs (p1 + 4 * i) in
+    let found : get_elem? ds i ≡ Some d = vals_get (pairv bs) p1 4 count i lt_c in
+    let ec : known.card.result ≡ suc d.1 =
+        known.card.is ∙ ap (λ y. y + 1) known.u16_at-2.ensures.value
+        ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+    let ek : known.k.result ≡ d.0 = known.k.is ∙ known.u16_at.ensures.value in
+    let er : known.flag_in-run.result ≡ first_flag (drop i fl) = known.flag_in-run.ensures.value in
+    let ens : at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) =
+        known.skip_container.ensures.value
+        ∙ ap (λ b. ends (container b known.card.result (drop pos bs))) er
+        ∙ ap (λ c. ends (container (first_flag (drop i fl)) c (drop pos bs))) ec in
+    let step = view_step (length bs) bs ds fl F.p3 i pos q d cs r x found lt inv.3 ens known.in-Some.is in
+    let R = known.flag_in-run.result in
+    let K = known.card.result in
+    let hit : known.hit_at-hit.result
+              ≡ (eqb (key_of x) d.0 && has_in (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) (low_of x)) =
+        known.hit_at-hit.ensures.value
+        ∙ ap (λ a. eqb a known.k.result && has_in (container R K (drop pos bs)) known.low.result) known.key.is
+        ∙ ap (λ b. eqb (key_of x) b && has_in (container R K (drop pos bs)) known.low.result) ek
+        ∙ ap (λ c. eqb (key_of x) d.0 && has_in (container R K (drop pos bs)) c) known.low.is
+        ∙ ap (λ b. eqb (key_of x) d.0 && has_in (container b K (drop pos bs)) (low_of x)) er
+        ∙ ap (λ c. eqb (key_of x) d.0 && has_in (container (first_flag (drop i fl)) c (drop pos bs)) (low_of x)) ec in
+    let ii = known.i.is in
+    ( step.0
+    , omega
+    , fits_at_some bs r q known.skip_container.ensures.fits known.in-Some.is
+    , ap (λ k. containers (length bs) (take k ds) fl (drop F.p3 bs)) ii ∙ step.1
+    , known.either-found.ensures.value
+      ∙ ap (λ a. a || known.hit_at-hit.result) inv.4
+      ∙ ap (λ b. bitmap_contains (entries cs) x || b) hit
+      ∙ sym step.2 )
+
+pub view-impl-View-a-contains-returns-in-None {𝓁} : view-impl-View-a-contains-returns-in-None-goal {𝓁}
+view-impl-View-a-contains-returns-in-None known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let count = F.count in
+    let p1 = F.p1 in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs F.flags_at count) F.has_runs in
+    let ok = known.invariant_of-self.ok in
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let r = known.skip_container.result in
+    let lt_c = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let lt : i < length ds = omega in
+    let d = pairv bs (p1 + 4 * i) in
+    let found : get_elem? ds i ≡ Some d = vals_get (pairv bs) p1 4 count i lt_c in
+    let ec : known.card.result ≡ suc d.1 =
+        known.card.is ∙ ap (λ y. y + 1) known.u16_at-2.ensures.value
+        ∙ (let e : u16v bs (p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (p1 + 4 * i + 2)) = omega in e) in
+    let ens : at_pos bs r ≡ ends (container (first_flag (drop i fl)) (suc d.1) (drop pos bs)) =
+        known.skip_container.ensures.value
+        ∙ ap (λ b. ends (container b known.card.result (drop pos bs))) known.flag_in-run.ensures.value
+        ∙ ap (λ c. ends (container (first_flag (drop i fl)) c (drop pos bs))) ec in
+    let none = walk_in_none (length bs) bs ds fl F.p3 i pos d inv.0 r found lt inv.3 ens known.in-None.is in
+    view_stop (containers (length bs) ds fl (drop F.p3 bs)) ok.0 (drop (length bs) bs) none ok.1
+      (false ≡ bitmap_contains known.args.self.now known.args.x)
+
+pub view-impl-View-a-contains-returns {𝓁} : view-impl-View-a-contains-returns-goal {𝓁}
+view-impl-View-a-contains-returns known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let count = F.count in
+    let p1 = F.p1 in
+    let x = known.args.x in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs F.flags_at count) F.has_runs in
+    let ok = known.invariant_of-self.ok in
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let pos = known.loop-i.pos in
+    let ge = known.loop-i-test.is in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let e = walk_in_end (length bs) bs ds fl F.p3 i (drop pos bs) inv.0 (omega) inv.3 in
+    inv.4
+    ∙ view_end (containers (length bs) ds fl (drop F.p3 bs)) inv.0 ok.0 (drop pos bs) (drop (length bs) bs)
+        (decode bs) x e ok.1 ok.2
+    ∙ ap (λ b. bitmap_contains b x) (sym F.is)
