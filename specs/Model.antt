@@ -64,6 +64,10 @@ or (x ∷ rest) t = add x (or rest t)
 abbrev pub xor : List ℕ → List ℕ → List ℕ
 xor s t = or (andnot s t) (andnot t s)
 
+-- Exclusive or on Bool, for what `xor` means.
+abbrev pub xorb : Bool → Bool → Bool
+xorb a b = cond a (not b) b
+
 abbrev pub cardinality : List ℕ → ℕ
 cardinality s = length s
 
