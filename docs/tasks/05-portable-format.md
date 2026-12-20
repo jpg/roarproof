@@ -112,17 +112,25 @@ header, and reads the container in place, allocating nothing. Its contract:
 there is no offset header (run cookie and fewer than four containers), walk the
 containers.
 
+## The published verdict
+
+Milestone 5 is where the repository may go public, so end with the verdict
+that `infra/README.md` ("Trust") describes: once, after the last commit, run
+`bazel build --define checked=off //...`, which proves Rattle's own libraries
+again instead of reusing recorded results. Give its exit status and time in
+the report.
+
 ## Not in this task
 
-Making the repository public, and the step that `infra/README.md` ("Trust")
-asks for before we publish a claim that something is proven: bootstrapping the
-compiler from source and comparing its hash with rattleup's. Both are the
-owner's decisions. The 64-bit extension of the format is also left out.
+Making the repository public: that is the owner's decision. The 64-bit
+extension of the format.
 
 ## The report must also answer
 
 - What is proven, with the exact `bazel` command, and what is kept out of the
   build.
+- The published verdict: `bazel build --define checked=off //...`, its exit
+  status and its time.
 - The output of the interop binary on both files.
 - Which proofs were the hard part, and what they cost: proof runs, a typical
   run's time, and the longest one.
