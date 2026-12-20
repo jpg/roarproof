@@ -1,0 +1,75 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the conversions between stores build, one value at a time.
+--
+-- * From an array: add its values in order; after `i` of them the new store
+--   holds `take i vs` (`take_add`).
+-- * From a bitset or runs: try each of `0, 1, ..., 65535` in turn; after `j`
+--   of them the new store holds the part of `interval 0 j` that the old one
+--   contains (`filter_next_in`, `filter_next_out`), which at the end is all of
+--   it (`filter_interval_wf`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, refl, take, true, ℕ, ⊤,
+    ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use interval
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all
+from Rattle.roarproof.specs.Lemmas.Model use all_filter
+from Rattle.roarproof.specs.Lemmas.Normalize use filter_append, interval_append
+from Rattle.roarproof.specs.Lemmas.RunEdits use add_between
+from Rattle.roarproof.specs.Model use All, Ascending, add, filter
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A value above all of a list goes at its end.
+pub add_last : (v : ℕ) (s : List ℕ) → All (λ y. y < v) s → add v s ≡ s ++ [ v ]
+add_last v s below =
+    let at : add v (s ++ []) ≡ s ++ [ v ] = add_between v s [] below tt in
+    ap (add v) (sym (append-nil s)) ∙ at
+
+-- An element of a list above `x` is above `x`.
+pub above_get : (x : ℕ) (s : List ℕ) (i v : ℕ) → All (λ y. x < y) s → get_elem? s i ≡ Some v → x < v
+above_get x [] i v h e = grind only (e)
+above_get x (y ∷ rest) zero v h e = grind only (e, h.0)
+above_get x (y ∷ rest) (suc i) v h e = above_get x rest i v h.1 e
+
+-- Adding element `i` of an ascending list to its first `i` gives its first
+-- `i + 1`.
+pub take_add : (s : List ℕ) (i v : ℕ) → Ascending s → get_elem? s i ≡ Some v
+    → add v (take i s) ≡ take (suc i) s
+take_add [] i v asc e = grind only (e)
+take_add (x ∷ rest) zero v asc e = grind only (e)
+take_add (x ∷ rest) (suc i) v asc e =
+    let lt : x < v = above_get x rest i v asc.0 e in
+    let nlt : ltb v x ≡ false = (ltb-eq-false_iff v x).1 (omega) in
+    let neq : eqb v x ≡ false = (eqb-eq-false_iff v x).1 (omega) in
+    let rest_add = take_add rest i v asc.1 e in
+    grind only (nlt, neq, rest_add)
+
+-- The values below `j` all come before `j`.
+pub interval_snoc : (j : ℕ) → interval 0 (suc j) ≡ interval 0 j ++ [ j ]
+interval_snoc j =
+    let next : suc j ≡ j + 1 = omega in
+    let zero_plus : 0 + j ≡ j = omega in
+    ap (interval 0) next ∙ interval_append 0 j 1 ∙ ap (λ k. interval 0 j ++ interval k 1) zero_plus
+
+pub filter_below : (p : ℕ → Bool) (j : ℕ) → All (λ y. y < j) (filter p (interval 0 j))
+filter_below p j = all_filter (λ y. y < j) p (interval 0 j) (interval_all (λ y. y < j) 0 j (λ y ge lt. omega))
+
+pub filter_next_in : (p : ℕ → Bool) (j : ℕ) → p j ≡ true
+    → filter p (interval 0 (suc j)) ≡ add j (filter p (interval 0 j))
+filter_next_in p j hy =
+    let split = ap (filter p) (interval_snoc j) ∙ filter_append p (interval 0 j) [ j ] in
+    let one : filter p [ j ] ≡ [ j ] = grind only (hy) in
+    split ∙ ap (λ l. filter p (interval 0 j) ++ l) one ∙ sym (add_last j (filter p (interval 0 j)) (filter_below p j))
+
+pub filter_next_out : (p : ℕ → Bool) (j : ℕ) → p j ≡ false
+    → filter p (interval 0 (suc j)) ≡ filter p (interval 0 j)
+filter_next_out p j hn =
+    let split = ap (filter p) (interval_snoc j) ∙ filter_append p (interval 0 j) [ j ] in
+    let none : filter p [ j ] ≡ [] = grind only (hn) in
+    split ∙ ap (λ l. filter p (interval 0 j) ++ l) none ∙ append-nil (filter p (interval 0 j))

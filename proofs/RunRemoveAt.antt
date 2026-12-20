@@ -1,0 +1,193 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for `RunStore::remove_at`: each return point cites its case lemma
+-- from specs/Lemmas/RunRemove.antt.
+from RattleGenerated.Prelude use ThisTarget
+mod RunRemoveAt ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ, ⊤,
+    ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-remove_at-invariant_of-self-2-goal, run-impl-RunStore-remove_at-invariant_of-self-goal,
+    run-impl-RunStore-remove_at-invariant_of-self-then-x-l-goal,
+    run-impl-RunStore-remove_at-invariant_of-self-then-x-s-goal, run-impl-RunStore-remove_at-overflow_add-deref_mut-goal,
+    run-impl-RunStore-remove_at-overflow_add-x-goal, run-impl-RunStore-remove_at-returns-goal,
+    run-impl-RunStore-remove_at-returns-then-l-eq0-goal, run-impl-RunStore-remove_at-returns-then-x-l-goal,
+    run-impl-RunStore-remove_at-returns-then-x-s-goal
+from Rattle.roarproof.specs.Containers use RunsOk, runs_values, values
+from Rattle.roarproof.specs.Lemmas.RunEdits use ok_split, split_at
+from Rattle.roarproof.specs.Lemmas.RunRemove use rem_back, rem_front, rem_split, rem_whole
+from Rattle.roarproof.specs.Lemmas.Runs use HitRuns, runs_of
+from Rattle.roarproof.specs.Model use remove
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What is known of the run that holds `x`.
+hit_facts : (x i : ℕ) (rs : List (ℕ × ℕ)) (r : ℕ × ℕ) → RunsOk rs → HitRuns x i rs → get_elem? rs i ≡ Some r
+    → (r.0 ≤ x) × (x ≤ r.0 + r.1) × (r.0 + r.1 < 65536)
+hit_facts x i rs r ok hit found =
+    let b = hit.1 r found in
+    let parts = ok_split (take i rs) r (drop (suc i) rs) (subst RunsOk (split_at rs i r found) ok) in
+    (b.0, b.1, parts.2.0)
+
+-- The run was `x` alone.
+
+pub run-impl-RunStore-remove_at-invariant_of-self {𝓁} : run-impl-RunStore-remove_at-invariant_of-self-goal {𝓁}
+run-impl-RunStore-remove_at-invariant_of-self known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let res = rem_whole x i rs r ok found f.0 f.1 known.if-l-eq0.is in
+    record { ok = subst RunsOk (sym known.remove.ensures.rest) res.0 }
+
+pub run-impl-RunStore-remove_at-returns-then-l-eq0 {𝓁} : run-impl-RunStore-remove_at-returns-then-l-eq0-goal {𝓁}
+run-impl-RunStore-remove_at-returns-then-l-eq0 known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let res = rem_whole x i rs r ok found f.0 f.1 known.if-l-eq0.is in
+    ap values known.end-self ∙ ap runs_values known.remove.ensures.rest ∙ res.1
+    ∙ ap (λ c. remove x (values c)) (sym known.fields_of-self.is)
+
+-- `x` starts the run.
+
+pub run-impl-RunStore-remove_at-overflow_add-deref_mut {𝓁} : run-impl-RunStore-remove_at-overflow_add-deref_mut-goal {𝓁}
+run-impl-RunStore-remove_at-overflow_add-deref_mut known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let a = known.if-l-eq0.is in
+    let b = known.if-x-s.is in
+    let fits = f.2 in
+    omega
+
+pub run-impl-RunStore-remove_at-invariant_of-self-then-x-s {𝓁}
+    : run-impl-RunStore-remove_at-invariant_of-self-then-x-s-goal {𝓁}
+run-impl-RunStore-remove_at-invariant_of-self-then-x-s known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let new : known.borrow-deref_mut.new ≡ set rs i (r.0 + 1, r.1 - 1) =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let res = rem_front x i rs r ok found f.0 f.1 (omega only (known.if-l-eq0.is)) known.if-x-s.is in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-remove_at-returns-then-x-s {𝓁} : run-impl-RunStore-remove_at-returns-then-x-s-goal {𝓁}
+run-impl-RunStore-remove_at-returns-then-x-s known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let new : known.borrow-deref_mut.new ≡ set rs i (r.0 + 1, r.1 - 1) =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let res = rem_front x i rs r ok found f.0 f.1 (omega only (known.if-l-eq0.is)) known.if-x-s.is in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. remove x (values c)) (sym known.fields_of-self.is)
+
+-- `x` ends the run.
+
+pub run-impl-RunStore-remove_at-invariant_of-self-then-x-l {𝓁}
+    : run-impl-RunStore-remove_at-invariant_of-self-then-x-l-goal {𝓁}
+run-impl-RunStore-remove_at-invariant_of-self-then-x-l known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let new : known.borrow-deref_mut-then-x-l.new ≡ set rs i (r.0, r.1 - 1) =
+        grind only (known.deref_mut-then-x-l.ensures.before, known.deref_mut-then-x-l.ensures.after, known.end-value) in
+    let res = rem_back x i rs r ok found f.0 f.1 (omega only (known.if-l-eq0.is)) known.if-x-l.is in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-remove_at-returns-then-x-l {𝓁} : run-impl-RunStore-remove_at-returns-then-x-l-goal {𝓁}
+run-impl-RunStore-remove_at-returns-then-x-l known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let new : known.borrow-deref_mut-then-x-l.new ≡ set rs i (r.0, r.1 - 1) =
+        grind only (known.deref_mut-then-x-l.ensures.before, known.deref_mut-then-x-l.ensures.after, known.end-value) in
+    let res = rem_back x i rs r ok found f.0 f.1 (omega only (known.if-l-eq0.is)) known.if-x-l.is in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. remove x (values c)) (sym known.fields_of-self.is)
+
+-- `x` is inside the run.
+
+pub run-impl-RunStore-remove_at-overflow_add-x {𝓁} : run-impl-RunStore-remove_at-overflow_add-x-goal {𝓁}
+run-impl-RunStore-remove_at-overflow_add-x known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let a = known.if-x-l.is in
+    let ge = f.0 in
+    let le = f.1 in
+    let fits = f.2 in
+    omega
+
+pub run-impl-RunStore-remove_at-invariant_of-self-2 {𝓁} : run-impl-RunStore-remove_at-invariant_of-self-2-goal {𝓁}
+run-impl-RunStore-remove_at-invariant_of-self-2 known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let mid : known.borrow-deref_mut-2.new ≡ set rs i (r.0, x - r.0 - 1) =
+        grind only (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value) in
+    let new = known.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ (x + 1, r.1 - (x - r.0) - 1) ∷ drop (i + 1) l) mid in
+    let res = rem_split x i rs r ok found f.0 f.1 known.if-x-s.is known.if-x-l.is in
+    record { ok = subst RunsOk (sym new) res.0 }
+
+pub run-impl-RunStore-remove_at-returns {𝓁} : run-impl-RunStore-remove_at-returns-goal {𝓁}
+run-impl-RunStore-remove_at-returns known =
+    let rs = known.fields_of-self.runs in
+    let i = known.args.i in
+    let x = known.args.x in
+    let ok = known.invariant_of-self.ok in
+    let r = known.element-value.value in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let hit : HitRuns x i rs = subst (λ l. HitRuns x i l) (ap runs_of known.fields_of-self.is) known.requires in
+    let f = hit_facts x i rs r ok hit found in
+    let mid : known.borrow-deref_mut-2.new ≡ set rs i (r.0, x - r.0 - 1) =
+        grind only (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value) in
+    let new = known.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ (x + 1, r.1 - (x - r.0) - 1) ∷ drop (i + 1) l) mid in
+    let res = rem_split x i rs r ok found f.0 f.1 known.if-x-s.is known.if-x-l.is in
+    ap values known.end-self ∙ ap runs_values new ∙ res.1 ∙ ap (λ c. remove x (values c)) (sym known.fields_of-self.is)

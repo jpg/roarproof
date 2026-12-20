@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each store's invariant promises about its model, so that a container
+-- that holds a store can see it: which kind of container the model is, and
+-- that it is well formed.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, refl, true, ℕ, ⊤, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌-◌
+from Rattle.roarproof.specs.Containers use Container, RunsOk, array, bitset, run, values
+from Rattle.roarproof.specs.Lemmas.Runs use runs_of
+from Rattle.roarproof.specs.Model use All, WellFormed
+from native.List use get_elem?
+
+-- The words of a bitset container.
+abbrev pub words_of : Container → List ℕ
+words_of (array _) = []
+words_of (bitset ws) = ws
+words_of (run _) = []
+
+-- An array container with well-formed values.
+abbrev pub IsArray : Container → Type 0
+IsArray c = (c ≡ array (values c)) × WellFormed 65536 (values c)
+
+-- A bitset container of 1,024 64-bit words.
+abbrev pub IsBitset : Container → Type 0
+IsBitset c = (c ≡ bitset (words_of c)) × (length (words_of c) ≡ 1024) × All (λ w. w < 2 ^ 64) (words_of c)
+
+-- A run container with good runs.
+abbrev pub IsRun : Container → Type 0
+IsRun c = (c ≡ run (runs_of c)) × RunsOk (runs_of c)
+
+-- `All` from what each element satisfies, as the library's `Vec` facts give it.
+pub all_of_at : (P : ℕ → Type 0) (ws : List ℕ) → ((i x : ℕ) → get_elem? ws i ≡ Some x → P x) → All P ws
+all_of_at P [] f = tt
+all_of_at P (w ∷ rest) f = (f 0 w refl, all_of_at P rest (λ i x e. f (suc i) x e))

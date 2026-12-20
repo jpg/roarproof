@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// A stub. Milestone 3 adds the containers here; their contracts cite specs/.
+//! roarproof: Roaring bitmaps, proved to behave as sets of 32-bit integers.
+//!
+//! The containers, each of which holds a set of 16-bit values. Their models
+//! are the spec's `specs.Container` (see `specs/Containers.antt`).
 #![targets("x86_64-linux")]
+
+pub mod array;
+pub mod bitset;
+pub mod container;
+pub mod run;

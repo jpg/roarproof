@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The array store: the values themselves, strictly increasing.
+
+use core::marker::Model;
+use std::vec::Vec;
+
+use crate::bitset::BitsetStore;
+use crate::run::RunStore;
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
+ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsArray };
+
+#[derive(Drop)]
+pub struct ArrayStore {
+    vals: Vec<u16>,
+    ghost sorted: { specs.WellFormed 65536 vals },
+}
+
+impl Model for ArrayStore {
+    ghost Value = { specs.Container };
+    ghost ArrayStore = { λ vals. specs.array vals };
+}
+
+impl ArrayStore {
+    #[total]
+    pub fn new() -> ArrayStore
+        ensures { specs.values result ≡ [] }
+    {
+        ArrayStore { vals: Vec::new() }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures { IsArray self.now }
+    {
+        let _ = self.vals.len();
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.values self.now) }
+    {
+        self.vals.len()
+    }
+
+    /// Where `x` is (`Ok`), or where it would go (`Err`), by a linear scan.
+    #[total]
+    fn search(&self, x: u16) -> Result<usize, usize>
+        ensures found {
+            (i : ℕ) → result ≡ Ok i
+            → Below x i (specs.values self.now) × (get_elem? (specs.values self.now) i ≡ Some x)
+        }
+        ensures missing {
+            (i : ℕ) → result ≡ Err i
+            → Below x i (specs.values self.now) × After x i (specs.values self.now)
+        }
+        ensures member {
+            elim result [
+              Ok _ ↦ specs.contains (specs.values self.now) x ≡ true
+            | Err _ ↦ specs.contains (specs.values self.now) x ≡ false
+            ]
+        }
+    {
+        let mut i = 0;
+        while i < self.vals.len() {
+            let v = self.vals[i];
+            if v == x {
+                return Ok(i);
+            }
+            if x < v {
+                return Err(i);
+            }
+            i += 1;
+        }
+        Err(i)
+    }
+
+    #[total]
+    pub fn contains(&self, x: u16) -> bool
+        ensures { result ≡ specs.contains (specs.values self.now) x }
+    {
+        match self.search(x) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+
+    pub fn insert(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+        ensures fresh { result ≡ not (specs.contains (specs.values self.old) x) }
+    {
+        match self.search(x) {
+            Ok(_) => false,
+            Err(i) => {
+                self.vals.insert(i, x);
+                true
+            }
+        }
+    }
+
+    #[total]
+    pub fn remove(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.remove x (specs.values self.old) }
+        ensures present { result ≡ specs.contains (specs.values self.old) x }
+    {
+        match self.search(x) {
+            Ok(i) => {
+                self.vals.remove(i);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The same values as a bitset store, added one at a time.
+    pub fn to_bitset(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = BitsetStore::new();
+        let mut i = 0;
+        while i < self.vals.len() {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// The same values as a run store, added one at a time.
+    pub fn to_runs(&self) -> RunStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = RunStore::new();
+        let mut i = 0;
+        while i < self.vals.len() {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+}

@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The run store: runs `(start, length minus one)`, sorted, apart and not
+//! touching (`specs.RunsOk`).
+
+use core::marker::Model;
+use std::vec::Vec;
+
+use crate::array::ArrayStore;
+use crate::bitset::BitsetStore;
+
+ghost { from native.List use get_elem? };
+ghost { from Prim.Native.Nat use suc };
+ghost { from Rattle.roarproof.specs.Lemmas.Runs use Hit, Miss, runs_of };
+ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsRun };
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
+
+#[derive(Drop)]
+pub struct RunStore {
+    runs: Vec<(u16, u16)>,
+    ghost ok: { specs.RunsOk runs },
+}
+
+impl Model for RunStore {
+    ghost Value = { specs.Container };
+    ghost RunStore = { λ runs. specs.run runs };
+}
+
+impl RunStore {
+    #[total]
+    pub fn new() -> RunStore
+        ensures { specs.values result ≡ [] }
+    {
+        RunStore { runs: Vec::new() }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures { IsRun self.now }
+    {
+        let _ = self.runs.len();
+    }
+
+    /// The number of runs.
+    #[total]
+    pub fn runs_len(&self) -> usize
+        ensures { result ≡ length (runs_of self.now) }
+        ensures count { result ≡ run_count (specs.values self.now) }
+    {
+        self.runs.len()
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.values self.now) }
+    {
+        let mut total: usize = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (_, l) = self.runs[i];
+            total += l as usize + 1;
+            i += 1;
+        }
+        total
+    }
+
+    /// The run that holds `x` (`Ok`), or where a run for `x` would go (`Err`).
+    #[total]
+    fn search(&self, x: u16) -> Result<usize, usize>
+        ensures found { (i : ℕ) → result ≡ Ok i → Hit x i self.now }
+        ensures missing { (i : ℕ) → result ≡ Err i → Miss x i self.now }
+        ensures sorted { specs.Ascending (specs.values self.now) }
+        ensures member {
+            elim result [
+              Ok _ ↦ specs.contains (specs.values self.now) x ≡ true
+            | Err _ ↦ specs.contains (specs.values self.now) x ≡ false
+            ]
+        }
+    {
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            if x < s {
+                return Err(i);
+            }
+            if x - s <= l {
+                return Ok(i);
+            }
+            i += 1;
+        }
+        Err(i)
+    }
+
+    #[total]
+    pub fn contains(&self, x: u16) -> bool
+        ensures { result ≡ specs.contains (specs.values self.now) x }
+    {
+        match self.search(x) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Whether run `i - 1` ends just before `x`.
+    #[total]
+    fn joins_prev(&self, i: usize, x: u16) -> bool
+        requires { i ≤ length (runs_of self.now) }
+        ensures yes {
+            result ≡ true
+            → (0 < i) × ((p : ℕ × ℕ) → get_elem? (runs_of self.now) (i - 1) ≡ Some p → suc (p.0 + p.1) ≡ x)
+        }
+        ensures no {
+            result ≡ false
+            → (p : ℕ × ℕ) → 0 < i → get_elem? (runs_of self.now) (i - 1) ≡ Some p → suc (p.0 + p.1) ≢ x
+        }
+    {
+        if i == 0 {
+            return false;
+        }
+        let (s, l) = self.runs[i - 1];
+        s as u32 + l as u32 + 1 == x as u32
+    }
+
+    /// Whether run `i` starts just after `x`.
+    #[total]
+    fn joins_next(&self, i: usize, x: u16) -> bool
+        ensures yes {
+            result ≡ true
+            → (i < length (runs_of self.now)) × ((n : ℕ × ℕ) → get_elem? (runs_of self.now) i ≡ Some n → n.0 ≡ suc x)
+        }
+        ensures no {
+            result ≡ false → (n : ℕ × ℕ) → get_elem? (runs_of self.now) i ≡ Some n → n.0 ≢ suc x
+        }
+    {
+        if i >= self.runs.len() {
+            return false;
+        }
+        let (s, _) = self.runs[i];
+        s as u32 == x as u32 + 1
+    }
+
+    /// Puts `x` into the gap before run `i`, which `search` found.
+    fn insert_at(&mut self, i: usize, x: u16)
+        requires { Miss x i self.old }
+        ensures { specs.values self.new ≡ specs.add x (specs.values self.old) }
+    {
+        let prev = self.joins_prev(i, x);
+        let next = self.joins_next(i, x);
+        if prev {
+            let (ps, pl) = self.runs[i - 1];
+            if next {
+                let (_, nl) = self.runs[i];
+                self.runs[i - 1] = (ps, pl + nl + 2);
+                self.runs.remove(i);
+                return;
+            }
+            self.runs[i - 1] = (ps, pl + 1);
+            return;
+        }
+        if next {
+            let (_, nl) = self.runs[i];
+            self.runs[i] = (x, nl + 1);
+            return;
+        }
+        self.runs.insert(i, (x, 0));
+    }
+
+    /// Takes `x` out of run `i`, which holds it.
+    fn remove_at(&mut self, i: usize, x: u16)
+        requires { Hit x i self.old }
+        ensures { specs.values self.new ≡ specs.remove x (specs.values self.old) }
+    {
+        let (s, l) = self.runs[i];
+        if l == 0 {
+            self.runs.remove(i);
+            return;
+        }
+        if x == s {
+            self.runs[i] = (s + 1, l - 1);
+            return;
+        }
+        if x - s == l {
+            self.runs[i] = (s, l - 1);
+            return;
+        }
+        self.runs[i] = (s, x - s - 1);
+        self.runs.insert(i + 1, (x + 1, l - (x - s) - 1));
+    }
+
+    pub fn insert(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.add x (specs.values self.old) }
+        ensures fresh { result ≡ not (specs.contains (specs.values self.old) x) }
+    {
+        match self.search(x) {
+            Ok(_) => false,
+            Err(i) => {
+                self.insert_at(i, x);
+                true
+            }
+        }
+    }
+
+    pub fn remove(&mut self, x: u16) -> bool
+        ensures values { specs.values self.new ≡ specs.remove x (specs.values self.old) }
+        ensures present { result ≡ specs.contains (specs.values self.old) x }
+    {
+        match self.search(x) {
+            Ok(i) => {
+                self.remove_at(i, x);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The same values as an array store, by trying each 16-bit value.
+    pub fn to_array(&self) -> ArrayStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = ArrayStore::new();
+        // Reading a field lets the proof see the store's invariant.
+        let _ = self.runs.len();
+        let mut j: u32 = 0;
+        while j < 65536 {
+            if self.contains(j as u16) {
+                out.insert(j as u16);
+            }
+            j += 1;
+        }
+        out
+    }
+
+    /// The same values as a bitset store, by trying each 16-bit value.
+    pub fn to_bitset(&self) -> BitsetStore
+        ensures { specs.values result ≡ specs.values self.now }
+    {
+        let mut out = BitsetStore::new();
+        // Reading a field lets the proof see the store's invariant.
+        let _ = self.runs.len();
+        let mut j: u32 = 0;
+        while j < 65536 {
+            if self.contains(j as u16) {
+                out.insert(j as u16);
+            }
+            j += 1;
+        }
+        out
+    }
+}

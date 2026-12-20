@@ -5,3 +5,11 @@ pub mod Model
 pub mod Containers
 pub mod Examples
 pub mod Normalize
+pub mod Arrays
+pub mod Bits
+pub mod Runs
+pub mod RunEdits
+pub mod RunRemove
+pub mod Convert
+pub mod Stores
+pub mod Optimize
