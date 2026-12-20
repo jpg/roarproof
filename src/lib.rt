@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// A stub. Milestone 3 adds the containers here; their contracts cite specs/.
+#![targets("x86_64-linux")]

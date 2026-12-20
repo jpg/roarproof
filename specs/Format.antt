@@ -1,0 +1,365 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The portable format of a 32-bit Roaring bitmap, after the Roaring format
+-- spec (https://github.com/RoaringBitmap/RoaringFormatSpec, README.md,
+-- "Standard 32-bit Roaring Bitmap"). Each definition quotes the section that it
+-- follows. Where the spec leaves a choice open, the comment marked READING says
+-- which reading we took.
+--
+-- A buffer is a `List ℕ` of bytes. `decode` reads a whole buffer, and `valid`
+-- says that it succeeds. `encode` writes a well-formed bitmap.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, array, bitmap_values, bitset, keys, run, values, words_values
+
+-- "Throughout, we use the following constants"
+abbrev pub serial_cookie_no_runcontainer : ℕ
+serial_cookie_no_runcontainer = 12346
+
+abbrev pub serial_cookie : ℕ
+serial_cookie = 12347
+
+abbrev pub no_offset_threshold : ℕ
+no_offset_threshold = 4
+
+-- Reading
+
+abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
+then None _ = None
+then (Some a) k = k a
+
+-- A reader takes bytes and gives a value and the bytes after it.
+abbrev pub Reader : Type 0 → Type 0
+Reader A = List ℕ → Option (A × List ℕ)
+
+-- A buffer is a list of bytes; any entry of 256 or more makes it invalid.
+abbrev pub u8 : Reader ℕ
+u8 [] = None
+u8 (b ∷ rest) = cond (ltb b 256) (Some (b, rest)) None
+
+-- "All words are written using little endian encoding." (General layout)
+abbrev pub u16 : Reader ℕ
+u16 bytes = then (u8 bytes) (λ lo. then (u8 lo.1) (λ hi. Some (lo.0 + 256 * hi.0, hi.1)))
+
+abbrev pub u32 : Reader ℕ
+u32 bytes = then (u16 bytes) (λ lo. then (u16 lo.1) (λ hi. Some (lo.0 + 65536 * hi.0, hi.1)))
+
+abbrev pub u64 : Reader ℕ
+u64 bytes = then (u32 bytes) (λ lo. then (u32 lo.1) (λ hi. Some (lo.0 + 4294967296 * hi.0, hi.1)))
+
+-- `n` values, one after the other.
+abbrev pub many : {A : Type 0} → ℕ → Reader A → Reader (List A)
+many zero _ bytes = Some ([], bytes)
+many (suc n) read bytes =
+    then (read bytes) (λ a. then (many n read a.1) (λ r. Some (a.0 ∷ r.0, r.1)))
+
+abbrev pub pair16 : Reader (ℕ × ℕ)
+pair16 bytes = then (u16 bytes) (λ a. then (u16 a.1) (λ b. Some ((a.0, b.0), b.1)))
+
+-- The low `n` bits of `byte`, least significant first.
+abbrev pub bits : ℕ → ℕ → List Bool
+bits zero _ = []
+bits (suc n) byte = eqb (byte % 2) 1 ∷ bits n (byte / 2)
+
+abbrev pub all_bits : List ℕ → List Bool
+all_bits [] = []
+all_bits (byte ∷ rest) = bits 8 byte ++ all_bits rest
+
+-- Checks, as tests that compute
+
+abbrev pub ascending_after : ℕ → List ℕ → Bool
+ascending_after _ [] = true
+ascending_after x (y ∷ rest) = ltb x y && ascending_after y rest
+
+-- Strictly increasing.
+abbrev pub ascending_b : List ℕ → Bool
+ascending_b [] = true
+ascending_b (x ∷ rest) = ascending_after x rest
+
+abbrev pub starts_after_b : ℕ → List (ℕ × ℕ) → Bool
+starts_after_b _ [] = true
+starts_after_b end (r ∷ _) = ltb (suc end) r.0
+
+-- Runs `(start, length minus one)`: each ends below 2 ^ 16, and each starts
+-- after the end of the one before it plus one.
+abbrev pub runs_ok_b : List (ℕ × ℕ) → Bool
+runs_ok_b [] = true
+runs_ok_b (r ∷ rest) = ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) rest && runs_ok_b rest
+
+abbrev pub runs_cardinality : List (ℕ × ℕ) → ℕ
+runs_cardinality [] = 0
+runs_cardinality (r ∷ rest) = suc r.1 + runs_cardinality rest
+
+abbrev pub same_list : List ℕ → List ℕ → Bool
+same_list [] [] = true
+same_list [] (_ ∷ _) = false
+same_list (_ ∷ _) [] = false
+same_list (x ∷ xs) (y ∷ ys) = eqb x y && same_list xs ys
+
+abbrev pub no_runs : ℕ → List Bool
+no_runs zero = []
+no_runs (suc n) = false ∷ no_runs n
+
+-- 1. Cookie header
+
+pub record Header : Type 0 where
+  -- The number of containers.
+  pub count : ℕ
+  -- For each container, whether it is a run container.
+  pub runs : List Bool
+  -- Whether the offset header is present.
+  pub offsets : Bool
+
+-- "If the first 32 bits take the value SERIAL_COOKIE_NO_RUNCONTAINER, then no
+-- container part of the Roaring bitmap can be of type "run" ... the next 32
+-- bits are used to store an integer representing the number of containers."
+-- READING: the whole first 32 bits must be 12346, and the count at most 65536
+-- ("There are between 1 and 65536 (inclusively) containers"; 0 is allowed for
+-- the empty bitmap, which "should choose this cookie header").
+-- "3. Offset header": with this cookie, it is always present.
+abbrev pub no_run_header : Reader Header
+no_run_header bytes = then (u32 bytes) (λ n.
+    cond (leb n.0 65536)
+      (Some (record { count = n.0; runs = no_runs n.0; offsets = true }, n.1))
+      None)
+
+-- "The 16 least significant bits of the 32-bit cookie have value
+-- SERIAL_COOKIE. In that case, the 16 most significant bits of the 32-bit
+-- cookie are used to store the number of containers minus 1. ... we store
+-- (size + 7) / 8 bytes, following the initial 32 bits, as a bitset to indicate
+-- whether each of the containers is a run container (bit set to 1) or not (bit
+-- set to 0). The first (least significant) bit of the first byte corresponds to
+-- the first stored container and so forth."
+-- READING: the bits of the last byte past `size` are ignored, whatever they
+-- are.
+-- "3. Offset header": present only with at least NO_OFFSET_THRESHOLD
+-- containers.
+abbrev pub run_header : ℕ → Reader Header
+run_header size bytes = then (many ((size + 7) / 8) u8 bytes) (λ flags.
+    Some ( record {
+        count = size;
+        runs = take size (all_bits flags.0);
+        offsets = leb no_offset_threshold size;
+      }, flags.1 ))
+
+-- "the least significant 16 bits of the first 32 bits of a serialized bitmap
+-- should either have the value SERIAL_COOKIE_NO_RUNCONTAINER or the value
+-- SERIAL_COOKIE. In other cases, we should abort the decoding."
+abbrev pub header : Reader Header
+header bytes = then (u32 bytes) (λ cookie.
+    cond (eqb cookie.0 serial_cookie_no_runcontainer)
+      (no_run_header cookie.1)
+      (cond (eqb (cookie.0 % 65536) serial_cookie)
+        (run_header (suc (cookie.0 / 65536)) cookie.1)
+        None))
+
+-- 2. Descriptive header
+-- "For each container, we store the key (16 most significant bits) along with
+-- the cardinality minus 1, using 16 bits for each value"
+abbrev pub descriptive : ℕ → Reader (List (ℕ × ℕ))
+descriptive count bytes = many count pair16 bytes
+
+-- 4. Container storage
+
+-- "For array containers, we store a sorted list of 16-bit unsigned integer
+-- values". READING: sorted means strictly increasing, since it is a set.
+abbrev pub array_container : ℕ → Reader Container
+array_container card bytes = then (many card u16 bytes) (λ vs.
+    cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None)
+
+-- "Bitset containers are stored using exactly 8192 bytes (8 KiB) using a
+-- bitset serialized with 64-bit words. Thus, for example, if value j is
+-- present, then word j/64 (starting at word 0) will have its (j%64) least
+-- significant bit set to 1 (starting at bit 0)."
+-- READING: the cardinality in the descriptive header must be the number of
+-- bits set.
+abbrev pub bitset_container : ℕ → Reader Container
+bitset_container card bytes = then (many 1024 u64 bytes) (λ ws.
+    cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None)
+
+-- "A run container is serialized as a 16-bit integer indicating the number of
+-- runs, followed by a pair of 16-bit values for each run. Runs are
+-- non-overlapping and sorted. ... Each pair of 16-bit values contains the
+-- starting index of the run followed by the length of the run minus 1."
+-- READING: a run may not go past 65535, runs may not touch either (the next
+-- starts at least two past the end of the one before), and the cardinality in
+-- the descriptive header must be the number of values in the runs. "readers
+-- must still accept run containers with more than 2047 runs", so there is no
+-- limit on their number.
+abbrev pub run_container : ℕ → Reader Container
+run_container card bytes = then (u16 bytes) (λ n. then (many n.0 pair16 n.1) (λ rs.
+    cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None))
+
+-- "For the containers that are not run containers, then we use the cardinality
+-- to determine the type: a cardinality of up to and including 4096 indicates an
+-- array container whereas a cardinality above 4096 indicates a bitset
+-- container." (Descriptive header)
+abbrev pub container : Bool → ℕ → Reader Container
+container true card bytes = run_container card bytes
+container false card bytes =
+    cond (leb card 4096) (array_container card bytes) (bitset_container card bytes)
+
+abbrev pub first_flag : List Bool → Bool
+first_flag [] = false
+first_flag (b ∷ _) = b
+
+-- "The containers are then stored one after the other." Each entry comes with
+-- the position where its container starts, counted from the start of the
+-- buffer, whose length is `total`.
+abbrev pub containers : ℕ → List (ℕ × ℕ) → List Bool → Reader (List ((ℕ × Container) × ℕ))
+containers total [] _ bytes = Some ([], bytes)
+containers total (d ∷ ds) flags bytes =
+    then (container (first_flag flags) (suc d.1) bytes) (λ c.
+    then (containers total ds (drop 1 flags) c.1) (λ r.
+    Some (((d.0, c.0), total - length bytes) ∷ r.0, r.1)))
+
+abbrev pub entries : List ((ℕ × Container) × ℕ) → Bitmap
+entries [] = []
+entries (e ∷ rest) = e.0 ∷ entries rest
+
+abbrev pub positions : List ((ℕ × Container) × ℕ) → List ℕ
+positions [] = []
+positions (e ∷ rest) = e.1 ∷ positions rest
+
+-- 3. Offset header
+-- "we store (using a 32-bit value) the location (in bytes) of the container
+-- from the beginning of the stream (starting with the cookie) for each
+-- container."
+abbrev pub offset_header : Bool → ℕ → Reader (List ℕ)
+offset_header true count bytes = many count u32 bytes
+offset_header false _ bytes = Some ([], bytes)
+
+-- A bitmap at the start of `bytes`, and the bytes after it.
+-- READING: an offset must be where its container starts, counted from the
+-- cookie, so a buffer with an offset header and a container that starts at
+-- 2 ^ 32 or later is invalid. Keys must be strictly increasing: the spec does
+-- not say so for the 32-bit format, but a bitmap has one container per key,
+-- and the 64-bit extension iterates "through buckets ordered by increasing
+-- keys".
+abbrev pub parse : Reader Bitmap
+parse bytes =
+    then (header bytes) (λ h.
+    then (descriptive h.0.count h.1) (λ d.
+    then (offset_header h.0.offsets h.0.count d.1) (λ o.
+    then (containers (length bytes) d.0 h.0.runs o.1) (λ cs.
+    cond (ascending_b (keys (entries cs.0)) && (not h.0.offsets || same_list o.0 (positions cs.0)))
+      (Some (entries cs.0, cs.1))
+      None))))
+
+abbrev pub finished : Bitmap × List ℕ → Option Bitmap
+finished (bm, []) = Some bm
+finished (_, _ ∷ _) = None
+
+-- The bitmap that a whole buffer holds.
+-- READING: the bitmap must take the whole buffer, with no bytes after it.
+-- `parse` gives the bytes after it, for formats that put a bitmap inside a
+-- longer stream, like the 64-bit extension.
+abbrev pub decode : List ℕ → Option Bitmap
+decode bytes = then (parse bytes) finished
+
+-- A valid buffer: one that `decode` reads.
+abbrev pub valid : List ℕ → Type 0
+valid bytes = (bm : Bitmap) × (decode bytes ≡ Some bm)
+
+-- The decoder, from a valid buffer to a bitmap.
+abbrev pub decoded : (bytes : List ℕ) → valid bytes → Bitmap
+decoded bytes v = v.0
+
+-- Writing
+
+-- `value` in `n` bytes, little endian.
+abbrev pub le_bytes : ℕ → ℕ → List ℕ
+le_bytes zero _ = []
+le_bytes (suc n) value = value % 256 ∷ le_bytes n (value / 256)
+
+abbrev pub all_le_bytes : ℕ → List ℕ → List ℕ
+all_le_bytes n [] = []
+all_le_bytes n (v ∷ rest) = le_bytes n v ++ all_le_bytes n rest
+
+abbrev pub runs_bytes : List (ℕ × ℕ) → List ℕ
+runs_bytes [] = []
+runs_bytes (r ∷ rest) = le_bytes 2 r.0 ++ le_bytes 2 r.1 ++ runs_bytes rest
+
+-- 4. Container storage, as above.
+abbrev pub container_bytes : Container → List ℕ
+container_bytes (array vs) = all_le_bytes 2 vs
+container_bytes (bitset ws) = all_le_bytes 8 ws
+container_bytes (run rs) = le_bytes 2 (length rs) ++ runs_bytes rs
+
+abbrev pub is_run : Container → Bool
+is_run (array _) = false
+is_run (bitset _) = false
+is_run (run _) = true
+
+abbrev pub run_flags : Bitmap → List Bool
+run_flags [] = []
+run_flags (e ∷ rest) = is_run e.1 ∷ run_flags rest
+
+abbrev pub any : List Bool → Bool
+any [] = false
+any (b ∷ rest) = b || any rest
+
+-- The byte of the first eight flags, the first in the least significant bit.
+abbrev pub flags_byte : List Bool → ℕ
+flags_byte [] = 0
+flags_byte (b ∷ rest) = cond b 1 0 + 2 * flags_byte rest
+
+abbrev pub flag_bytes : ℕ → List Bool → List ℕ
+flag_bytes zero _ = []
+flag_bytes (suc n) flags = flags_byte (take 8 flags) ∷ flag_bytes n (drop 8 flags)
+
+-- 2. Descriptive header: key, then cardinality minus one.
+abbrev pub descriptive_bytes : Bitmap → List ℕ
+descriptive_bytes [] = []
+descriptive_bytes (e ∷ rest) =
+    le_bytes 2 e.0 ++ le_bytes 2 (length (values e.1) - 1) ++ descriptive_bytes rest
+
+-- 3. Offset header: where each container starts, the first at `start`.
+abbrev pub offset_bytes : ℕ → Bitmap → List ℕ
+offset_bytes _ [] = []
+offset_bytes start (e ∷ rest) =
+    le_bytes 4 start ++ offset_bytes (start + length (container_bytes e.1)) rest
+
+abbrev pub containers_bytes : Bitmap → List ℕ
+containers_bytes [] = []
+containers_bytes (e ∷ rest) = container_bytes e.1 ++ containers_bytes rest
+
+-- A bitmap with no run container takes SERIAL_COOKIE_NO_RUNCONTAINER, as the
+-- spec asks of the empty bitmap and as "Isomorphism to its binary
+-- representation" suggests; with a run container, SERIAL_COOKIE.
+abbrev pub encode : Bitmap → List ℕ
+encode bm =
+    let n = length bm in
+    cond (any (run_flags bm))
+      (let flags = flag_bytes ((n + 7) / 8) (run_flags bm) in
+        le_bytes 4 (serial_cookie + 65536 * (n - 1)) ++ flags ++ descriptive_bytes bm
+        ++ cond (leb no_offset_threshold n)
+            (offset_bytes (4 + length flags + 8 * n) bm)
+            []
+        ++ containers_bytes bm)
+      (le_bytes 4 serial_cookie_no_runcontainer ++ le_bytes 4 n ++ descriptive_bytes bm
+        ++ offset_bytes (8 + 8 * n) bm ++ containers_bytes bm)
+
+-- The two theorems that milestone 5 proves. Each is stated here, as a type,
+-- and not yet proved.
+
+-- What the encoder writes is valid, and decodes to the same set.
+--
+-- The offset header stores where each container starts "using a 32-bit
+-- value", so a bitmap whose containers start at 2 ^ 32 or later has no valid
+-- encoding with that header. This can only happen with run containers of more
+-- than 2047 runs (65536 containers of up to 8192 bytes each start below
+-- 2 ^ 32), which the spec recommends writers not to produce. So the statement
+-- is for encodings that fit in 2 ^ 32 bytes; without that it is false.
+abbrev pub EncodeIsValid : Type 0
+EncodeIsValid =
+    (bm : Bitmap) → BitmapOk bm → length (encode bm) ≤ 2 ^ 32
+    → (v : valid (encode bm)) × (bitmap_values (decoded (encode bm) v) ≡ bitmap_values bm)
+
+-- A valid buffer decodes to a well-formed bitmap.
+abbrev pub DecodeIsWellFormed : Type 0
+DecodeIsWellFormed = (bytes : List ℕ) (v : valid bytes) → BitmapOk (decoded bytes v)

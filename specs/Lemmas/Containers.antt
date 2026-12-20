@@ -1,0 +1,239 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The key and low split, the abstraction of each well-formed container and
+-- bitmap is well formed, and equal abstractions do not imply equal
+-- representations.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, length, refl, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use
+    ArrayOk, Bitmap, BitmapOk, BitsetOk, Container, ContainerOk, ContainersOk, RunsOk, StartsAfter,
+    array, bitmap_cardinality, bitmap_contains, bitmap_values, bitset, combine, interval, key_of, keys,
+    low_of, run, runs_values, shift, values, word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_always, all_append, all_mono, ascending_append, by_cond, contains_append
+from Rattle.roarproof.specs.Model use All, Ascending, Set32, WellFormed, contains
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use length-append
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The split
+
+pub combine_split : (x : ℕ) → combine (key_of x) (low_of x) ≡ x
+combine_split x = omega
+
+pub key_of_combine : (key low : ℕ) → low < 65536 → key_of (combine key low) ≡ key
+key_of_combine key low lt = omega
+
+pub low_of_combine : (key low : ℕ) → low < 65536 → low_of (combine key low) ≡ low
+low_of_combine key low lt = omega
+
+pub low_of_below : (x : ℕ) → low_of x < 65536
+low_of_below x = omega
+
+pub key_of_below : (x : ℕ) → x < 2 ^ 32 → key_of x < 65536
+key_of_below x lt = omega
+
+-- Intervals
+
+pub interval_all : (P : ℕ → Type 0) (start n : ℕ)
+    → ((y : ℕ) → start ≤ y → y < start + n → P y) → All P (interval start n)
+interval_all P start zero f = tt
+interval_all P start (suc n) f =
+    (f start (omega) (omega), interval_all P (suc start) n (λ y ge lt. f y (omega) (omega)))
+
+pub interval_ascending : (start n : ℕ) → Ascending (interval start n)
+interval_ascending start zero = tt
+interval_ascending start (suc n) =
+    (interval_all (λ y. start < y) (suc start) n (λ y ge lt. omega), interval_ascending (suc start) n)
+
+-- Run containers
+
+pub runs_all : (P : ℕ → Type 0) (rs : List (ℕ × ℕ)) → RunsOk rs
+    → ((y : ℕ) → y < 65536 → P y) → All P (runs_values rs)
+runs_all P [] _ _ = tt
+runs_all P (r ∷ rest) h f =
+    all_append P (interval r.0 (suc r.1)) (runs_values rest)
+      (interval_all P r.0 (suc r.1) (λ y ge lt. let fits = h.0 in f y (omega)))
+      (runs_all P rest h.2 f)
+
+pub runs_after : (end : ℕ) (rs : List (ℕ × ℕ)) → RunsOk rs → StartsAfter end rs
+    → All (λ y. suc end < y) (runs_values rs)
+runs_after end [] _ _ = tt
+runs_after end (r ∷ rest) h after =
+    all_append (λ y. suc end < y) (interval r.0 (suc r.1)) (runs_values rest)
+      (interval_all (λ y. suc end < y) r.0 (suc r.1) (λ y ge lt. omega))
+      (all_mono (λ y. suc (r.0 + r.1) < y) (λ y. suc end < y) (λ y p. omega) (runs_values rest)
+        (runs_after (r.0 + r.1) rest h.2 h.1))
+
+pub runs_ascending : (rs : List (ℕ × ℕ)) → RunsOk rs → Ascending (runs_values rs)
+runs_ascending [] _ = tt
+runs_ascending (r ∷ rest) h =
+    let later = runs_after (r.0 + r.1) rest h.2 h.1 in
+    ascending_append (interval r.0 (suc r.1)) (runs_values rest)
+      (interval_ascending r.0 (suc r.1)) (runs_ascending rest h.2)
+      (interval_all (λ x. All (λ y. x < y) (runs_values rest)) r.0 (suc r.1) (λ x ge lt.
+          all_mono (λ y. suc (r.0 + r.1) < y) (λ y. x < y) (λ y p. omega) (runs_values rest) later))
+
+pub runs_wf : (rs : List (ℕ × ℕ)) → RunsOk rs → WellFormed 65536 (runs_values rs)
+runs_wf rs h = (runs_ascending rs h, runs_all (λ y. y < 65536) rs h (λ y lt. lt))
+
+-- Bitset containers
+
+pub word_all : (P : ℕ → Type 0) (base word n : ℕ)
+    → ((y : ℕ) → base ≤ y → y < base + n → P y) → All P (word_values base word n)
+word_all P base word zero f = tt
+word_all P base word (suc n) f =
+    let rest = word_all P (suc base) (word / 2) n (λ y ge lt. f y (omega) (omega)) in
+    by_cond (λ l. All P (l ++ word_values (suc base) (word / 2) n)) (eqb (word % 2) 1) [ base ] []
+      (λ _. (f base (omega) (omega), rest)) (λ _. rest)
+
+pub word_ascending : (base word n : ℕ) → Ascending (word_values base word n)
+word_ascending base word zero = tt
+word_ascending base word (suc n) =
+    let rest = word_ascending (suc base) (word / 2) n in
+    by_cond (λ l. Ascending (l ++ word_values (suc base) (word / 2) n)) (eqb (word % 2) 1) [ base ] []
+      (λ _. (word_all (λ y. base < y) (suc base) (word / 2) n (λ y ge lt. omega), rest)) (λ _. rest)
+
+pub words_all : (P : ℕ → Type 0) (base : ℕ) (ws : List ℕ)
+    → ((y : ℕ) → base ≤ y → y < base + 64 * length ws → P y) → All P (words_values base ws)
+words_all P base [] f = tt
+words_all P base (w ∷ rest) f =
+    all_append P (word_values base w 64) (words_values (base + 64) rest)
+      (word_all P base w 64 (λ y ge lt. f y ge (omega)))
+      (words_all P (base + 64) rest (λ y ge lt. f y (omega) (omega)))
+
+pub words_ascending : (base : ℕ) (ws : List ℕ) → Ascending (words_values base ws)
+words_ascending base [] = tt
+words_ascending base (w ∷ rest) =
+    ascending_append (word_values base w 64) (words_values (base + 64) rest)
+      (word_ascending base w 64) (words_ascending (base + 64) rest)
+      (word_all (λ x. All (λ y. x < y) (words_values (base + 64) rest)) base w 64 (λ x ge lt.
+          words_all (λ y. x < y) (base + 64) rest (λ y ge2 lt2. omega)))
+
+pub bitset_wf : (ws : List ℕ) → BitsetOk ws → WellFormed 65536 (words_values 0 ws)
+bitset_wf ws h =
+    ( words_ascending 0 ws
+    , words_all (λ y. y < 65536) 0 ws (λ y ge lt. let len = h.0 in omega) )
+
+-- Every container
+
+pub container_wf : (c : Container) → ContainerOk c → WellFormed 65536 (values c)
+container_wf (array vs) h = h.0
+container_wf (bitset ws) h = bitset_wf ws h
+container_wf (run rs) h = runs_wf rs h
+
+-- Bitmaps
+
+pub all_shift : (P : ℕ → Type 0) (key : ℕ) (lows : List ℕ)
+    → All (λ low. P (combine key low)) lows → All P (shift key lows)
+all_shift P key [] _ = tt
+all_shift P key (low ∷ rest) h = (h.0, all_shift P key rest h.1)
+
+pub shift_ascending : (key : ℕ) (lows : List ℕ) → Ascending lows → Ascending (shift key lows)
+shift_ascending key [] _ = tt
+shift_ascending key (low ∷ rest) h =
+    ( all_shift (λ y. combine key low < y) key rest
+        (all_mono (λ u. low < u) (λ u. combine key low < combine key u) (λ u p. omega) rest h.0)
+    , shift_ascending key rest h.1 )
+
+-- Every value of a bitmap whose keys are all above `key` is above every value
+-- with that key.
+pub bitmap_above : (key : ℕ) (bm : Bitmap) → All (λ k. key < k) (keys bm)
+    → All (λ y. combine key 65535 < y) (bitmap_values bm)
+bitmap_above key [] _ = tt
+bitmap_above key (e ∷ rest) h =
+    all_append (λ y. combine key 65535 < y) (shift e.0 (values e.1)) (bitmap_values rest)
+      (all_shift (λ y. combine key 65535 < y) e.0 (values e.1)
+        (all_always (λ low. combine key 65535 < combine e.0 low) (λ low. let lt = h.0 in omega)
+          (values e.1)))
+      (bitmap_above key rest h.1)
+
+pub bitmap_ascending : (bm : Bitmap) → Ascending (keys bm) → ContainersOk bm
+    → Ascending (bitmap_values bm)
+bitmap_ascending [] _ _ = tt
+bitmap_ascending (e ∷ rest) hk hc =
+    let wf = container_wf e.1 hc.0 in
+    let later = bitmap_above e.0 rest hk.0 in
+    ascending_append (shift e.0 (values e.1)) (bitmap_values rest)
+      (shift_ascending e.0 (values e.1) wf.0) (bitmap_ascending rest hk.1 hc.2)
+      (all_shift (λ x. All (λ y. x < y) (bitmap_values rest)) e.0 (values e.1)
+        (all_mono (λ low. low < 65536) (λ low. All (λ y. combine e.0 low < y) (bitmap_values rest))
+          (λ low lt. all_mono (λ y. combine e.0 65535 < y) (λ y. combine e.0 low < y)
+              (λ y p. omega) (bitmap_values rest) later)
+          (values e.1) wf.1))
+
+pub bitmap_below : (bm : Bitmap) → All (λ k. k < 65536) (keys bm) → ContainersOk bm
+    → All (λ y. y < 2 ^ 32) (bitmap_values bm)
+bitmap_below [] _ _ = tt
+bitmap_below (e ∷ rest) hk hc =
+    all_append (λ y. y < 2 ^ 32) (shift e.0 (values e.1)) (bitmap_values rest)
+      (all_shift (λ y. y < 2 ^ 32) e.0 (values e.1)
+        (all_mono (λ low. low < 65536) (λ low. combine e.0 low < 2 ^ 32)
+          (λ low lt. let k = hk.0 in omega) (values e.1) (container_wf e.1 hc.0).1))
+      (bitmap_below rest hk.1 hc.2)
+
+-- The abstraction of a well-formed bitmap is a well-formed set of 32-bit
+-- integers.
+pub bitmap_wf : (bm : Bitmap) → BitmapOk bm → Set32 (bitmap_values bm)
+bitmap_wf bm h = (bitmap_ascending bm h.0 h.2, bitmap_below bm h.1 h.2)
+
+-- Equal abstractions do not imply equal representations: the set {0, 1} is
+-- both an array container and a run container, and both bitmaps are well
+-- formed.
+
+abbrev pub as_array : Bitmap
+as_array = [ (0, array [ 0, 1 ]) ]
+
+abbrev pub as_run : Bitmap
+as_run = [ (0, run [ (0, 1) ]) ]
+
+is_array : Bitmap → Bool
+is_array [] = false
+is_array (e ∷ _) = elim e.1 [ array _ ↦ true | bitset _ ↦ false | run _ ↦ false ]
+
+pub representations_differ :
+    BitmapOk as_array × BitmapOk as_run
+    × (bitmap_values as_array ≡ bitmap_values as_run) × (as_array ≢ as_run)
+unfolding is_array
+representations_differ =
+    ( ( (tt, tt), (omega, tt)
+      , (((((omega, tt), (tt, tt)), (omega, (omega, tt))), omega), omega, tt) )
+    , ((tt, tt), (omega, tt), ((omega, tt, tt), omega, tt))
+    , refl
+    , λ same. false≢true (sym (ap is_array same)) )
+
+-- Membership and cardinality, container by container
+
+pub eqb_combine : (x key low : ℕ) → low < 65536
+    → eqb x (combine key low) ≡ (eqb (key_of x) key && eqb (low_of x) low)
+eqb_combine x key low lt = grind (eqb-eq-true_iff, eqb-eq-false_iff)
+
+pub contains_shift : (key : ℕ) (lows : List ℕ) (x : ℕ) → All (λ low. low < 65536) lows
+    → contains (shift key lows) x ≡ (eqb (key_of x) key && contains lows (low_of x))
+contains_shift key [] x _ = grind
+contains_shift key (low ∷ rest) x h =
+    grind (eqb_combine x key low h.0, contains_shift key rest x h.1)
+
+pub bitmap_contains_values : (bm : Bitmap) (x : ℕ) → ContainersOk bm
+    → contains (bitmap_values bm) x ≡ bitmap_contains bm x
+bitmap_contains_values [] x _ = refl
+bitmap_contains_values (e ∷ rest) x h =
+    contains_append (shift e.0 (values e.1)) (bitmap_values rest) x
+    ∙ ap (λ b. b || contains (bitmap_values rest) x)
+        (contains_shift e.0 (values e.1) x (container_wf e.1 h.0).1)
+    ∙ ap (λ b. (eqb (key_of x) e.0 && contains (values e.1) (low_of x)) || b)
+        (bitmap_contains_values rest x h.2)
+
+pub length_shift : (key : ℕ) (lows : List ℕ) → length (shift key lows) ≡ length lows
+length_shift key [] = refl
+length_shift key (low ∷ rest) = ap suc (length_shift key rest)
+
+pub bitmap_cardinality_values : (bm : Bitmap) → length (bitmap_values bm) ≡ bitmap_cardinality bm
+bitmap_cardinality_values [] = refl
+bitmap_cardinality_values (e ∷ rest) =
+    grind (length-append (shift e.0 (values e.1)) (bitmap_values rest), length_shift e.0 (values e.1),
+      bitmap_cardinality_values rest)
