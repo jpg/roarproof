@@ -14,7 +14,11 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.crate.needs use
     bitmap-impl-RoaringBitmap-or-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-or-left-preserved-goal,
     bitmap-impl-RoaringBitmap-or-right-preserved-goal, bitmap-impl-RoaringBitmap-or-returns-goal,
-    bitmap-impl-RoaringBitmap-and-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-and-returns-goal
+    bitmap-impl-RoaringBitmap-and-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-and-returns-goal,
+    bitmap-impl-RoaringBitmap-xor-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-xor-left-preserved-goal,
+    bitmap-impl-RoaringBitmap-xor-right-preserved-goal, bitmap-impl-RoaringBitmap-xor-returns-goal,
+    bitmap-impl-RoaringBitmap-andnot-loop-i-preserved-goal, bitmap-impl-RoaringBitmap-andnot-left-preserved-goal,
+    bitmap-impl-RoaringBitmap-andnot-returns-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
 from Rattle.roarproof.specs.Containers use Bitmap, BitmapOk, Container, ContainerOk, bitmap_values, keys, values
 from Rattle.roarproof.specs.Format use ContainerWriterForm
@@ -329,3 +333,199 @@ bitmap-impl-RoaringBitmap-and-returns known =
        | inr way ↦ walk_end_right and A B known.loop-i.out i j inv.2
              (omega only (way.if-j-len.is, way.len-then-i-len.ensures.value)) and_nil
        ])
+
+-- xor
+
+pub bitmap-impl-RoaringBitmap-xor-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-xor-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-xor-loop-i-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let inv = known.loop-i.invariant in
+    let ev = known.element-value.value in
+    let ev2 = known.element-value-2.value in
+    let P : Bitmap → ℕ → ℕ → Type 0 = λ o i j. (i ≤ length A) × (j ≤ length B) × WalkAt xor A B o i j in
+    let fa : get_elem? A i ≡ Some ev = grind only (known.element-value.is, known.deref-ka.ensures.value) in
+    let fb : get_elem? B j ≡ Some ev2 = grind only (known.element-value-2.is, known.deref-kb.ensures.value) in
+    let hi : i < length A = omega only (known.if-i-len.is, known.len-3.ensures.value) in
+    let hj : j < length B = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    elim known.if-ka-kb.branch [
+      inl way ↦
+        let ev3 = way.element-value-3.value in
+        let fa3 : get_elem? A i ≡ Some ev3 = grind only (way.element-value-3.is, way.deref.ensures.value) in
+        move P known.if-ka-kb.out way.borrow-push.new known.if-ka-kb.i (i + 1) known.if-ka-kb.j j
+          way.out-is (way.i-is ∙ way.i.is) way.j-is
+          (main_left xor xorb xor_laws xor_nil A B out way.borrow-push.new i j ev ev2 ev3 way.copy.result
+             okA okB fa fb fa3 way.if-ka-kb.is hi inv.1 inv.2
+             way.copy.ensures.values way.copy.ensures.ok way.copy.ensures.writer way.push.ensures.value)
+    | inr way ↦ elim way.if-kb-ka.branch [
+        inl w2 ↦
+          let ev3 = w2.element-value-3.value in
+          let fb3 : get_elem? B j ≡ Some ev3 = grind only (w2.element-value-3.is, w2.deref-then-kb-ka.ensures.value) in
+          move P known.if-ka-kb.out w2.borrow-push-then-kb-ka.new known.if-ka-kb.i i known.if-ka-kb.j (j + 1)
+            (way.out-is ∙ w2.out-is) (way.i-is ∙ w2.i-is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+            (main_right xor xorb xor_laws nil_xor A B out w2.borrow-push-then-kb-ka.new i j ev ev2 ev3
+               w2.copy-then-kb-ka.result okA okB fa fb fb3 w2.if-kb-ka.is inv.0 hj inv.2
+               w2.copy-then-kb-ka.ensures.values w2.copy-then-kb-ka.ensures.ok w2.copy-then-kb-ka.ensures.writer
+               w2.push-then-kb-ka.ensures.value)
+      | inr w2 ↦
+          let ev3 = w2.element-value-3.value in
+          let ev4 = w2.element-value-4.value in
+          let fa3 : get_elem? A i ≡ Some ev3 = grind only (w2.element-value-3.is, w2.deref-else-kb-ka.ensures.value) in
+          let fb4 : get_elem? B j ≡ Some ev4 = grind only (w2.element-value-4.is, w2.deref-else-kb-ka-2.ensures.value) in
+          let c = w2.xor-c.result in
+          let ln = w2.len-else-kb-ka.ensures.value in
+          elim w2.if-len-gt0.branch [
+            inl w3 ↦
+              move P known.if-ka-kb.out w3.borrow-push-then-len-gt0.new known.if-ka-kb.i (i + 1) known.if-ka-kb.j (j + 1)
+                (way.out-is ∙ w2.out-is ∙ w3.out-is) (way.i-is ∙ w2.i-is ∙ w2.i.is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+                (main_both_push xor xorb xor_laws A B out w3.borrow-push-then-len-gt0.new i j ev ev2 ev3 ev4 c
+                   okA okB fa fb fa3 fb4 way.if-ka-kb.is w2.if-kb-ka.is hi hj inv.2
+                   w2.xor-c.ensures.values w2.xor-c.ensures.ok w2.xor-c.ensures.writer
+                   (omega only (w3.if-len-gt0.is, ln)) w3.push-then-len-gt0.ensures.value)
+          | inr w3 ↦
+              move P known.if-ka-kb.out out known.if-ka-kb.i (i + 1) known.if-ka-kb.j (j + 1)
+                (way.out-is ∙ w2.out-is ∙ w3.out-is) (way.i-is ∙ w2.i-is ∙ w2.i.is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+                (main_both_drop xor xorb xor_laws A B out i j ev ev2 ev3 ev4 c
+                   okA okB fa fb fa3 fb4 way.if-ka-kb.is w2.if-kb-ka.is hi hj inv.2
+                   w2.xor-c.ensures.values (omega only (w3.if-len-gt0.is, ln)))
+          ]
+      ]
+    ]
+
+pub bitmap-impl-RoaringBitmap-xor-left-preserved {𝓁} : bitmap-impl-RoaringBitmap-xor-left-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-xor-left-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let i = known.left.i in
+    let j = known.loop-i.j in
+    let inv = known.left.invariant in
+    let ev = known.element-value.value in
+    let ev3 = known.element-value-2.value in
+    let fa : get_elem? A i ≡ Some ev = grind only (known.element-value.is, known.deref-2.ensures.value) in
+    let fa3 : get_elem? A i ≡ Some ev3 = grind only (known.element-value-2.is, known.deref-3.ensures.value) in
+    let hi : i < length A = omega only (known.left-test.is, known.len-4.ensures.value) in
+    let hb : length B ≤ j = elim inv.2 [ inl h ↦ absurd (omega only (h, hi)) | inr h ↦ h ] in
+    rw known.i.is
+      (tail_left xor xorb xor_laws xor_nil A B known.left.out known.borrow-push-2.new i j ev ev3
+         known.copy-2.result known.invariant_of-self.ok known.invariant_of-other.ok fa fa3 hi hb inv.1 inv.3
+         known.copy-2.ensures.values known.copy-2.ensures.ok known.copy-2.ensures.writer known.push-2.ensures.value)
+
+pub bitmap-impl-RoaringBitmap-xor-right-preserved {𝓁} : bitmap-impl-RoaringBitmap-xor-right-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-xor-right-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let i = known.left.i in
+    let j = known.right.j in
+    let inv = known.right.invariant in
+    let ev = known.element-value.value in
+    let ev3 = known.element-value-2.value in
+    let fb : get_elem? B j ≡ Some ev = grind only (known.element-value.is, known.deref-4.ensures.value) in
+    let fb3 : get_elem? B j ≡ Some ev3 = grind only (known.element-value-2.is, known.deref-5.ensures.value) in
+    let hj : j < length B = omega only (known.right-test.is, known.len-5.ensures.value) in
+    rw known.j.is
+      (tail_right xor xorb xor_laws nil_xor A B known.right.out known.borrow-push-3.new i j ev ev3
+         known.copy-3.result known.invariant_of-self.ok known.invariant_of-other.ok fb fb3 inv.0 hj inv.2
+         known.copy-3.ensures.values known.copy-3.ensures.ok known.copy-3.ensures.writer known.push-3.ensures.value)
+
+pub bitmap-impl-RoaringBitmap-xor-returns {𝓁} : bitmap-impl-RoaringBitmap-xor-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-xor-returns known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let inv = known.right.invariant in
+    let hb : length B ≤ known.right.j = omega only (known.right-test.is, known.len-5.ensures.value) in
+    answer xor known.right.out A B known.args.self.now known.args.other.now known.fields_of-self.is
+      known.fields_of-other.is
+      (walk_end xor A B known.right.out known.left.i known.right.j inv.2 inv.0 hb refl)
+
+-- andnot
+
+pub bitmap-impl-RoaringBitmap-andnot-loop-i-preserved {𝓁} : bitmap-impl-RoaringBitmap-andnot-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-andnot-loop-i-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let out = known.loop-i.out in
+    let inv = known.loop-i.invariant in
+    let ev = known.element-value.value in
+    let ev2 = known.element-value-2.value in
+    let P : Bitmap → ℕ → ℕ → Type 0 = λ o i j. (i ≤ length A) × (j ≤ length B) × WalkAt andnot A B o i j in
+    let fa : get_elem? A i ≡ Some ev = grind only (known.element-value.is, known.deref-ka.ensures.value) in
+    let fb : get_elem? B j ≡ Some ev2 = grind only (known.element-value-2.is, known.deref-kb.ensures.value) in
+    let hi : i < length A = omega only (known.if-i-len.is, known.len-3.ensures.value) in
+    let hj : j < length B = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    elim known.if-ka-kb.branch [
+      inl way ↦
+        let ev3 = way.element-value-3.value in
+        let fa3 : get_elem? A i ≡ Some ev3 = grind only (way.element-value-3.is, way.deref.ensures.value) in
+        move P known.if-ka-kb.out way.borrow-push.new known.if-ka-kb.i (i + 1) known.if-ka-kb.j j
+          way.out-is (way.i-is ∙ way.i.is) way.j-is
+          (main_left andnot (λ a b. a && not b) andnot_laws (λ s h. andnot_nil s) A B out way.borrow-push.new i j
+             ev ev2 ev3 way.copy.result okA okB fa fb fa3 way.if-ka-kb.is hi inv.1 inv.2
+             way.copy.ensures.values way.copy.ensures.ok way.copy.ensures.writer way.push.ensures.value)
+    | inr way ↦ elim way.if-kb-ka.branch [
+        inl w2 ↦
+          move P known.if-ka-kb.out out known.if-ka-kb.i i known.if-ka-kb.j (j + 1)
+            (way.out-is ∙ w2.out-is) (way.i-is ∙ w2.i-is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+            (main_skip_right andnot (λ a b. a && not b) andnot_laws (λ t. refl) A B out i j ev ev2 okA okB fa fb
+               w2.if-kb-ka.is inv.0 hj inv.2)
+      | inr w2 ↦
+          let ev3 = w2.element-value-3.value in
+          let ev4 = w2.element-value-4.value in
+          let fa3 : get_elem? A i ≡ Some ev3 = grind only (w2.element-value-3.is, w2.deref-else-kb-ka.ensures.value) in
+          let fb4 : get_elem? B j ≡ Some ev4 = grind only (w2.element-value-4.is, w2.deref-else-kb-ka-2.ensures.value) in
+          let c = w2.andnot-c.result in
+          let ln = w2.len-else-kb-ka.ensures.value in
+          elim w2.if-len-gt0.branch [
+            inl w3 ↦
+              move P known.if-ka-kb.out w3.borrow-push-then-len-gt0.new known.if-ka-kb.i (i + 1) known.if-ka-kb.j (j + 1)
+                (way.out-is ∙ w2.out-is ∙ w3.out-is) (way.i-is ∙ w2.i-is ∙ w2.i.is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+                (main_both_push andnot (λ a b. a && not b) andnot_laws A B out w3.borrow-push-then-len-gt0.new i j
+                   ev ev2 ev3 ev4 c okA okB fa fb fa3 fb4 way.if-ka-kb.is w2.if-kb-ka.is hi hj inv.2
+                   w2.andnot-c.ensures.values w2.andnot-c.ensures.ok w2.andnot-c.ensures.writer
+                   (omega only (w3.if-len-gt0.is, ln)) w3.push-then-len-gt0.ensures.value)
+          | inr w3 ↦
+              move P known.if-ka-kb.out out known.if-ka-kb.i (i + 1) known.if-ka-kb.j (j + 1)
+                (way.out-is ∙ w2.out-is ∙ w3.out-is) (way.i-is ∙ w2.i-is ∙ w2.i.is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
+                (main_both_drop andnot (λ a b. a && not b) andnot_laws A B out i j ev ev2 ev3 ev4 c
+                   okA okB fa fb fa3 fb4 way.if-ka-kb.is w2.if-kb-ka.is hi hj inv.2
+                   w2.andnot-c.ensures.values (omega only (w3.if-len-gt0.is, ln)))
+          ]
+      ]
+    ]
+
+pub bitmap-impl-RoaringBitmap-andnot-left-preserved {𝓁} : bitmap-impl-RoaringBitmap-andnot-left-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-andnot-left-preserved known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let i = known.left.i in
+    let j = known.loop-i.j in
+    let inv = known.left.invariant in
+    let ev = known.element-value.value in
+    let ev3 = known.element-value-2.value in
+    let fa : get_elem? A i ≡ Some ev = grind only (known.element-value.is, known.deref-2.ensures.value) in
+    let fa3 : get_elem? A i ≡ Some ev3 = grind only (known.element-value-2.is, known.deref-3.ensures.value) in
+    let hi : i < length A = omega only (known.left-test.is, known.len-4.ensures.value) in
+    let hb : length B ≤ j = elim inv.2 [ inl h ↦ absurd (omega only (h, hi)) | inr h ↦ h ] in
+    rw known.i.is
+      (tail_left andnot (λ a b. a && not b) andnot_laws (λ s h. andnot_nil s) A B known.left.out
+         known.borrow-push-2.new i j ev ev3
+         known.copy-2.result known.invariant_of-self.ok known.invariant_of-other.ok fa fa3 hi hb inv.1 inv.3
+         known.copy-2.ensures.values known.copy-2.ensures.ok known.copy-2.ensures.writer known.push-2.ensures.value)
+
+pub bitmap-impl-RoaringBitmap-andnot-returns {𝓁} : bitmap-impl-RoaringBitmap-andnot-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-andnot-returns known =
+    let A = known.fields_of-self.entries in
+    let B = known.fields_of-other.entries in
+    let inv = known.left.invariant in
+    let ha : length A ≤ known.left.i = omega only (known.left-test.is, known.len-4.ensures.value) in
+    answer andnot known.left.out A B known.args.self.now known.args.other.now known.fields_of-self.is
+      known.fields_of-other.is
+      (walk_end_left andnot A B known.left.out known.left.i known.loop-i.j inv.3 ha (λ t. refl))

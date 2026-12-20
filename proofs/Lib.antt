@@ -97,7 +97,11 @@ pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
     bitmap-impl-RoaringBitmap-or-loop-i-preserved, bitmap-impl-RoaringBitmap-or-left-preserved,
     bitmap-impl-RoaringBitmap-or-right-preserved, bitmap-impl-RoaringBitmap-or-returns,
-    bitmap-impl-RoaringBitmap-and-loop-i-preserved, bitmap-impl-RoaringBitmap-and-returns
+    bitmap-impl-RoaringBitmap-and-loop-i-preserved, bitmap-impl-RoaringBitmap-and-returns,
+    bitmap-impl-RoaringBitmap-xor-loop-i-preserved, bitmap-impl-RoaringBitmap-xor-left-preserved,
+    bitmap-impl-RoaringBitmap-xor-right-preserved, bitmap-impl-RoaringBitmap-xor-returns,
+    bitmap-impl-RoaringBitmap-andnot-loop-i-preserved, bitmap-impl-RoaringBitmap-andnot-left-preserved,
+    bitmap-impl-RoaringBitmap-andnot-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
