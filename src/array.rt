@@ -265,6 +265,39 @@ impl ArrayStore {
         out
     }
 
+    /// The bitset's values and these: a copy of the bitset with each value's
+    /// bit set.
+    pub(crate) fn or_into(&self, b: &BitsetStore) -> BitsetStore
+        ensures left { specs.values result ≡ specs.or (specs.values b.now) (specs.values self.now) }
+        ensures right { specs.values result ≡ specs.or (specs.values self.now) (specs.values b.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            out.insert(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// The bitset's values that are not here: a copy of the bitset with each
+    /// value's bit cleared.
+    pub(crate) fn clear_from(&self, b: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.andnot (specs.values b.now) (specs.values self.now) }
+    {
+        b.check();
+        let n = self.vals.len();
+        let mut out = b.copy();
+        let mut i = 0;
+        while i < n {
+            out.remove(self.vals[i]);
+            i += 1;
+        }
+        out
+    }
+
     pub(crate) fn count_in_runs(&self, other: &RunStore) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
     {

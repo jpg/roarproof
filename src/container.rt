@@ -508,6 +508,7 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.andnot(y)),
+                Store::Array(b) => return Container::from_bitset(b.clear_from(x)),
                 _ => {
                     let y = other.to_bitset_store();
                     return Container::from_bitset(x.andnot(&y));
@@ -561,6 +562,7 @@ impl Container {
         match &self.store {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => return Container::from_bitset(x.or(y)),
+                Store::Array(b) => return Container::from_bitset(b.or_into(x)),
                 _ => {
                     let y = other.to_bitset_store();
                     return Container::from_bitset(x.or(&y));
@@ -568,6 +570,7 @@ impl Container {
             },
             Store::Array(a) => match &other.store {
                 Store::Array(b) => return Container::from_sorted(a.or_vec(b)),
+                Store::Bitset(y) => return Container::from_bitset(a.or_into(y)),
                 _ => {}
             },
             _ => {}

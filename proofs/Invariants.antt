@@ -29,7 +29,7 @@ from Rattle.roarproof.crate.given use
     inplace-ascending_at2-given, inplace-ascending_at4-given, inplace-count_at-given, inplace-runs_ok_at-given,
     inplace-flag_in-given, inplace-walk_in-given,
     view-arr_has-given, view-runs_has-given, view-impl-View-a-walk_contains-given, view-find_key-given,
-    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, run-impl-RunStore-count_in-given,
+    bitset-impl-BitsetStore-and_len-given, array-impl-ArrayStore-count_in-given, array-impl-ArrayStore-and_bits-given, array-impl-ArrayStore-andnot_bits-given, array-impl-ArrayStore-or_into-given, array-impl-ArrayStore-clear_from-given, run-impl-RunStore-count_in-given,
     bitmap-impl-RoaringBitmap-and_len-given, array-impl-ArrayStore-run_count-given, bitset-impl-BitsetStore-run_count-given
 from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
 from native.List use get_elem?
@@ -60,7 +60,7 @@ from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
-    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, not, ◌||◌, ◌&&◌
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -83,6 +83,22 @@ abbrev pub array-impl-ArrayStore-andnot_bits {𝓁} : array-impl-ArrayStore-andn
 array-impl-ArrayStore-andnot_bits = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
       × (now.out ≡ andnot (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-or_into {𝓁} : array-impl-ArrayStore-or_into-given {𝓁, _}
+array-impl-ArrayStore-or_into = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ (contains (take now.i now.fields_of-self.vals) y || contains (values now.b.now) y))
+      × Ascending (values now.out);
+}
+
+abbrev pub array-impl-ArrayStore-clear_from {𝓁} : array-impl-ArrayStore-clear_from-given {𝓁, _}
+array-impl-ArrayStore-clear_from = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
+      × ((y : ℕ) → contains (values now.out) y
+          ≡ (contains (values now.b.now) y && not (contains (take now.i now.fields_of-self.vals) y)))
+      × Ascending (values now.out);
 }
 
 abbrev pub array-impl-ArrayStore-count_in {𝓁} : array-impl-ArrayStore-count_in-given {𝓁, _}
