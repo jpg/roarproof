@@ -14,6 +14,7 @@ ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
 ghost { from Rattle.roarproof.specs.Lemmas.Encode use norun_bytes, run_bytes };
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, hdr_runs, norm_walk };
+ghost { from Rattle.roarproof.specs.Lemmas.InPlace use is_some_b };
 
 #[derive(Drop)]
 pub struct RoaringBitmap {
@@ -545,6 +546,15 @@ impl RoaringBitmap {
             i += 1;
         }
         Some(((out, ks, poss), pos))
+    }
+
+    /// Whether `bytes` hold a bitmap in the portable format: `true` exactly
+    /// when `specs.decode` succeeds on them. It reads them in place and
+    /// allocates nothing (`crate::inplace`).
+    pub fn validate(bytes: &[u8]) -> bool
+        ensures { result ≡ is_some_b (specs.decode bytes.now) }
+    {
+        crate::inplace::validate(bytes)
     }
 
     /// The bitmap that `bytes` holds in the portable format, or `None` when

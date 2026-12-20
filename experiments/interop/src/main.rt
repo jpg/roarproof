@@ -87,6 +87,24 @@ fn main() {
     describe(&bytes);
 
     let mut ok = true;
+    let valid = RoaringBitmap::validate(&bytes);
+    println!("validate: {}", valid);
+    ok = ok && valid;
+    let mut short: Vec<u8> = Vec::new();
+    let mut longer: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() {
+            short.push(bytes[i]);
+        }
+        longer.push(bytes[i]);
+        i += 1;
+    }
+    longer.push(0);
+    let v_short = RoaringBitmap::validate(&short);
+    let v_longer = RoaringBitmap::validate(&longer);
+    println!("validate, without the last byte: {}; with a byte more: {}", v_short, v_longer);
+    ok = ok && !v_short && !v_longer;
     match RoaringBitmap::deserialize(&bytes) {
         None => {
             println!("deserialize: REJECTED");
