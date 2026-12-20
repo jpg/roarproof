@@ -272,7 +272,56 @@ static void checks(void) {
   printf("\nResult checks: %d pairs of implementations compared, %d mismatches.\n", compared, bad);
 }
 
+// `report --values FILE`: how many results a `read` wrote, how many it
+// refused, and how many values in all.
+static int values_summary(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return 1;
+  unsigned n;
+  unsigned long long results = 0, refused = 0, values = 0, empty = 0;
+  while (fread(&n, 4, 1, f) == 1) {
+    results++;
+    if (n == 0xffffffffu) {
+      refused++;
+      continue;
+    }
+    if (n == 0) empty++;
+    values += n;
+    if (fseek(f, 4L * n, SEEK_CUR)) return 1;
+  }
+  fclose(f);
+  printf("%s: %llu results, %llu refused, %llu empty, %llu values\n", path, results, refused, empty,
+         values);
+  return 0;
+}
+
+// `report --blobs A B`: how many of two writers' results are byte for byte
+// the same, and their total sizes.
+static int blobs_compare(const char *pa, const char *pb) {
+  FILE *a = fopen(pa, "rb"), *b = fopen(pb, "rb");
+  if (!a || !b) return 1;
+  unsigned la, lb;
+  unsigned long long n = 0, same = 0, sa = 0, sb = 0, smaller_a = 0, smaller_b = 0;
+  static char x[1 << 20], y[1 << 20];
+  while (fread(&la, 4, 1, a) == 1 && fread(&lb, 4, 1, b) == 1) {
+    if (la > sizeof x || lb > sizeof y) return 1;
+    if (fread(x, 1, la, a) != la || fread(y, 1, lb, b) != lb) return 1;
+    n++;
+    sa += la;
+    sb += lb;
+    if (la == lb && !memcmp(x, y, la)) same++;
+    if (la < lb) smaller_a++;
+    if (lb < la) smaller_b++;
+  }
+  printf("%s vs %s: %llu results, %llu byte for byte the same; %llu vs %llu bytes; "
+         "smaller in the first %llu times, in the second %llu times\n",
+         pa, pb, n, same, sa, sb, smaller_a, smaller_b);
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 3 && !strcmp(argv[1], "--values")) return values_summary(argv[2]);
+  if (argc == 4 && !strcmp(argv[1], "--blobs")) return blobs_compare(argv[2], argv[3]);
   for (int i = 1; i < argc; i++) parse(argv[i]);
   checks();
   printf("Medians, with [min–max] over the timed passes.\n");
