@@ -10,7 +10,7 @@ mod Speed ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
-    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
     array-impl-ArrayStore-push_last-invariant_of-self-goal, array-impl-ArrayStore-push_last-returns-clause-values-goal,
     array-impl-ArrayStore-run_count-loop-i-preserved-goal,
@@ -25,7 +25,9 @@ from Rattle.roarproof.crate.needs use
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.roarproof.specs.Containers use Container, ContainerOk, array, bitset, interval, run, runs_values, values
 from Rattle.roarproof.specs.Format use is_run
-from Rattle.roarproof.specs.Lemmas.Bits use words_wf
+from Rattle.roarproof.specs.Lemmas.Bits use bitset_member, words_wf
+from Rattle.roarproof.specs.Containers use words_values
+from native.Bits use test_bit, zero-test_bit
 from Rattle.roarproof.specs.Lemmas.Convert use above_get, add_last, filter_below
 from Rattle.roarproof.specs.Lemmas.Model use all_append, all_mono, by_cond, eqb_self
 from Rattle.roarproof.specs.Lemmas.Normalize use filter_interval_wf
@@ -225,44 +227,84 @@ b_step p j i count count' next here pos hi hh inv le f =
     , f hc hs ∙ ap (λ m. run_count (filter p (interval i m))) en
     , sw_step p i (65536 - j) here (sym hh) ∙ ap (λ m. starts_with i (filter p (interval i m))) en )
 
+-- A stretch with no value in it is skipped.
+skip_absent : (p : ℕ → Bool) (a m n : ℕ) → ((y : ℕ) → a ≤ y → y < a + m → p y ≡ false)
+    → filter p (interval a (m + n)) ≡ filter p (interval (a + m) n)
+skip_absent p a zero n f =
+    let e1 : zero + n ≡ n = omega in
+    let e2 : a ≡ a + zero = omega in
+    ap (λ k. filter p (interval a k)) e1 ∙ ap (λ s. filter p (interval s n)) e2
+skip_absent p a (suc m) n f =
+    let e1 : suc m + n ≡ suc (m + n) = omega in
+    let e2 : suc a + m ≡ a + suc m = omega in
+    ap (λ k. filter p (interval a k)) e1 ∙ g_out p a (m + n) (f a (omega) (omega))
+    ∙ skip_absent p (suc a) m n (λ y h1 h2. f y (omega only (h1)) (omega only (h2)))
+    ∙ ap (λ s. filter p (interval s n)) e2
+
 pub bitset-impl-BitsetStore-run_count-loop-j-preserved {𝓁} : bitset-impl-BitsetStore-run_count-loop-j-preserved-goal {𝓁}
 bitset-impl-BitsetStore-run_count-loop-j-preserved known =
     let p = contains (values known.args.self.now) in
+    let ws = known.fields_of-self.words in
     let j = known.loop-j.j in
-    let i = known.j.result in
     let count = known.loop-j.count in
     let next = known.loop-j.next in
-    let here = known.contains-here.result in
+    let inv = known.loop-j.invariant in
     let n = 65536 - j in
-    let F = filter p (interval (suc i) n) in
-    let hh : here ≡ p i = known.contains-here.ensures.value in
-    elim known.if-here.branch [
+    elim known.after-if-j-eq0.branch [
       inl way ↦
-        let hp : p i ≡ true = sym hh ∙ way.if-here.is in
-        elim way.if-not-next.branch [
-          inl w2 ↦
-            b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
-              (omega only (way.count-is, w2.count-is, w2.count.is))
-              (λ hc hs.
-                let sw : starts_with (suc i) F ≡ false = sym hs ∙ w2.if-not-next.is in
-                let e : run_count (filter p (interval i (suc n))) ≡ suc (run_count F) =
-                    ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
-                omega only (way.count-is, w2.count-is, w2.count.is, hc, e))
-        | inr w2 ↦
-            b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
-              (omega only (way.count-is, w2.count-is))
-              (λ hc hs.
-                let sw : starts_with (suc i) F ≡ true = sym hs ∙ w2.if-not-next.is in
-                let e : run_count (filter p (interval i (suc n))) ≡ run_count F =
-                    ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
-                way.count-is ∙ w2.count-is ∙ hc ∙ sym e)
-        ]
+        let v = way.element-value.value in
+        let found : get_elem? ws (j / 64 - 1) ≡ Some v = grind only (way.element-value.is, way.deref.ensures.value) in
+        let same : values known.args.self.now ≡ words_values 0 ws = ap values known.fields_of-self.is in
+        let i = way.j.result in
+        let pos : 64 ≤ j = omega only (known.loop-j-test.is, way.if-j-eq0.is) in
+        let absent : (y : ℕ) → i ≤ y → y < i + 64 → p y ≡ false = λ y a b.
+            let fy : get_elem? ws (y / 64) ≡ Some v =
+                ap (λ k. get_elem? ws k) (omega only (a, b, way.j.is, way.if-j-eq0.is, pos)) ∙ found in
+            ap (λ L. contains L y) same ∙ bitset_member ws y v fy ∙ ap (λ w. test_bit w (y % 64)) way.if-deref-eq0.is
+            ∙ zero-test_bit (y % 64) in
+        let e1 : 65536 - i ≡ 64 + n = omega only (way.j.is, pos, inv.0) in
+        let e2 : i + 64 ≡ j = omega only (way.j.is, pos) in
+        let F : filter p (interval i (65536 - i)) ≡ filter p (interval j n) =
+            ap (λ k. filter p (interval i k)) e1 ∙ skip_absent p i 64 n absent ∙ ap (λ s. filter p (interval s n)) e2 in
+        rw (way.count-is, way.j-is, way.next-is)
+          (omega only (way.j.is, pos, inv.0), omega only (way.j.is, pos, inv.1),
+           inv.2 ∙ ap run_count (sym F),
+           sym (ap (starts_with i) F ∙ sw_above p i j n (omega only (way.j.is, pos))))
     | inr way ↦
-        let hp : p i ≡ false = sym hh ∙ way.if-here.is in
-        b_step p j i count known.if-here.count next here known.loop-j-test.is known.j.is hh known.loop-j.invariant
-          (omega only (way.count-is))
-          (λ hc hs. way.count-is ∙ hc ∙ sym (ap run_count (g_out p i n hp)))
+        let i = way.j.result in
+        let here = way.contains-here.result in
+        let F = filter p (interval (suc i) n) in
+        let hh : here ≡ p i = way.contains-here.ensures.value in
+        rw (way.count-is, way.j-is, way.next-is)
+        (elim way.if-here.branch [
+          inl w2 ↦
+            let hp : p i ≡ true = sym hh ∙ w2.if-here.is in
+            elim w2.if-not-next.branch [
+              inl w3 ↦
+                b_step p j i count way.if-here.count next here known.loop-j-test.is way.j.is hh inv
+                  (omega only (w2.count-is, w3.count-is, w3.count.is))
+                  (λ hc hs.
+                    let sw : starts_with (suc i) F ≡ false = sym hs ∙ w3.if-not-next.is in
+                    let e : run_count (filter p (interval i (suc n))) ≡ suc (run_count F) =
+                        ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
+                    omega only (w2.count-is, w3.count-is, w3.count.is, hc, e))
+            | inr w3 ↦
+                b_step p j i count way.if-here.count next here known.loop-j-test.is way.j.is hh inv
+                  (omega only (w2.count-is, w3.count-is))
+                  (λ hc hs.
+                    let sw : starts_with (suc i) F ≡ true = sym hs ∙ w3.if-not-next.is in
+                    let e : run_count (filter p (interval i (suc n))) ≡ run_count F =
+                        ap run_count (g_in p i n hp) ∙ ap (λ b. cond b (run_count F) (suc (run_count F))) sw in
+                    w2.count-is ∙ w3.count-is ∙ hc ∙ sym e)
+            ]
+        | inr w2 ↦
+            let hp : p i ≡ false = sym hh ∙ w2.if-here.is in
+            b_step p j i count way.if-here.count next here known.loop-j-test.is way.j.is hh inv
+              (omega only (w2.count-is))
+              (λ hc hs. w2.count-is ∙ hc ∙ sym (ap run_count (g_out p i n hp)))
+        ])
     ]
+
 
 pub bitset-impl-BitsetStore-run_count-returns {𝓁} : bitset-impl-BitsetStore-run_count-returns-goal {𝓁}
 bitset-impl-BitsetStore-run_count-returns known =

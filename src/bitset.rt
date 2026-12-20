@@ -295,8 +295,9 @@ impl BitsetStore {
         a.to_runs()
     }
 
-    /// The number of runs that the values make, by trying each 16-bit value
-    /// from the top down: a value ends a run unless the next one is there.
+    /// The number of runs that the values make, from the top value down: a
+    /// value ends a run unless the next one is there. An empty word is
+    /// skipped whole.
     pub(crate) fn run_count(&self) -> usize
         ensures { result ≡ run_count (specs.values self.now) }
     {
@@ -306,14 +307,19 @@ impl BitsetStore {
         let mut next = false;
         let mut j: u32 = 65536;
         while j > 0 {
-            j -= 1;
-            let here = self.contains(j as u16);
-            if here {
-                if !next {
-                    count += 1;
+            if j % 64 == 0 && self.words[(j / 64 - 1) as usize] == 0 {
+                j -= 64;
+                next = false;
+            } else {
+                j -= 1;
+                let here = self.contains(j as u16);
+                if here {
+                    if !next {
+                        count += 1;
+                    }
                 }
+                next = here;
             }
-            next = here;
         }
         count
     }
