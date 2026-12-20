@@ -405,6 +405,95 @@ fn build_checked(path: &str, reps: usize) {
     report("build", &base_name(path), "encode_sorted_checked", ids, bytes, check, &t);
 }
 
+/// The design notes' cases (docs/design/direct-encoder.md): each one's bytes
+/// from `encode_sorted_checked` and from `from_slice`, `run_optimize` and
+/// `serialize`, then the time of the README's case (the IDs 0 to 65,535)
+/// both ways, in ns per call.
+fn examples(reps: usize) {
+    let mut cases: Vec<(&str, Vec<u32>)> = Vec::new();
+    let mut a = Vec::new();
+    let mut k: u32 = 0;
+    while k < 1023 {
+        a.push(k * 65536);
+        k += 1;
+    }
+    let mut d: u32 = 0;
+    while d < 4 {
+        a.push(1023 * 65536 + d);
+        d += 1;
+    }
+    cases.push(("1023-singletons-and-4-consecutive", a));
+    let mut b = Vec::new();
+    let mut v: u32 = 0;
+    while v < 65536 {
+        b.push(v);
+        v += 1;
+    }
+    cases.push(("0-to-65535", b));
+    cases.push(("one-id", vec![7]));
+    cases.push(("0-and-2", vec![0, 2]));
+    cases.push(("one-id-in-two-blocks", vec![0, 65536]));
+    cases.push(("one-id-in-four-blocks", vec![0, 65536, 131072, 196608]));
+    cases.push(("no-ids", Vec::new()));
+    let mut i = 0;
+    while i < cases.len() {
+        let ids = &cases[i].1;
+        let ours = match encode_sorted_checked(ids) {
+            Some(b) => b.len(),
+            None => panic!("not strictly increasing"),
+        };
+        let mut bm = RoaringBitmap::from_slice(ids);
+        bm.run_optimize();
+        println!("EXAMPLE {} ids {} encode_sorted {} from_slice+run_optimize+serialize {}", cases[i].0, ids.len(), ours, bm.serialize().len());
+        i += 1;
+    }
+    // The README's case, timed: `reps` calls, each way.
+    let ids = &cases[1].1;
+    let bounds: Vec<(usize, usize)> = vec![(0, ids.len())];
+    let (times, last) = match sorted::encode_passes(ids, &bounds, reps) {
+        Some(x) => x,
+        None => panic!("not strictly increasing"),
+    };
+    let mut t = Vec::new();
+    let mut q = 0;
+    while q < times.len() {
+        t.push(times[q].as_secs() * 1000000000 + times[q].subsec_nanos() as u64);
+        q += 1;
+    }
+    t.sort();
+    println!("TIME 0-to-65535 encode_sorted median_ns {} bytes {}", t[t.len() / 2], last[0].len());
+    let mut t2 = Vec::new();
+    let mut r = 0;
+    while r < reps {
+        let t0 = Instant::now();
+        let b = encode_sorted_checked(ids);
+        let dt = nanos(&t0);
+        if b.is_none() {
+            panic!("not strictly increasing");
+        }
+        t2.push(dt);
+        r += 1;
+    }
+    t2.sort();
+    println!("TIME 0-to-65535 encode_sorted_checked median_ns {}", t2[t2.len() / 2]);
+    let mut t3 = Vec::new();
+    let mut r = 0;
+    while r < reps {
+        let t0 = Instant::now();
+        let mut bm = RoaringBitmap::from_slice(ids);
+        bm.run_optimize();
+        let s = bm.serialize();
+        let dt = nanos(&t0);
+        if s.len() == 0 {
+            panic!("empty");
+        }
+        t3.push(dt);
+        r += 1;
+    }
+    t3.sort();
+    println!("TIME 0-to-65535 from_slice+run_optimize+serialize median_ns {}", t3[t3.len() / 2]);
+}
+
 fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.push((v & 255) as u8);
     out.push(((v >> 8) & 255) as u8);
@@ -598,6 +687,8 @@ fn main() {
         build(&args[2], reps);
         build_sorted(&args[2], reps);
         build_checked(&args[2], reps);
+    } else if n == 2 && args[1] == "examples" {
+        examples(1001);
     } else if n == 4 && args[1] == "run" {
         run_scripts(&args[2], &args[3]);
     } else if n == 4 && args[1] == "read" {

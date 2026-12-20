@@ -215,6 +215,30 @@ static void write_wl(const char *path) {
   report("memcpy", "write", base_name(path), "memcpy", 1, bytes, 1, check, tm);
 }
 
+// The cases of docs/design/direct-encoder.md (task 06b): the bytes of each
+// set built as the build workload does (of_ptr, run_optimize, portable).
+static void example(const char *name, const uint32_t *ids, size_t n) {
+  roaring_bitmap_t *b = roaring_bitmap_of_ptr(n, ids);
+  roaring_bitmap_run_optimize(b);
+  printf("EXAMPLE %s ids %zu %s %zu\n", name, n, VARIANT, roaring_bitmap_portable_size_in_bytes(b));
+  roaring_bitmap_free(b);
+}
+
+static void examples(void) {
+  static uint32_t a[1027], z[65536];
+  for (uint32_t k = 0; k < 1023; k++) a[k] = k * 65536;
+  for (uint32_t d = 0; d < 4; d++) a[1023 + d] = 1023 * 65536 + d;
+  example("1023-singletons-and-4-consecutive", a, 1027);
+  for (uint32_t v = 0; v < 65536; v++) z[v] = v;
+  example("0-to-65535", z, 65536);
+  uint32_t one[] = {7}, two[] = {0, 2}, twob[] = {0, 65536}, four[] = {0, 65536, 131072, 196608};
+  example("one-id", one, 1);
+  example("0-and-2", two, 2);
+  example("one-id-in-two-blocks", twob, 2);
+  example("one-id-in-four-blocks", four, 4);
+  example("no-ids", one, 0);
+}
+
 // Workload 3: from the sorted IDs to portable bytes; per = IDs.
 static void build(const char *path) {
   sets s = load_sets(path);
@@ -475,6 +499,7 @@ int main(int argc, char **argv) {
   else if (argc == 3 && !strcmp(argv[1], "write")) write_wl(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "stats")) stats(argv[2]);
+  else if (argc == 2 && !strcmp(argv[1], "examples")) examples();
   else if (argc == 4 && !strcmp(argv[1], "run")) run_scripts(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "read")) read_blobs(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "roundtrip")) roundtrip(argv[2], argv[3]);
