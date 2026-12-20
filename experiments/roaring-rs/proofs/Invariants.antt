@@ -1,0 +1,10 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.roaring.crate.given use bitmap-store-array_store-impl-ArrayStore-retain-given
+from RattleGenerated.Prelude use ◌≤◌
+
+-- retain writes at `pos` and then adds 0 or 1 to it, so `pos` stays at most `i`.
+abbrev pub bitmap-store-array_store-impl-ArrayStore-retain {𝓁} : (generics : _) → bitmap-store-array_store-impl-ArrayStore-retain-given {𝓁, _} generics
+bitmap-store-array_store-impl-ArrayStore-retain generics = record { loop-i = λ now. now.pos ≤ now.i; }
