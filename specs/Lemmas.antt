@@ -17,3 +17,4 @@ pub mod Merge
 pub mod MergeAt
 pub mod Values
 pub mod Bitmap
+pub mod BitmapEdit
