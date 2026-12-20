@@ -12,3 +12,4 @@ pub mod RunEdits
 pub mod RunRemove
 pub mod Convert
 pub mod Stores
+pub mod Optimize

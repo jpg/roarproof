@@ -13,6 +13,7 @@ ghost { from native.List use get_elem? };
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.roarproof.specs.Lemmas.Runs use Hit, Miss, runs_of };
 ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsRun };
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
 
 #[derive(Drop)]
 pub struct RunStore {
@@ -45,6 +46,7 @@ impl RunStore {
     #[total]
     pub fn runs_len(&self) -> usize
         ensures { result ≡ length (runs_of self.now) }
+        ensures count { result ≡ run_count (specs.values self.now) }
     {
         self.runs.len()
     }

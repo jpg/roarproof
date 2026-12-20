@@ -11,6 +11,8 @@ use crate::array::ArrayStore;
 use crate::bitset::BitsetStore;
 use crate::run::RunStore;
 
+ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count, size_of };
+
 /// The store that a container holds.
 #[derive(Drop)]
 pub enum Store {
@@ -163,5 +165,53 @@ impl Container {
                 present
             }
         }
+    }
+
+    /// The smallest kind of container for these values, by the format's sizes
+    /// (`size_of`): an array or a bitset, whichever the count allows, unless
+    /// runs are smaller still.
+    pub fn optimize(self) -> Container
+        ensures values { specs.values result ≡ specs.values self }
+        ensures writer { specs.ContainerWriterForm result }
+        ensures run_size { size_of result ≤ 2 + 4 * run_count (specs.values self) }
+        ensures array_size { length (specs.values self) ≤ 4096 → size_of result ≤ 2 * length (specs.values self) }
+        ensures bitset_size { size_of result ≤ 8192 }
+    {
+        let card = self.len();
+        let Container { store } = self;
+        let r = match store {
+            Store::Array(a) => a.to_runs(),
+            Store::Bitset(b) => b.to_runs(),
+            Store::Run(r) => r,
+        };
+        Container::from_runs(r, card)
+    }
+
+    /// The smallest kind of container for the values of `r`, of which there
+    /// are `card`.
+    fn from_runs(r: RunStore, card: usize) -> Container
+        requires { card ≡ length (specs.values r) }
+        ensures values { specs.values result ≡ specs.values r }
+        ensures writer { specs.ContainerWriterForm result }
+        ensures run_size { size_of result ≤ 2 + 4 * run_count (specs.values r) }
+        ensures array_size { length (specs.values r) ≤ 4096 → size_of result ≤ 2 * length (specs.values r) }
+        ensures bitset_size { size_of result ≤ 8192 }
+    {
+        r.check();
+        let n = r.runs_len();
+        let other = if card <= 4096 { 2 * card } else { 8192 };
+        if n <= 2047 {
+            if 2 + 4 * n < other {
+                return Container { store: Store::Run(r) };
+            }
+        }
+        if card <= 4096 {
+            let a = r.to_array();
+            a.check();
+            return Container { store: Store::Array(a) };
+        }
+        let b = r.to_bitset();
+        b.check();
+        Container { store: Store::Bitset(b) }
     }
 }
