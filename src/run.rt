@@ -374,6 +374,40 @@ impl RunStore {
         out
     }
 
+    /// The values below 65,536 this store does not hold, as runs: the gaps
+    /// before, between and after its runs.
+    pub(crate) fn complement(&self) -> RunStore
+        ensures { specs.values result ≡ specs.andnot (specs.interval 0 65536) (specs.values self.now) }
+    {
+        let mut out = RunStore::new();
+        let mut next: u32 = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let a = s as u32;
+            if next < a {
+                out.push_run(next as u16, (a - 1 - next) as u16);
+            }
+            next = a + l as u32 + 1;
+            i += 1;
+        }
+        if next < 65536 {
+            out.push_run(next as u16, (65535 - next) as u16);
+        }
+        out
+    }
+
+    /// The values of this store that the other does not hold, as runs: the
+    /// overlaps of this store's runs with the other's gaps.
+    pub(crate) fn andnot_runs(&self, other: &RunStore) -> RunStore
+        ensures { specs.values result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
+    {
+        // Reading a field lets the proof see this store's invariant.
+        let _ = self.runs.len();
+        let c = other.complement();
+        self.and_runs(&c)
+    }
+
     /// Appends the number of runs, then each run's start and length minus one,
     /// two bytes each (`specs.container_bytes`).
     pub fn write_to(&self, out: &mut Vec<u8>)

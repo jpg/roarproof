@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given, run-impl-RunStore-and_runs-given, run-impl-RunStore-count_sorted-given, run-impl-RunStore-or_runs-given, run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
+    run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given, run-impl-RunStore-and_runs-given, run-impl-RunStore-count_sorted-given, run-impl-RunStore-or_runs-given, run-impl-RunStore-complement-given, run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
     bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
     merge-and-given, merge-and_len-given,merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
@@ -395,6 +395,18 @@ run-impl-RunStore-or_runs = record {
       × All (λ z. now.cs ≤ z) (runs_values (drop now.i now.fields_of-self.runs)
           ++ runs_values (drop now.j now.fields_of-other.runs))
       × (now.cs + now.k ≤ 65536)
+      × Ascending (values now.out);
+}
+
+abbrev pub run-impl-RunStore-complement {𝓁} : run-impl-RunStore-complement-given {𝓁, _}
+run-impl-RunStore-complement = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × ((y : ℕ) → y < now.next → contains (values now.out) y ≡ not (contains (runs_values now.fields_of-self.runs) y))
+      × ((y : ℕ) → now.next ≤ y → contains (runs_values now.fields_of-self.runs) y
+          ≡ contains (runs_values (drop now.i now.fields_of-self.runs)) y)
+      × All (λ y. y + 1 < now.next) (values now.out)
+      × All (λ z. now.next ≤ z) (runs_values (drop now.i now.fields_of-self.runs))
+      × (now.next ≤ 65536)
       × Ascending (values now.out);
 }
 

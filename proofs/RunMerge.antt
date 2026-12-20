@@ -26,7 +26,14 @@ from native.Bool use leb-eq-false_iff, leb-eq-true_iff
 from std.Bool use false≢true
 from Rattle.roarproof.specs.Lemmas.Model use ascending_append, contains_or
 from Rattle.roarproof.specs.Lemmas.Merge use asc_or
-from Rattle.roarproof.specs.Model use or
+from Rattle.roarproof.specs.Model use or, andnot
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-complement-loop-i-init-goal, run-impl-RunStore-complement-loop-i-preserved-goal,
+    run-impl-RunStore-complement-returns-goal, run-impl-RunStore-andnot_runs-returns-goal
+from Rattle.roarproof.specs.Lemmas.Merge use asc_andnot
+from Rattle.roarproof.specs.Lemmas.Model use contains_andnot
+from Rattle.roarproof.specs.Lemmas.Containers use runs_all
+from RattleGenerated.Prelude use not
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.roarproof.crate.proofs.AndLen use length_filter, run_fits
 from Rattle.roarproof.specs.Containers use StartsAfter
@@ -1116,3 +1123,158 @@ run-impl-RunStore-or_runs-returns known =
     let sb : values known.args.other.now ≡ B = ap values known.fields_of-other.is in
     ext VF (or A B) asc (asc_or A B (runs_ascending rsA known.invariant_of-self.ok) (runs_ascending rsB known.invariant_of-other.ok)) c
     ∙ ap (λ l. or l B) (sym sa) ∙ ap (λ l. or (values known.args.self.now) l) (sym sb)
+
+-- RunStore::complement: the gaps of a run list. Below `nx`, the gaps pushed
+-- are the values the store lacks; from `nx` on, the store's values are those
+-- of the runs not yet read.
+
+abbrev CInv : List ℕ → ℕ → List ℕ → List ℕ → Type 0
+CInv V nx B X = ((y : ℕ) → y < nx → contains V y ≡ not (contains B y))
+    × ((y : ℕ) → nx ≤ y → contains B y ≡ contains X y)
+    × All (λ y. y + 1 < nx) V × All (λ z. nx ≤ z) X × (nx ≤ 65536) × Ascending V
+
+c_step : (V V2 B X X' : List ℕ) (nx a l : ℕ) → CInv V nx B X → X ≡ interval a (suc l) ++ X'
+    → All (λ z. suc (a + l) < z) X' → a + l < 65536 → V2 ≡ V ++ interval nx (a - nx)
+    → CInv V2 ((a + l) + 1) B X'
+c_step V V2 B X X' nx a l C sX hX' fit hV =
+    let I = interval a (suc l) in
+    let G = interval nx (a - nx) in
+    let ca : contains X a ≡ true = ap (λ L. contains L a) sX ∙ contains_append I X' a
+        ∙ ap (λ x. x || contains X' a) (contains_interval a (suc l) a (omega) (omega)) in
+    let le : nx ≤ a = all_contains (λ z. nx ≤ z) X a C.3 ca in
+    let cX : (y : ℕ) → contains X y ≡ (contains I y || contains X' y) =
+        λ y. ap (λ L. contains L y) sX ∙ contains_append I X' y in
+    let cV2 : (y : ℕ) → contains V2 y ≡ (contains V y || contains G y) =
+        λ y. ap (λ L. contains L y) hV ∙ contains_append V G y in
+    let vOut : (y : ℕ) → nx ≤ y → contains V y ≡ false =
+        λ y h. not_in V y (λ z. z + 1 < nx) C.2 (λ g. omega only (g, h)) in
+    let xOut : (y : ℕ) → y ≤ a + l → contains X' y ≡ false =
+        λ y h. not_in X' y (λ z. suc (a + l) < z) hX' (λ g. omega only (g, h)) in
+    ( (λ y h.
+        let c1 : (y < nx) ⊎ (nx ≤ y) = omega in
+        elim c1 [
+          inl b ↦ cV2 y ∙ ap (λ x. contains V y || x) (iv_out nx (a - nx) y (λ p. omega only (p, b)))
+              ∙ or_false (contains V y) ∙ C.0 y b
+        | inr g ↦
+            let c2 : (y < a) ⊎ (a ≤ y) = omega in
+            elim c2 [
+              inl b ↦ cV2 y ∙ ap (λ x. x || contains G y) (vOut y g)
+                  ∙ contains_interval nx (a - nx) y g (omega only (b, le))
+                  ∙ sym (ap not (C.1 y g ∙ cX y
+                      ∙ ap (λ x. x || contains X' y) (iv_out a (suc l) y (λ p. omega only (p, b)))
+                      ∙ xOut y (omega only (b))))
+            | inr m ↦ cV2 y ∙ ap (λ x. x || contains G y) (vOut y g)
+                  ∙ iv_out nx (a - nx) y (λ p. omega only (p, m, le))
+                  ∙ sym (ap not (C.1 y g ∙ cX y
+                      ∙ ap (λ x. x || contains X' y) (contains_interval a (suc l) y m (omega only (h)))))
+            ]
+        ])
+    , (λ y h. C.1 y (omega only (h, le)) ∙ cX y
+        ∙ ap (λ x. x || contains X' y) (iv_out a (suc l) y (λ p. omega only (p, h))))
+    , subst (All (λ y. y + 1 < (a + l) + 1)) (sym hV)
+        (all_append (λ y. y + 1 < (a + l) + 1) V G
+          (all_mono (λ y. y + 1 < nx) (λ y. y + 1 < (a + l) + 1) (λ y g. omega only (g, le)) V C.2)
+          (interval_all (λ y. y + 1 < (a + l) + 1) nx (a - nx) (λ y p q. omega only (q, le))))
+    , all_mono (λ z. suc (a + l) < z) (λ z. (a + l) + 1 ≤ z) (λ z g. omega only (g)) X' hX'
+    , omega only (fit)
+    , asc_close V V2 nx (a - nx) C.5 C.2 hV )
+
+c_final : (V VF B X : List ℕ) (nx : ℕ) → CInv V nx B X → X ≡ [] → VF ≡ V ++ interval nx (65536 - nx)
+    → Ascending B → VF ≡ andnot (interval 0 65536) B
+c_final V VF B X nx C eX hV aB =
+    let G = interval nx (65536 - nx) in
+    let U = interval 0 65536 in
+    ext VF (andnot U B) (asc_close V VF nx (65536 - nx) C.5 C.2 hV)
+      (asc_andnot U B (interval_ascending 0 65536) aB) (λ y.
+        let cVF : contains VF y ≡ (contains V y || contains G y) = ap (λ L. contains L y) hV ∙ contains_append V G y in
+        let R : contains (andnot U B) y ≡ (contains U y && not (contains B y)) = contains_andnot U B y in
+        let c1 : (y < nx) ⊎ (nx ≤ y) = omega in
+        elim c1 [
+          inl b ↦ cVF ∙ ap (λ x. contains V y || x) (iv_out nx (65536 - nx) y (λ p. omega only (p, b)))
+              ∙ or_false (contains V y) ∙ C.0 y b
+              ∙ sym (R ∙ ap (λ x. x && not (contains B y)) (contains_interval 0 65536 y (omega) (omega only (b, C.4))))
+        | inr g ↦
+            let vOut : contains V y ≡ false = not_in V y (λ z. z + 1 < nx) C.2 (λ q. omega only (q, g)) in
+            let c2 : (y < 65536) ⊎ (65536 ≤ y) = omega in
+            elim c2 [
+              inl b ↦ cVF ∙ ap (λ x. x || contains G y) vOut
+                  ∙ contains_interval nx (65536 - nx) y g (omega only (b, C.4))
+                  ∙ sym (R ∙ ap (λ x. x && not (contains B y)) (contains_interval 0 65536 y (omega) b)
+                      ∙ ap not (C.1 y g ∙ ap (λ L. contains L y) eX))
+            | inr b ↦ cVF ∙ ap (λ x. x || contains G y) vOut
+                  ∙ iv_out nx (65536 - nx) y (λ p. omega only (p, b, C.4))
+                  ∙ sym (R ∙ ap (λ x. x && not (contains B y)) (iv_out 0 65536 y (λ p. omega only (p, b))))
+            ]
+        ])
+
+pub run-impl-RunStore-complement-loop-i-init {𝓁} : run-impl-RunStore-complement-loop-i-init-goal {𝓁}
+run-impl-RunStore-complement-loop-i-init known =
+    rw (known.new-out.ensures.value)
+      (omega, (λ y h. absurd (omega only (h))), (λ y h. refl), tt,
+       all_zero (runs_values known.fields_of-self.runs), omega, tt)
+
+pub run-impl-RunStore-complement-loop-i-preserved {𝓁} : run-impl-RunStore-complement-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-complement-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let ok = known.invariant_of-self.ok in
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let r = known.element-value.value in
+    let f : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let lt : i < length rs = grind only (known.loop-i-test.is, known.len.ensures.value) in
+    let V = values known.loop-i.out in
+    let nx = known.loop-i.next in
+    let C : CInv V nx (runs_values rs) (runs_values (drop i rs)) = (inv.1, inv.2, inv.3, inv.4, inv.5, inv.6) in
+    let hV : values known.if-next-a.out ≡ V ++ interval nx (r.0 - nx) = elim known.if-next-a.branch [
+        inl w ↦
+          let z : ((known.a.result - 1) - nx) + 1 ≡ r.0 - nx = omega only (w.if-next-a.is, known.a.is) in
+          ap values w.out-is ∙ w.push_run.ensures.values ∙ ap (λ m. V ++ interval nx m) z
+      | inr w ↦
+          let z : 0 ≡ r.0 - nx = omega only (w.if-next-a.is, known.a.is) in
+          ap values w.out-is ∙ sym (append-nil V) ∙ ap (λ m. V ++ interval nx m) z
+      ] in
+    let D = c_step V (values known.if-next-a.out) (runs_values rs) (runs_values (drop i rs))
+        (runs_values (drop (i + 1) rs)) nx r.0 r.1 C (head_split rs i r f) (rest_above rs i r ok f)
+        (run_fits rs i r ok f) hV in
+    rw (known.next.is, known.a.is, known.i.is) (omega only (lt), D.0, D.1, D.2, D.3, D.4, D.5)
+
+pub run-impl-RunStore-complement-returns {𝓁} : run-impl-RunStore-complement-returns-goal {𝓁}
+run-impl-RunStore-complement-returns known =
+    let rs = known.fields_of-self.runs in
+    let ok = known.invariant_of-self.ok in
+    let inv = known.loop-i.invariant in
+    let V = values known.loop-i.out in
+    let nx = known.loop-i.next in
+    let C : CInv V nx (runs_values rs) (runs_values (drop known.loop-i.i rs)) = (inv.1, inv.2, inv.3, inv.4, inv.5, inv.6) in
+    let eX : runs_values (drop known.loop-i.i rs) ≡ [] =
+        ap runs_values (drop_of_length-le rs (omega only (known.loop-i-test.is, known.len.ensures.value))) in
+    let hV : values known.if-next-lt65536.out ≡ V ++ interval nx (65536 - nx) = elim known.if-next-lt65536.branch [
+        inl w ↦
+          let z : (65535 - nx) + 1 ≡ 65536 - nx = omega only (w.if-next-lt65536.is) in
+          ap values w.out-is ∙ w.push_run-then-next-lt65536.ensures.values ∙ ap (λ m. V ++ interval nx m) z
+      | inr w ↦
+          let z : 0 ≡ 65536 - nx = omega only (w.if-next-lt65536.is) in
+          ap values w.out-is ∙ sym (append-nil V) ∙ ap (λ m. V ++ interval nx m) z
+      ] in
+    c_final V (values known.if-next-lt65536.out) (runs_values rs) (runs_values (drop known.loop-i.i rs)) nx C eX hV
+      (runs_ascending rs ok)
+    ∙ ap (λ L. andnot (interval 0 65536) L) (sym (ap values known.fields_of-self.is))
+
+-- RunStore::andnot_runs: the values of the first store that lie in the gaps
+-- of the second.
+
+pub run-impl-RunStore-andnot_runs-returns {𝓁} : run-impl-RunStore-andnot_runs-returns-goal {𝓁}
+run-impl-RunStore-andnot_runs-returns known =
+    let rs = known.fields_of-self.runs in
+    let A = runs_values rs in
+    let B = values known.args.other.now in
+    let C = values known.complement-c.result in
+    let eC : C ≡ andnot (interval 0 65536) B = known.complement-c.ensures.value in
+    let sa : values known.args.self.now ≡ A = ap values known.fields_of-self.is in
+    let same : All (λ y. contains C y ≡ not (contains B y)) A =
+        runs_all (λ y. contains C y ≡ not (contains B y)) rs known.invariant_of-self.ok
+          (λ y lt. ap (λ L. contains L y) eC ∙ contains_andnot (interval 0 65536) B y
+             ∙ ap (λ b. b && not (contains B y)) (contains_interval 0 65536 y (omega) lt)) in
+    known.and_runs.ensures.value ∙ ap (λ L. and L C) sa
+    ∙ filter_same (λ y. contains C y) (λ y. not (contains B y)) A same
+    ∙ ap (λ L. andnot L B) (sym sa)
