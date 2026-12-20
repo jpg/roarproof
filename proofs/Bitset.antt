@@ -9,9 +9,10 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], bit_and, bit_or, cond, drop, eqb, false, inl, inr, length, refl, take,
     true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
-    bitset-impl-BitsetStore-insert-invariant_of-self-goal, bitset-impl-BitsetStore-insert-overflow_add-count-goal,
+    bitset-impl-BitsetStore-check-returns-goal, bitset-impl-BitsetStore-insert-invariant_of-self-goal, bitset-impl-BitsetStore-insert-overflow_add-count-goal,
     bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values-goal
-from Rattle.roarproof.specs.Containers use values, words_values
+from Rattle.roarproof.specs.Containers use bitset, values, words_values
+from Rattle.roarproof.specs.Lemmas.Stores use IsBitset, all_of_at
 from Rattle.roarproof.specs.Lemmas.Arrays use remove_absent
 from Rattle.roarproof.specs.Lemmas.Bits use
     insert_bit, length_add_absent, mask_zero, member_at, words_wf
@@ -20,6 +21,14 @@ from Rattle.roarproof.specs.Model use WellFormed, add, contains, remove
 from native.Bits use test_bit
 from native.List use get_elem?, length-set, set
 from std.Path use ap, subst, sym, ◌∙◌
+
+pub bitset-impl-BitsetStore-check-returns {𝓁} : bitset-impl-BitsetStore-check-returns-goal {𝓁}
+bitset-impl-BitsetStore-check-returns known =
+    let ws = known.fields_of-self.words in
+    let facts = known.ranges-fields_of-self.self-words-facts in
+    let ok : IsBitset (bitset ws) =
+        (refl, known.invariant_of-self.shape, all_of_at (λ w. w < 2 ^ 64) ws (λ i x e. facts.1 i x e)) in
+    subst IsBitset (sym known.fields_of-self.is) ok
 
 pub bitset-impl-BitsetStore-insert-overflow_add-count {𝓁} : bitset-impl-BitsetStore-insert-overflow_add-count-goal {𝓁}
 bitset-impl-BitsetStore-insert-overflow_add-count known =

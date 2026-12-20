@@ -39,7 +39,7 @@ pub from Rattle.roarproof.crate.proofs.RunRemoveAt use
     run-impl-RunStore-remove_at-returns-then-x-l, run-impl-RunStore-remove_at-returns-then-x-s
 pub mod Bitset
 pub from Rattle.roarproof.crate.proofs.Bitset use
-    bitset-impl-BitsetStore-insert-invariant_of-self, bitset-impl-BitsetStore-insert-overflow_add-count,
+    bitset-impl-BitsetStore-check-returns, bitset-impl-BitsetStore-insert-invariant_of-self, bitset-impl-BitsetStore-insert-overflow_add-count,
     bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values
 
 pub mod Convert

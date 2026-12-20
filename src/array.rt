@@ -10,6 +10,7 @@ use crate::run::RunStore;
 
 ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.Arrays use After, Below };
+ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsArray };
 
 #[derive(Drop)]
 pub struct ArrayStore {
@@ -28,6 +29,14 @@ impl ArrayStore {
         ensures { specs.values result ≡ [] }
     {
         ArrayStore { vals: Vec::new() }
+    }
+
+    /// Does nothing; its contract tells a holder what the invariant says.
+    #[total]
+    pub fn check(&self)
+        ensures { IsArray self.now }
+    {
+        let _ = self.vals.len();
     }
 
     #[total]
