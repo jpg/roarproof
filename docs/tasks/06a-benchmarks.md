@@ -1,103 +1,99 @@
-# Task 06: speed, measured against CRoaring
+# Task 06a: benchmarks and cross-reading tests
 
-Time box: 6 hours. Report: `docs/reports/06-speed.md`.
+Time box: 6 hours. Report: `docs/reports/06a-benchmarks.md`.
 
-Start from `main` with task 05 merged. This is milestone 6 in `README.md`. Its
-goal: "speed comparable to CRoaring, checked with randomized tests and
-benchmarks that use the portable format as common ground."
+Start from `main` with task 05 merged. This is the first of three tasks for
+milestone 6. Read "How fast could it be?" in `README.md` first: it makes
+predictions, and this task builds what tests them. Task 06b then writes the
+direct encoder, and task 06c the dense kernels.
 
 ## Read first
 
-1. The reading list in `CLAUDE.md`, and the `rattle` skill.
-2. The reports of tasks 03, 04 and 05, above all their lists of what milestone
+1. `README.md`, "How fast could it be?", and its paragraph "How we'd test it".
+2. The reading list in `CLAUDE.md`, and the `rattle` skill.
+3. The reports of tasks 03, 04 and 05, above all their lists of what milestone
    6 should make faster.
-3. `../rattle/rattle/docs/GUIDE.md`, "SIMD", and `REFERENCE.md`, "Vectors",
-   before you write any `Simd` code.
 
 ## Rules
 
 - **No contract changes.** Speed work replaces bodies and adds private
   helpers. The contract of every existing public function stays exactly as it
   is: `git diff main -- src` shows no changed `ensures`, `requires`, `ghost` or
-  `#[total]` line on an existing `pub fn` or type. So every proof above the
-  changed function still holds, and the build says so.
+  `#[total]` line on an existing `pub fn` or type. So every proof above a
+  changed function still holds, and the build says so. New public functions
+  are allowed when the harness needs them, with full contracts.
 - The other rules of tasks 03 to 05 hold: the spec's definitions are fixed,
   `bazel build //...` exits 0 at every commit, never `unproved`,
   `proved = False` or `axioms`.
-- **Third-party code and data come through Bazel**, pinned by hash in
-  `MODULE.bazel` (`http_archive` with `sha256` or `integrity`), not committed
-  to the repository. Record each one's licence in the report. The benchmark and
-  test harnesses live under `experiments/`.
-- **Measure before you change anything,** and after each change. Run each
-  measurement at least five times and give the median. Benchmarks are
-  single-threaded, on the dev box, with nothing else running.
+- **Third-party code and data come through Bazel,** pinned by hash in
+  `MODULE.bazel` (`http_archive` with `sha256` or `integrity`), not committed.
+  Record each one's licence in the report. Harnesses live under
+  `experiments/`.
+- **Measure fairly.** Single-threaded, on the dev box with nothing else
+  running, at least five runs, the median. Match input checks and compression
+  settings across libraries (for example, `run_optimize` on or off on every
+  side). The box is an `m7i.2xlarge`, which has AVX-512: build CRoaring both
+  with its defaults and with AVX-512 turned off, and report both, since Rattle
+  targets AVX2.
 
-## Part 1: the harness, and a baseline
+## Part 1: the libraries
 
-- **Data:** the standard real-data sets from
-  `RoaringBitmap/real-roaring-datasets`, pinned to one commit: at least
-  `census1881`, `census-income`, `weather_sept_85`, `wikileaks-noquotes` and
-  `uscensus2000`. Each is a set of files of sorted integers, one bitmap per
-  file.
-- **CRoaring:** its latest release, pinned, built by Bazel as a `cc_library`
-  (its amalgamated `roaring.c` and `roaring.h` are enough), with a small C
-  benchmark as a `cc_binary`, built with `-c opt`.
-- **Ours:** a `rattle_binary` with `o3 = True` that runs the same workload.
-- **The workload,** for each data set: build every bitmap from its sorted
-  values; `and`, `or`, `xor` and `andnot` of each bitmap with the next one;
-  `contains` of a fixed list of values; `len`; `serialize` and `deserialize`
-  of every bitmap.
-- **Common ground:** CRoaring serializes every bitmap to the portable format;
-  our `deserialize` reads each one and must give the same values; our
-  `serialize` output must be readable by CRoaring and give the same values.
-  Any disagreement is a finding to report at once: our code is proved against
-  our spec, so it would mean the spec disagrees with CRoaring.
-- **The result:** a table of time per operation and data set, for both, and
-  the ratio. That table is the baseline.
+- **CRoaring**, its latest release, pinned, built by Bazel as a `cc_library`
+  from its amalgamated `roaring.c` and `roaring.h`, with `-c opt`.
+- **roaring-rs** and **Roaring for Go**, if Bazel can fetch a Rust and a Go
+  toolchain (`rules_rust`, `rules_go`) in reasonable time. If one can't, say
+  why and go on without it.
+- **Ours**, as `rattle_binary` targets with `o3 = True`.
 
-## Part 2: randomized differential tests
+## Part 2: the three workloads
 
-A seeded generator (in the C harness is fine) makes random bitmaps (sparse,
-dense, and made of runs) and random sequences of `insert`, `remove` and the
-four operations. Both libraries run each sequence, and the harness compares
-the values of every result. Run at least 10,000 sequences, give the seed, and
-report every mismatch with the smallest case you can find.
+The README names three; time each separately. Report time, number of
+allocations (where a library lets you count them; CRoaring has memory hooks)
+and output bytes.
 
-## Part 3: the big wins
+1. **Dense intersections:** `and` (and its cardinality) of pairs of bitmaps
+   whose containers are mostly bitsets.
+2. **Writing an existing bitmap:** `serialize` to the portable format, for
+   bitmaps made mostly of bitsets, of arrays, and of runs.
+3. **Building an index:** from a sorted list of distinct IDs to portable
+   bytes, with each library's bulk builder and writer (CRoaring
+   `roaring_bitmap_of_ptr` or `add_many`, then `run_optimize`, then
+   `portable_serialize`; roaring-rs `from_sorted_iter`, `optimize`,
+   `serialize_into`; Go `AddMany`, `RunOptimize`, `WriteTo`). Ours, for now, is
+   `from_slice` then `serialize`; task 06b adds the direct encoder.
 
-Take the rows with the worst ratio first. The candidates that earlier reports
-listed include:
+**Data:** synthetic sparse, dense and run-heavy sets from a seeded generator,
+and the real-data sets from `RoaringBitmap/real-roaring-datasets`, pinned:
+at least `census1881`, `census-income`, `weather_sept_85`, `wikileaks-noquotes`
+and `uscensus2000`.
 
-- binary search in `ArrayStore` (the library's `binary_search` has a `finds`
-  clause) and on run starts in `RunStore`;
-- a kept count in `RunStore`, as the bitset has;
-- conversions that walk words and runs instead of trying all 65,536 values,
-  and an `optimize` that counts runs directly;
-- fast paths for the container pairs that task 04 left on its generic path;
-- in-place variants where the benchmark shows that allocation dominates.
+The result is a table per workload: time, allocations and bytes, for each
+library and data set, and our ratio to the fastest.
 
-For each change: the measurement before and after, the proof work it took,
-and whether it was worth it. Stop a change that would need a contract change:
-note it instead.
+## Part 3: cross-reading, randomized
 
-## Part 4, only if a kernel dominates: SIMD
+A seeded generator makes random bitmaps (sparse, dense and made of runs) and
+random sequences of `insert`, `remove` and the four operations. Every library
+runs each sequence and serializes each result, and every library reads every
+other library's bytes and must get the same values. Run at least 10,000
+sequences; give the seed; report every mismatch with the smallest case you can
+find. Our code is proved against our spec, so a mismatch would mean that the
+spec disagrees with a mainstream library: report it at once.
 
-If, after Part 3, one tight loop (for example, the bitset word loop, or the
-array merge) dominates a row that is still far from CRoaring, try Rattle's
-portable `Simd<T, N>`: its operators need no proofs, and each operation has a
-per-lane contract. Leave `asm fn` kernels for a later task, and say whether
-one would be worth it.
+## Part 4: remove the placeholders
 
-## Not in this task
-
-Contract changes and new public API; the 64-bit extension.
+The earlier tasks chose simple algorithms on purpose, and some would dominate
+the tables (task 03: conversions that try all 65,536 positions, linear
+searches, recounting runs). Replace the ones that the tables show to matter,
+with contracts unchanged, and give each one's time before and after, and its
+proof cost. Leave anything that the README's two big ideas (the direct encoder
+and the dense kernels) cover to tasks 06b and 06c.
 
 ## The report must also answer
 
-- The baseline table and the final table, with the exact commands that
-  produced them, and the hashes of the pinned inputs.
-- The result of the differential tests: how many sequences, the seed, and any
+- The tables, before and after Part 4, with the exact commands and the hashes
+  of the pinned inputs.
+- The result of the cross-reading tests: how many sequences, the seed, any
   mismatch.
-- Each speed change: before, after, proof cost, verdict.
-- Where we are still slower than CRoaring, by how much, and why.
-- What the next speed task should do first.
+- Where we are slower than the fastest library, by how much, and why.
+- What tasks 06b and 06c should know before they start.
