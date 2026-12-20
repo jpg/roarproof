@@ -186,6 +186,67 @@ None.
   time), with about 43 proof runs.
 - Both rounds together: about 85 minutes and about 79 proof runs.
 
+## Round 3
+
+Asked for after the round 2 measurements showed the array paths dominating.
+Same rules as before: no contract on an existing pub item changed, everything
+proved, and `bazel build //...` exits 0 before every commit.
+
+### What was replaced, by commit
+
+| Commit | What it was | What it is now |
+|---|---|---|
+| `9db0205` | `and_len` on two arrays: a binary search in the other array for each value (`ArrayStore::count_in`) | one two-pointer counting walk over both slices, with no allocation (new `merge::and_len`, wrapped by `ArrayStore::and_len`); when one side is more than 64× smaller, the search over the small side is kept |
+| `fa9c1e3` | array × array `and/or/xor/andnot` copied both arrays (`to_vec`) and then merged the copies (and `and` sent big pairs through two bitsets) | merge straight from the two stores' slices (`ArrayStore::and_vec/andnot_vec/or_vec/xor_vec`), then `Container::from_sorted`, which moves the `Vec` into an array store without copying (or builds a bitset over 4,096 values) |
+| `22b8c6f` | the four merges grew their output from `Vec::new()` | one `reserve_exact` up front: the smaller length for `and`, the first length for `andnot`, the sum for `or`/`xor` |
+
+So an array × array result now costs one allocation (the merge output),
+instead of the two input copies plus the output and its regrowth.
+
+### Proof cost
+
+- Proof runs: about 17 (`.dev` runs plus three `bazel build //...` runs).
+- Typical times: a `.dev` run takes 5–10 s and `bazel build //...` about 10 s.
+- New proof: about 60 lines in `proofs/Merge.antt` (the `merge::and_len`
+  walk: overflow, step, return), 6 lines of invariant, and about 50 changed
+  lines in `proofs/AndLen.antt`. The `Container::and_len` answers follow the new
+  array × array branch, and adding `ArrayStore::and_len` renamed some facts
+  (`and_len` became `and_len-in-Bitset`, `in-Array-store` became
+  `in-Array-store-2`/`-3`).
+- The four `*_vec` wrappers, the new container arms and the `reserve_exact`
+  calls needed no new answer: the default tactic proved them.
+- One trick was needed: calling `a.len()` inside an `if` before the loop
+  renamed the loop's own `len` facts. Binding `let n = a.len()` first kept the
+  old names.
+
+### Not done, and why
+
+- `serialize` with fewer checked pushes: nothing cheaper is available to
+  prove against.
+  - Rattle's `Vec::resize` is specified through `Clone` relations, and it
+    fills element by element anyway.
+  - Writing by index after a resize would mean re-proving every byte writer
+    against `set` on lists, instead of the current `out.old ++ bytes` form.
+  - `extend_from_slice` has the same `Clone`-based contract.
+- `from_slice` / `from_sorted` building each container straight from the
+  sorted values of one key: not attempted. It needs a new bitmap-level walk
+  proof (a sortedness check, `BitmapOk` and `WriterForm` of the growing entry
+  list, and `bitmap_values` as the concatenation of `shift key lows`). That is
+  more than the remaining time allowed. The per-value path already skips both
+  searches for values that come in order (`fa20920`).
+- `and_len` for array × run: unchanged. It still searches the runs for each
+  array value, which costs O(n log r).
+
+### Open goals
+
+None.
+
+### Time
+
+- Round 3 ran from 14:40 to about 14:50 UTC (about 15 minutes), with about 17
+  proof runs.
+- All three rounds together: about 100 minutes and about 96 proof runs.
+
 ## What the next run should do first
 
 - Measure again. The coordinator's "before" numbers:
