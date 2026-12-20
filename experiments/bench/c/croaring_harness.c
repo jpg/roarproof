@@ -356,6 +356,40 @@ static const char *REAL[] = {
     "weather_sept_85", "weather_sept_85_srt", "wikileaks-noquotes", "wikileaks-noquotes_srt", 0};
 static const char *SYNTH[] = {"sparse", "dense1", "runs", 0};
 
+// The container kinds of each input after run_optimize (CRoaring's own
+// statistics), to explain the tables: STATS name bitmaps containers
+// arrays bitsets runs values array_values bitset_values run_values.
+static void stats_one(const char *path) {
+  sets s = load_sets(path);
+  roaring_bitmap_t **b = build_all(&s);
+  uint64_t n[8] = {0};
+  for (uint32_t i = 0; i < s.count; i++) {
+    roaring_statistics_t st;
+    roaring_bitmap_statistics(b[i], &st);
+    n[0] += st.n_containers;
+    n[1] += st.n_array_containers;
+    n[2] += st.n_bitset_containers;
+    n[3] += st.n_run_containers;
+    n[4] += st.cardinality;
+    n[5] += st.n_values_array_containers;
+    n[6] += st.n_values_bitset_containers;
+    n[7] += st.n_values_run_containers;
+    roaring_bitmap_free(b[i]);
+  }
+  printf("STATS %s %u", base_name(path), s.count);
+  for (int k = 0; k < 8; k++) printf(" %llu", (unsigned long long)n[k]);
+  printf("\n");
+}
+
+static void stats(const char *dir) {
+  char a[4096];
+  for (int k = 0; k < 2; k++)
+    for (int i = 0; (k ? REAL : SYNTH)[i]; i++) {
+      snprintf(a, sizeof a, "%s/%s.bin", dir, (k ? REAL : SYNTH)[i]);
+      stats_one(a);
+    }
+}
+
 // Every workload on every input, in one process: WHAT is all, dense,
 // successive, write or build.
 static void suite(const char *dir, const char *what) {
@@ -440,6 +474,7 @@ int main(int argc, char **argv) {
   else if (argc == 3 && !strcmp(argv[1], "successive")) successive(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "write")) write_wl(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "stats")) stats(argv[2]);
   else if (argc == 4 && !strcmp(argv[1], "run")) run_scripts(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "read")) read_blobs(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "roundtrip")) roundtrip(argv[2], argv[3]);
