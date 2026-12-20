@@ -309,6 +309,65 @@ None.
   proof runs.
 - All four rounds together: about 135 minutes and about 131 proof runs.
 
+## Round 5
+
+Array × bitset and the skewed array × array cases. Same rules: no contract on
+an existing pub item changed, everything proved, and `bazel build //...` exits
+0 before every commit.
+
+### What was replaced, by commit
+
+| Commit | What it was | What it is now |
+|---|---|---|
+| `a515da1` | array × bitset `and` (either order) and array `andnot` bitset: `keep_in`/`keep_out` copied the array (`to_vec`), then asked the container about each value (a `match` per value) and grew the output from empty | one test of a bit per array value, read straight from the store's slice, with the output reserved once to the array's length (`ArrayStore::and_bits`, `andnot_bits`; `keep_in`/`keep_out` call them first) |
+| `1a863cf` | bitset × array `or` (either order) and bitset `andnot` array: the array became a second 8 KB bitset, then a 1,024-word pass | one reserved copy of the bitset, then the array's bits set (`insert`) or cleared (`remove`) in place (`ArrayStore::or_into`, `clear_from`) |
+| `1807db7` | bitset × array `xor` (either order): through a second bitset | one reserved copy of the bitset, then each array value's bit flipped in place (`ArrayStore::flip_into`) |
+| `9714e6e` | array × array `and` with one side over 64× smaller: the two-pointer merge | a binary search in the large array for each small value, output reserved once (`ArrayStore::and_search`, called by `and_vec` in either order). `and_len` already did this through `count_in` (round 3) |
+| `74ff7e8` | `merge::and` and `merge::and_len` called `a.len()` and `b.len()` in the loop test at every step | both lengths are read once before the loop |
+
+Before this round, array × bitset `and` already went through `keep_in`, which
+filters by `contains`, and not through bitsets. Its costs were the copy of the
+array, the per-value `match` on the container, and the regrowing output.
+
+### Proof cost
+
+- Proof runs: about 20 (`.dev` runs plus six `bazel build //...` runs).
+- Typical times: a `.dev` run takes 5–10 s and `bazel build //...` about 10 s.
+- New proof:
+  - about 420 lines in `proofs/FastPaths.antt`:
+    - the filter answers (`and_bits`, `andnot_bits`, `and_search`) reuse
+      `filter_keep`/`filter_skip` and the existing `keep_done`/`out_done`;
+    - the in-place answers (`or_into`, `clear_from`, `flip_into`) are stated
+      pointwise (`contains`) with `Ascending` of the copy in the invariant, and
+      closed with `ext`;
+    - `flip_into` needs a case on `eqb y x`, and needs the fact that an array
+      value is not among the values read before it (`take_below`, `miss`);
+  - about 50 lines of loop invariants in `proofs/Invariants.antt`;
+  - 10 changed lines in `proofs/Merge.antt` (renamed facts after the hoist);
+  - 4 renamed goals in `FastPaths.antt`, because `keep_in`/`keep_out` gained
+    a second `from_sorted`.
+- Each store method states both argument orders of `or`/`xor`
+  (`ensures left`/`right`), and `and_search` states both orders of `and`
+  (`ensures flipped`). So the new `Container` arms needed no answer.
+
+### Not done, and why
+
+- `and_len` on array × bitset still counts through `Container::contains` (one
+  `match` per value). A direct bit test would save little.
+- The merge loops still check bounds on `a[i]` and `b[j]`, and still re-read
+  both values at each step. Keeping the values across steps would change the
+  loop's shape and every merge answer. I did not attempt it.
+
+### Open goals
+
+None.
+
+### Time
+
+- Round 5 ran from about 15:32 to 15:46 UTC (about 15 minutes), with about 20
+  proof runs.
+- All five rounds together: about 150 minutes and about 151 proof runs.
+
 ## What the next run should do first
 
 - Measure again. The coordinator's "before" numbers:
