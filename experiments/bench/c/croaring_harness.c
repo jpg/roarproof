@@ -11,6 +11,7 @@
 //                            all, dense, successive, write or build)
 //   H run SCRIPTS OUT        cross-reading: run scripts, write each result
 //   H read IN OUT            cross-reading: read each result, write its values
+//   H roundtrip IN OUT       read one portable bitmap, write it back
 //
 // R is the number of timed passes (default 7), after one untimed warm-up.
 // Each timed line is
@@ -323,6 +324,27 @@ static void read_blobs(const char *in, const char *outp) {
   fclose(o);
 }
 
+// Reads one portable bitmap and writes it back, run-optimized as written.
+static void roundtrip(const char *in, const char *outp) {
+  size_t n;
+  FILE *f = fopen(in, "rb");
+  if (!f) die("cannot read", in);
+  char *buf = malloc(1 << 24);
+  n = fread(buf, 1, 1 << 24, f);
+  fclose(f);
+  roaring_bitmap_t *b = roaring_bitmap_portable_deserialize_safe(buf, n);
+  if (!b) die("cannot deserialize", in);
+  size_t m = roaring_bitmap_portable_size_in_bytes(b);
+  char *out = malloc(m);
+  roaring_bitmap_portable_serialize(b, out);
+  FILE *o = fopen(outp, "wb");
+  if (!o) die("cannot write", outp);
+  fwrite(out, 1, m, o);
+  fclose(o);
+  fprintf(stderr, "%s: %llu values, %zu bytes in, %zu bytes out\n", in,
+          (unsigned long long)roaring_bitmap_get_cardinality(b), n, m);
+}
+
 static const char *REAL[] = {
     "census-income", "census-income_srt", "census1881", "census1881_srt",
     "dimension_003", "dimension_008", "dimension_033", "uscensus2000",
@@ -356,10 +378,13 @@ static void suite(const char *dir, const char *what) {
 }
 
 int main(int argc, char **argv) {
-  // One core, as `taskset -c 2` would (BENCH_CPU overrides; -1 leaves it).
+  // Timing runs use one core, as `taskset -c 2` would (BENCH_CPU overrides;
+  // -1 leaves it). The cross-reading modes are not timed, and run anywhere.
   const char *cpu = getenv("BENCH_CPU");
   int c = cpu ? atoi(cpu) : 2;
-  if (c >= 0) {
+  int timed = argc > 1 && strcmp(argv[1], "run") && strcmp(argv[1], "read") &&
+              strcmp(argv[1], "roundtrip");
+  if (c >= 0 && timed) {
     cpu_set_t set;
     CPU_ZERO(&set);
     CPU_SET(c, &set);
@@ -384,6 +409,7 @@ int main(int argc, char **argv) {
   else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
   else if (argc == 4 && !strcmp(argv[1], "run")) run_scripts(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "read")) read_blobs(argv[2], argv[3]);
+  else if (argc == 4 && !strcmp(argv[1], "roundtrip")) roundtrip(argv[2], argv[3]);
   else {
     fprintf(stderr, "usage: see the head of croaring_harness.c\n");
     return 2;

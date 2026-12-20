@@ -335,7 +335,9 @@ fn read_blobs(inp: &str, outp: &str) {
 
 fn main() {
     let cpu: i64 = std::env::var("BENCH_CPU").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
-    if cpu >= 0 {
+    let mode = std::env::args().nth(1).unwrap_or_default();
+    let timed = !["run", "read", "roundtrip"].contains(&mode.as_str());
+    if cpu >= 0 && timed {
         let mask: u64 = 1 << cpu;
         if unsafe { sched_setaffinity(0, 8, &mask) } != 0 {
             panic!("sched_setaffinity failed");
@@ -359,6 +361,12 @@ fn main() {
         [_, "build", x] => build(x, reps),
         [_, "run", x, y] => run_scripts(x, y),
         [_, "read", x, y] => read_blobs(x, y),
+        [_, "roundtrip", x, y] => {
+            let b = RoaringBitmap::deserialize_from(&std::fs::read(x).unwrap()[..]).unwrap();
+            let mut buf = Vec::new();
+            b.serialize_into(&mut buf).unwrap();
+            std::fs::write(y, buf).unwrap();
+        }
         _ => {
             eprintln!("usage: see ../c/croaring_harness.c");
             std::process::exit(2);

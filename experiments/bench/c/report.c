@@ -247,8 +247,34 @@ static void wl_table(const char *w) {
     }
 }
 
+// The results are used: every implementation must report the same check (a
+// cardinality, or a sum of cardinalities) for each operation, and the same
+// output size for each write and build.
+static void checks(void) {
+  int compared = 0, bad = 0;
+  for (int j = 0; j < nrows; j++) {
+    row *a = &rows[j];
+    for (int k = 0; k < j; k++) {
+      row *b = &rows[k];
+      if (strcmp(a->workload, b->workload) || strcmp(a->input, b->input)) continue;
+      int counted = !strcmp(a->workload, "dense") || !strcmp(a->workload, "successive");
+      if (counted && strcmp(a->op, b->op)) continue;
+      if (!counted && (!strcmp(a->impl, "memcpy") || !strcmp(b->impl, "memcpy"))) continue;
+      compared++;
+      double x = counted ? a->check : a->bytes, y = counted ? b->check : b->bytes;
+      if (x != y) {
+        bad++;
+        printf("MISMATCH %s %s %s: %s %.0f, %s %.0f\n", a->workload, a->input, a->op, a->impl, x,
+               b->impl, y);
+      }
+    }
+  }
+  printf("\nResult checks: %d pairs of implementations compared, %d mismatches.\n", compared, bad);
+}
+
 int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) parse(argv[i]);
+  checks();
   printf("Medians, with [min–max] over the timed passes.\n");
   dense_table();
   successive_table();

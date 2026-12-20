@@ -369,9 +369,11 @@ func pin(cpu int) {
 
 func main() {
 	runtime.GOMAXPROCS(1)
-	pin(2)
-	debug.SetGCPercent(-1)
 	args := os.Args
+	if len(args) > 1 && args[1] != "run" && args[1] != "read" && args[1] != "roundtrip" {
+		pin(2)
+	}
+	debug.SetGCPercent(-1)
 	reps := 7
 	if len(args) >= 3 && args[1] != "run" && args[1] != "read" {
 		if r, err := strconv.Atoi(args[len(args)-1]); err == nil {
@@ -394,6 +396,22 @@ func main() {
 		runScripts(args[2], args[3])
 	case len(args) == 4 && args[1] == "read":
 		readBlobs(args[2], args[3])
+	case len(args) == 4 && args[1] == "roundtrip":
+		data, err := os.ReadFile(args[2])
+		if err != nil {
+			panic(err)
+		}
+		b := roaring.New()
+		if _, err := b.ReadFrom(bytes.NewReader(data)); err != nil {
+			panic(err)
+		}
+		buf, err := b.ToBytes()
+		if err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(args[3], buf, 0o644); err != nil {
+			panic(err)
+		}
 	default:
 		fmt.Fprintln(os.Stderr, "usage: see ../c/croaring_harness.c")
 		os.Exit(2)
