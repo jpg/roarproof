@@ -6,8 +6,12 @@ Start from `main` with task 06a merged (06b need not be). `README.md`, "How
 fast could it be?", predicts that we can match CRoaring, roaring-rs and
 Roaring for Go on dense intersections, and notes that loading the inputs,
 counting the set bits and writing the result may cost more than the AND
-itself. Read that section and the task 06a report, whose first workload is
-this one.
+itself. Read that section, the task 06a report, whose first workload is this
+one, and **`docs/design/dense-kernels.md`**: what Rattle's `Simd` and `asm fn`
+offer (no per-lane popcount in `Simd`; `vpshufb`, `vpsadbw` and AVX-512's
+`vpopcntq` in the x86 model), the kernels' contracts in terms of task 04's
+lemmas, and the order of work. Where this brief and the notes differ, the
+notes win.
 
 ## Rules
 
@@ -36,9 +40,13 @@ Rattle can prove handwritten assembly against a contract (see the zlib
 example's "Inline assembly" in upstream's `rattle/examples/zlib/README.md`).
 If Part 2 leaves a gap to CRoaring's AVX2 build, write the fused AND and count
 as an `asm fn` with AVX2 (for example, a `vpshufb` popcount, or Harley-Seal),
-proved against the same contract. Say what the proof took. Whether AVX-512
-instructions are in Rattle's x86 model is worth a line too, since the box has
-them and CRoaring's default build uses them.
+proved against the same contract. Say what the proof took.
+
+If there is time after that, the same loop for AVX-512 with `vpopcntq`
+(`for "x86-64-v4+vbmi2+vnni+vpopcntdq"`). Rattle's model has it, but such a
+kernel runs, and its verdict holds, only in a build whose crate and program
+both name that processor, so it is a separate build of roarproof, measured
+against CRoaring's default build.
 
 ## Part 4: measured fairly
 
