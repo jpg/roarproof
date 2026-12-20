@@ -7,6 +7,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "roaring",
+    # Constants such as BITMAP_BYTES call `core::mem::size_of`.
+    const_eval = True,
     crate_edition = "2021",
     # No optional features: not even the default `std`, as the task asks.
     crate_features = [],

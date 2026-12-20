@@ -575,10 +575,7 @@ impl Clone for RoaringTreemap {
     fn clone(&self) -> Self {
         RoaringTreemap { map: self.map.clone() }
     }
-
-    fn clone_from(&mut self, other: &Self) {
-        self.map.clone_from(&other.map);
-    }
+    // roarproof: `clone_from` removed; it is `final` in Rattle.
 }
 
 #[cfg(test)]
