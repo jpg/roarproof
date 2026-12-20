@@ -6,7 +6,11 @@ Start from `main` with task 06a merged. `README.md`, "How fast could it be?",
 calls this our best chance of beating CRoaring, roaring-rs and Roaring for Go:
 an indexer that already has a term's IDs in increasing order writes the
 portable bytes directly, without building a mutable bitmap first. Read that
-section, and the task 06a report, before you start.
+section, the task 06a report, and **`docs/design/direct-encoder.md`** before
+you start: it settles the size model, the plan (including the case where the
+smallest file needs a run container that is larger than its array), the
+algorithm, the proof plan and the test cases. Where this brief and the design
+notes differ, the notes win.
 
 ## Rules
 
@@ -30,10 +34,13 @@ the facts that the code will cite.
   block isn't enough. The first run container switches the cookie, which adds a
   flag bit for every block and changes the offset header. The README's
   example: 1,023 blocks of one ID each and one block of four consecutive IDs.
-  Turning the four into a run saves 2 bytes, and the file grows by 122. So
-  compute the total twice (no run containers at all; and the best choice per
-  block with runs) and keep the smaller. Prove that this is the smallest
-  `write` of any `BitmapOk` bitmap with these values.
+  Turning the four into a run saves 2 bytes, and the file grows by 122. It
+  fails the other way too: a single ID makes an 18-byte file as an array and a
+  15-byte one as a run container, because the run cookie's header is smaller.
+  So compute the total twice, without runs, and with the best choice per block
+  plus, if no block prefers runs, the cheapest block turned into one; keep the
+  smaller. The design notes give the formulas. Prove that this is the smallest
+  `encode` of any `BitmapOk` bitmap with these values.
 
 ## Part 2: the encoder
 
@@ -48,7 +55,10 @@ with two `ensures` clauses:
   `bitmap_values bm ≡ ids.now` and `result ≡ specs.encode bm`. Milestone 5's
   `EncodeIsExact` then says that `decode result ≡ Some bm`.
 - **smallest:** for every `bm` with `BitmapOk bm` and `bitmap_values bm ≡
-  ids.now`, `length result ≤ length (specs.write bm)`.
+  ids.now`, `length result ≤ length (specs.encode bm)`. It says `encode`, not
+  `write`: the design notes show a valid file outside `WriterForm` that beats
+  every `WriterForm` one by 5 bytes, so against `write` the claim would be
+  false.
 
 Two passes:
 
