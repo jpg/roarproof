@@ -7,15 +7,193 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, bitset-impl-BitsetStore-to_array-given,
     bitset-impl-BitsetStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given
-from Rattle.roarproof.specs.Containers use interval, runs_values, values
-from Rattle.roarproof.specs.Model use contains, filter
+    run-impl-RunStore-to_array-given, run-impl-RunStore-to_bitset-given,
+    merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
+    array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
+    container-impl-Container-scan-given, bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
+    bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
+    bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
+    bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given,
+    container-impl-Container-keep_in-given, bitset-impl-BitsetStore-and-given, bitset-impl-BitsetStore-or-given,
+    bitset-impl-BitsetStore-xor-given, bitset-impl-BitsetStore-andnot-given
+from Rattle.roarproof.specs.Lemmas.Words use zip_words
+from Rattle.roarproof.specs.Containers use words_values
+from RattleGenerated.Prelude use bit_and, bit_or, bit_xor
+from Rattle.roarproof.specs.Lemmas.BitmapOps use WalkAt
+from Rattle.roarproof.specs.Containers use
+    BitmapOk, bitmap_cardinality, bitmap_values, interval, keys, runs_values, shift, values
+from Rattle.roarproof.specs.Format use WriterForm
+from Rattle.roarproof.specs.Model use and, andnot, contains, filter, or, xor
 from Rattle.roarproof.specs.Lemmas.Arrays use Below
 from Rattle.roarproof.specs.Lemmas.Runs use EndsBelow
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
     ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+
+abbrev pub array-impl-ArrayStore-to_vec {𝓁} : array-impl-ArrayStore-to_vec-given {𝓁, _}
+array-impl-ArrayStore-to_vec = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.out ≡ take now.i now.fields_of-self.vals);
+}
+
+abbrev pub bitset-impl-BitsetStore-from_sorted {𝓁} : bitset-impl-BitsetStore-from_sorted-given {𝓁, _}
+bitset-impl-BitsetStore-from_sorted = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (values now.out ≡ take now.i now.vals.now);
+}
+
+abbrev pub container-impl-Container-scan {𝓁} : container-impl-Container-scan-given {𝓁, _}
+container-impl-Container-scan = record {
+  loop-j = λ now. (now.j ≤ 65536)
+      × (now.out ≡ filter (contains (values now.args.self.now)) (interval 0 now.j));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-search {𝓁} : bitmap-impl-RoaringBitmap-search-given {𝓁, _}
+bitmap-impl-RoaringBitmap-search = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × Below now.key now.i (keys now.fields_of-self.entries);
+  loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-len {𝓁} : bitmap-impl-RoaringBitmap-len-given {𝓁, _}
+bitmap-impl-RoaringBitmap-len = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
+      × (now.total ≡ bitmap_cardinality (take now.i now.fields_of-self.entries));
+  loop-i-measure = λ now. length now.fields_of-self.entries - now.i;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-to_vec {𝓁} : bitmap-impl-RoaringBitmap-to_vec-given {𝓁, _}
+bitmap-impl-RoaringBitmap-to_vec = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
+      × (now.out ≡ bitmap_values (take now.i now.fields_of-self.entries));
+  loop-j = λ now. (now.j ≤ length now.lows)
+      × (now.out ≡ bitmap_values (take now.i now.fields_of-self.entries) ++ shift now.key (take now.j now.lows));
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-from_slice {𝓁} : bitmap-impl-RoaringBitmap-from_slice-given {𝓁, _}
+bitmap-impl-RoaringBitmap-from_slice = record {
+  loop-i = λ now. (now.i ≤ length now.values.now)
+      × (or (drop now.i now.values.now) (bitmap_values now.r) ≡ or now.values.now []);
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-run_optimize {𝓁} : bitmap-impl-RoaringBitmap-run_optimize-given {𝓁, _}
+bitmap-impl-RoaringBitmap-run_optimize = record {
+  loop-i = λ now. BitmapOk now.fields_of-self.entries × WriterForm now.fields_of-self.entries
+      × (bitmap_values now.fields_of-self.entries ≡ bitmap_values now.fields_of-self-initial.entries);
+}
+
+-- Word by word: the words so far are the operation on the words read so far.
+
+abbrev pub bitset-impl-BitsetStore-and {𝓁} : bitset-impl-BitsetStore-and-given {𝓁, _}
+bitset-impl-BitsetStore-and = record {
+  loop-i = λ now. (now.i ≤ 1024) × (length now.words ≡ now.i)
+      × (now.words ≡ zip_words bit_and (take now.i now.fields_of-self.words) (take now.i now.fields_of-other.words))
+      × (now.count ≡ length (words_values 0 now.words));
+}
+
+abbrev pub bitset-impl-BitsetStore-or {𝓁} : bitset-impl-BitsetStore-or-given {𝓁, _}
+bitset-impl-BitsetStore-or = record {
+  loop-i = λ now. (now.i ≤ 1024) × (length now.words ≡ now.i)
+      × (now.words ≡ zip_words bit_or (take now.i now.fields_of-self.words) (take now.i now.fields_of-other.words))
+      × (now.count ≡ length (words_values 0 now.words));
+}
+
+abbrev pub bitset-impl-BitsetStore-xor {𝓁} : bitset-impl-BitsetStore-xor-given {𝓁, _}
+bitset-impl-BitsetStore-xor = record {
+  loop-i = λ now. (now.i ≤ 1024) × (length now.words ≡ now.i)
+      × (now.words ≡ zip_words bit_xor (take now.i now.fields_of-self.words) (take now.i now.fields_of-other.words))
+      × (now.count ≡ length (words_values 0 now.words));
+}
+
+abbrev pub bitset-impl-BitsetStore-andnot {𝓁} : bitset-impl-BitsetStore-andnot-given {𝓁, _}
+bitset-impl-BitsetStore-andnot = record {
+  loop-i = λ now. (now.i ≤ 1024) × (length now.words ≡ now.i)
+      × (now.words ≡ zip_words (λ a b. bit_xor a (bit_and a b)) (take now.i now.fields_of-self.words)
+          (take now.i now.fields_of-other.words))
+      × (now.count ≡ length (words_values 0 now.words));
+}
+
+abbrev pub container-impl-Container-keep_in {𝓁} : container-impl-Container-keep_in-given {𝓁, _}
+container-impl-Container-keep_in = record {
+  loop-i = λ now. (now.i ≤ length now.vals) × (now.out ≡ and (take now.i now.vals) (values now.b.now));
+}
+
+-- The bitmap operations: the walk over both lists of entries.
+
+abbrev pub bitmap-impl-RoaringBitmap-or {𝓁} : bitmap-impl-RoaringBitmap-or-given {𝓁, _}
+bitmap-impl-RoaringBitmap-or = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  left = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × ((length now.fields_of-self.entries ≤ now.i) ⊎ (length now.fields_of-other.entries ≤ now.j))
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  right = λ now. (length now.fields_of-self.entries ≤ now.i) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt or now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-and {𝓁} : bitmap-impl-RoaringBitmap-and-given {𝓁, _}
+bitmap-impl-RoaringBitmap-and = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt and now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-xor {𝓁} : bitmap-impl-RoaringBitmap-xor-given {𝓁, _}
+bitmap-impl-RoaringBitmap-xor = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt xor now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  left = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × ((length now.fields_of-self.entries ≤ now.i) ⊎ (length now.fields_of-other.entries ≤ now.j))
+      × WalkAt xor now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  right = λ now. (length now.fields_of-self.entries ≤ now.i) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt xor now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+}
+
+abbrev pub bitmap-impl-RoaringBitmap-andnot {𝓁} : bitmap-impl-RoaringBitmap-andnot-given {𝓁, _}
+bitmap-impl-RoaringBitmap-andnot = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × WalkAt andnot now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+  left = λ now. (now.i ≤ length now.fields_of-self.entries) × (now.j ≤ length now.fields_of-other.entries)
+      × ((length now.fields_of-self.entries ≤ now.i) ⊎ (length now.fields_of-other.entries ≤ now.j))
+      × WalkAt andnot now.fields_of-self.entries now.fields_of-other.entries now.out now.i now.j;
+}
+
+-- The merges: what is out, followed by the operation on what is left of the
+-- two lists, is the operation on the whole lists.
+
+abbrev pub merge-and {𝓁} : merge-and-given {𝓁, _}
+merge-and = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub merge-andnot {𝓁} : merge-andnot-given {𝓁, _}
+merge-andnot = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+abbrev pub merge-or {𝓁} : merge-or-given {𝓁, _}
+merge-or = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+  right = λ now. (length now.a.now ≤ now.i) × (now.j ≤ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+}
+
+abbrev pub merge-xor {𝓁} : merge-xor-given {𝓁, _}
+merge-xor = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+  left = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × ((length now.a.now ≤ now.i) ⊎ (length now.b.now ≤ now.j))
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+  right = λ now. (length now.a.now ≤ now.i) × (now.j ≤ length now.b.now)
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
+}
 
 abbrev pub array-impl-ArrayStore-search {𝓁} : array-impl-ArrayStore-search-given {𝓁, _}
 array-impl-ArrayStore-search = record {

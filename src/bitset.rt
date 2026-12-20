@@ -40,6 +40,21 @@ impl BitsetStore {
         BitsetStore { words: vec![0u64; 1024], count: 0 }
     }
 
+    /// A bitset store of these values, which must be strictly increasing,
+    /// added one at a time.
+    pub fn from_sorted(vals: &[u16]) -> BitsetStore
+        requires { specs.Ascending vals.now }
+        ensures { specs.values result ≡ vals.now }
+    {
+        let mut out = BitsetStore::new();
+        let mut i = 0;
+        while i < vals.len() {
+            out.insert(vals[i]);
+            i += 1;
+        }
+        out
+    }
+
     /// Does nothing; its contract tells a holder what the invariant says.
     #[total]
     pub fn check(&self)
@@ -93,6 +108,79 @@ impl BitsetStore {
         self.words[k] = w ^ m;
         self.count -= 1;
         true
+    }
+
+    /// The values in both, word by word.
+    pub fn and(&self, other: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
+    {
+        let _ = self.words.len();
+        let _ = other.words.len();
+        let mut words: Vec<u64> = Vec::new();
+        let mut count: u32 = 0;
+        let mut i = 0;
+        while i < 1024 {
+            let w = self.words[i] & other.words[i];
+            count += w.count_ones();
+            words.push(w);
+            i += 1;
+        }
+        BitsetStore { words, count }
+    }
+
+    /// The values in either, word by word.
+    pub fn or(&self, other: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.or (specs.values self.now) (specs.values other.now) }
+    {
+        let _ = self.words.len();
+        let _ = other.words.len();
+        let mut words: Vec<u64> = Vec::new();
+        let mut count: u32 = 0;
+        let mut i = 0;
+        while i < 1024 {
+            let w = self.words[i] | other.words[i];
+            count += w.count_ones();
+            words.push(w);
+            i += 1;
+        }
+        BitsetStore { words, count }
+    }
+
+    /// The values in exactly one, word by word.
+    pub fn xor(&self, other: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
+    {
+        let _ = self.words.len();
+        let _ = other.words.len();
+        let mut words: Vec<u64> = Vec::new();
+        let mut count: u32 = 0;
+        let mut i = 0;
+        while i < 1024 {
+            let w = self.words[i] ^ other.words[i];
+            count += w.count_ones();
+            words.push(w);
+            i += 1;
+        }
+        BitsetStore { words, count }
+    }
+
+    /// The values in `self` and not in `other`, word by word: `a ^ (a & b)`.
+    pub fn andnot(&self, other: &BitsetStore) -> BitsetStore
+        ensures { specs.values result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
+    {
+        let _ = self.words.len();
+        let _ = other.words.len();
+        let mut words: Vec<u64> = Vec::new();
+        let mut count: u32 = 0;
+        let mut i = 0;
+        while i < 1024 {
+            let a = self.words[i];
+            let w = a ^ (a & other.words[i]);
+            count += w.count_ones();
+            words.push(w);
+            i += 1;
+        }
+        BitsetStore { words, count }
     }
 
     /// The same values as an array store, by trying each 16-bit value.

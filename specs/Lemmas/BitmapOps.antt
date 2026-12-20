@@ -1,0 +1,419 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two-pointer walk over the entries of two bitmaps that `RoaringBitmap`'s
+-- `and`, `andnot`, `or` and `xor` make. `Walk F G out RA RB` says that the
+-- entries made so far, `out`, are a good bitmap whose keys are below those
+-- left on both sides, `RA` and `RB`, and that its values followed by `F` of
+-- the values left are `G`, the whole answer. Each step keeps it: an entry on
+-- one side only is kept as it is or skipped, and two entries with one key give
+-- one entry for `F` of their containers, unless that is empty.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, bitmap_values, combine, key_of, keys, low_of, shift, values
+from Rattle.roarproof.specs.Format use ContainerWriterForm, WriterForm
+from Rattle.roarproof.specs.Lemmas.Bitmap use form_append, keys_append, keys_drop, ok_append, ok_drop, values_append
+from Rattle.roarproof.specs.Lemmas.Containers use
+    all_shift, bitmap_above, bitmap_ascending, container_wf, contains_shift, shift_ascending
+from Rattle.roarproof.specs.Lemmas.Merge use
+    Precedes, and_nil, andnot_nil, asc_and, asc_andnot, asc_or, asc_xor, ascending_drop, below_head, merge_block
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_append, all_mono, ascending_append, ascending_or, contains_and, contains_andnot, contains_or, contains_xor,
+    ext, wf_and, wf_andnot, wf_or, wf_xor
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, and, andnot, contains, or, xor, xorb
+from native.List use drop_of_length-le, get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What the walk needs of an operation: its members are `f` of the members of
+-- its arguments, and it keeps lists ascending, and 16-bit lists 16-bit.
+abbrev pub Laws : (List ℕ → List ℕ → List ℕ) → (Bool → Bool → Bool) → Type 0
+Laws F f =
+    ((s t : List ℕ) (y : ℕ) → contains (F s t) y ≡ f (contains s y) (contains t y))
+    × (f false false ≡ false)
+    × ((s t : List ℕ) → Ascending s → Ascending t → Ascending (F s t))
+    × ((s t : List ℕ) → WellFormed 65536 s → WellFormed 65536 t → WellFormed 65536 (F s t))
+
+pub and_laws : Laws and (λ a b. a && b)
+and_laws = (contains_and, refl, asc_and, λ s t hs ht. wf_and 65536 s t hs)
+
+pub andnot_laws : Laws andnot (λ a b. a && not b)
+andnot_laws = (contains_andnot, refl, asc_andnot, λ s t hs ht. wf_andnot 65536 s t hs)
+
+pub or_laws : Laws or (λ a b. a || b)
+or_laws = (contains_or, refl, asc_or, λ s t hs ht. wf_or 65536 s t hs ht)
+
+pub xor_laws : Laws xor xorb
+xor_laws = (contains_xor, refl, asc_xor, λ s t hs ht. wf_xor 65536 s t hs ht)
+
+or_false : (a : Bool) → (a || false) ≡ a
+or_false true = refl
+or_false false = refl
+
+-- Against nothing.
+
+pub or_nil : (s : List ℕ) → Ascending s → or s [] ≡ s
+or_nil s h = ext (or s []) s (ascending_or s [] tt) h (λ y. contains_or s [] y ∙ or_false (contains s y))
+
+pub xor_nil : (s : List ℕ) → Ascending s → xor s [] ≡ s
+xor_nil s h = ap (λ l. or l []) (andnot_nil s) ∙ or_nil s h
+
+pub nil_xor : (t : List ℕ) → Ascending t → xor [] t ≡ t
+nil_xor t h = andnot_nil t
+
+-- The walk.
+
+abbrev pub Walk : (List ℕ → List ℕ → List ℕ) → List ℕ → Bitmap → Bitmap → Bitmap → Type 0
+Walk F G out RA RB =
+    BitmapOk out × WriterForm out × Precedes (keys out) (keys RA) × Precedes (keys out) (keys RB)
+    × (bitmap_values out ++ F (bitmap_values RA) (bitmap_values RB) ≡ G)
+
+-- The walk at positions `i` and `j` of `A` and `B`.
+abbrev pub WalkAt : (List ℕ → List ℕ → List ℕ) → Bitmap → Bitmap → Bitmap → ℕ → ℕ → Type 0
+WalkAt F A B out i j = Walk F (F (bitmap_values A) (bitmap_values B)) out (drop i A) (drop j B)
+
+pub walk_start : (F : List ℕ → List ℕ → List ℕ) (A B : Bitmap) → WalkAt F A B [] 0 0
+walk_start F A B = ((tt, tt, tt), tt, tt, tt, refl)
+
+all_drop : (P : ℕ → Type 0) (i : ℕ) (s : List ℕ) → All P s → All P (drop i s)
+all_drop P zero s h = h
+all_drop P (suc i) [] h = tt
+all_drop P (suc i) (x ∷ rest) h = all_drop P i rest h.1
+
+pub ok_suffix : (i : ℕ) (bm : Bitmap) → BitmapOk bm → BitmapOk (drop i bm)
+ok_suffix i bm ok =
+    ( subst Ascending (sym (keys_drop i bm)) (ascending_drop i (keys bm) ok.0)
+    , subst (All (λ k. k < 65536)) (sym (keys_drop i bm)) (all_drop (λ k. k < 65536) i (keys bm) ok.1)
+    , ok_drop i bm ok.2 )
+
+prec_head : (s : List ℕ) (k : ℕ) (t : List ℕ) → Precedes s (k ∷ t) → All (λ z. z < k) s
+prec_head s k t p = all_mono (λ x. All (λ y. x < y) (k ∷ t)) (λ x. x < k) (λ x q. q.0) s p
+
+prec_tail : (s : List ℕ) (k : ℕ) (t : List ℕ) → Precedes s (k ∷ t) → Precedes s t
+prec_tail s k t p = all_mono (λ x. All (λ y. x < y) (k ∷ t)) (λ x. All (λ y. x < y) t) (λ x q. q.1) s p
+
+-- The values with key `k` come before those of entries with greater keys.
+pub prec_shift : (k : ℕ) (lows : List ℕ) (R : Bitmap) → All (λ l. l < 65536) lows → All (λ z. k < z) (keys R)
+    → Precedes (shift k lows) (bitmap_values R)
+prec_shift k lows R hl hk =
+    let above = bitmap_above k R hk in
+    all_shift (λ x. All (λ y. x < y) (bitmap_values R)) k lows
+      (all_mono (λ l. l < 65536) (λ l. All (λ y. combine k l < y) (bitmap_values R))
+        (λ l lt. all_mono (λ y. combine k 65535 < y) (λ y. combine k l < y) (λ y q. omega) (bitmap_values R) above)
+        lows hl)
+
+bool_and_f : (f : Bool → Bool → Bool) → f false false ≡ false → (e a b : Bool) → f (e && a) (e && b) ≡ (e && f a b)
+bool_and_f f ff true a b = refl
+bool_and_f f ff false a b = ff
+
+-- An operation on two containers with one key is the operation on their
+-- values with that key.
+pub shift_op : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (k : ℕ) (s t : List ℕ) → WellFormed 65536 s → WellFormed 65536 t
+    → F (shift k s) (shift k t) ≡ shift k (F s t)
+shift_op F f laws k s t hs ht =
+    let wf = laws.3 s t hs ht in
+    ext (F (shift k s) (shift k t)) (shift k (F s t))
+      (laws.2 (shift k s) (shift k t) (shift_ascending k s hs.0) (shift_ascending k t ht.0))
+      (shift_ascending k (F s t) wf.0)
+      (λ y. laws.0 (shift k s) (shift k t) y
+        ∙ ap (λ c. f c (contains (shift k t) y)) (contains_shift k s y hs.1)
+        ∙ ap (λ c. f (eqb (key_of y) k && contains s (low_of y)) c) (contains_shift k t y ht.1)
+        ∙ bool_and_f f laws.1 (eqb (key_of y) k) (contains s (low_of y)) (contains t (low_of y))
+        ∙ ap (λ c. eqb (key_of y) k && c) (sym (laws.0 s t (low_of y)))
+        ∙ sym (contains_shift k (F s t) y wf.1))
+
+-- One entry pushed, or none.
+
+pub walk_push : (F : List ℕ → List ℕ → List ℕ) (G : List ℕ) (out RA RB RA' RB' : Bitmap) (k : ℕ) (c : Container)
+    → Walk F G out RA RB
+    → k < 65536 → ContainerOk c → 0 < length (values c) → ContainerWriterForm c
+    → All (λ z. z < k) (keys out) → Precedes (keys out) (keys RA') → Precedes (keys out) (keys RB')
+    → All (λ z. k < z) (keys RA') → All (λ z. k < z) (keys RB')
+    → F (bitmap_values RA) (bitmap_values RB) ≡ shift k (values c) ++ F (bitmap_values RA') (bitmap_values RB')
+    → Walk F G (out ++ [ (k, c) ]) RA' RB'
+walk_push F G out RA RB RA' RB' k c w lt oc ne wc hk pa pb ka kb eq =
+    let ks : keys (out ++ [ (k, c) ]) ≡ keys out ++ [ k ] = keys_append out [ (k, c) ] in
+    let ok : BitmapOk (out ++ [ (k, c) ]) =
+        ( subst Ascending (sym ks)
+            (ascending_append (keys out) [ k ] w.0.0 (tt, tt)
+              (all_mono (λ z. z < k) (λ z. All (λ y. z < y) [ k ]) (λ z q. (q, tt)) (keys out) hk))
+        , subst (All (λ z. z < 65536)) (sym ks) (all_append (λ z. z < 65536) (keys out) [ k ] w.0.1 (lt, tt))
+        , ok_append out [ (k, c) ] w.0.2 (oc, ne, tt) ) in
+    let prec : (R : Bitmap) → Precedes (keys out) (keys R) → All (λ z. k < z) (keys R)
+          → Precedes (keys (out ++ [ (k, c) ])) (keys R) =
+        λ R p q. subst (λ l. Precedes l (keys R)) (sym ks)
+          (all_append (λ x. All (λ y. x < y) (keys R)) (keys out) [ k ] p (q, tt)) in
+    let vs : bitmap_values (out ++ [ (k, c) ]) ≡ bitmap_values out ++ shift k (values c) =
+        values_append out [ (k, c) ] ∙ ap (λ l. bitmap_values out ++ l) (append-nil (shift k (values c))) in
+    ( ok
+    , form_append out [ (k, c) ] w.1 (wc, tt)
+    , prec RA' pa ka
+    , prec RB' pb kb
+    , ap (λ l. l ++ F (bitmap_values RA') (bitmap_values RB')) vs
+      ∙ append_assoc (bitmap_values out) (shift k (values c)) (F (bitmap_values RA') (bitmap_values RB'))
+      ∙ ap (λ l. bitmap_values out ++ l) (sym eq)
+      ∙ w.4 )
+
+pub walk_skip : (F : List ℕ → List ℕ → List ℕ) (G : List ℕ) (out RA RB RA' RB' : Bitmap)
+    → Walk F G out RA RB → Precedes (keys out) (keys RA') → Precedes (keys out) (keys RB')
+    → F (bitmap_values RA) (bitmap_values RB) ≡ F (bitmap_values RA') (bitmap_values RB')
+    → Walk F G out RA' RB'
+walk_skip F G out RA RB RA' RB' w pa pb eq = (w.0, w.1, pa, pb, ap (λ l. bitmap_values out ++ l) (sym eq) ∙ w.4)
+
+-- The steps, on the entries left.
+
+split_left : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (RA' RB : Bitmap) (k : ℕ) (ca : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk RB → All (λ z. k < z) (keys RB)
+    → F (bitmap_values ((k, ca) ∷ RA')) (bitmap_values RB)
+      ≡ F (shift k (values ca)) [] ++ F (bitmap_values RA') (bitmap_values RB)
+split_left F f laws RA' RB k ca oka okb kb =
+    let wa = container_wf ca oka.2.0 in
+    merge_block F f laws.0 laws.1 laws.2 (shift k (values ca)) (bitmap_values RA') [] (bitmap_values RB)
+      (shift_ascending k (values ca) wa.0) (bitmap_ascending RA' oka.0.1 oka.2.2) tt
+      (bitmap_ascending RB okb.0 okb.2)
+      (prec_shift k (values ca) RA' wa.1 oka.0.0) (prec_shift k (values ca) RB wa.1 kb) tt tt
+
+split_right : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (RA RB' : Bitmap) (k : ℕ) (cb : Container)
+    → BitmapOk RA → BitmapOk ((k, cb) ∷ RB') → All (λ z. k < z) (keys RA)
+    → F (bitmap_values RA) (bitmap_values ((k, cb) ∷ RB'))
+      ≡ F [] (shift k (values cb)) ++ F (bitmap_values RA) (bitmap_values RB')
+split_right F f laws RA RB' k cb oka okb ka =
+    let wb = container_wf cb okb.2.0 in
+    merge_block F f laws.0 laws.1 laws.2 [] (bitmap_values RA) (shift k (values cb)) (bitmap_values RB')
+      tt (bitmap_ascending RA oka.0 oka.2) (shift_ascending k (values cb) wb.0)
+      (bitmap_ascending RB' okb.0.1 okb.2.2)
+      tt tt (prec_shift k (values cb) RA wb.1 ka) (prec_shift k (values cb) RB' wb.1 okb.0.0)
+
+split_both : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (RA' RB' : Bitmap) (k : ℕ) (ca cb : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk ((k, cb) ∷ RB')
+    → F (bitmap_values ((k, ca) ∷ RA')) (bitmap_values ((k, cb) ∷ RB'))
+      ≡ shift k (F (values ca) (values cb)) ++ F (bitmap_values RA') (bitmap_values RB')
+split_both F f laws RA' RB' k ca cb oka okb =
+    let wa = container_wf ca oka.2.0 in
+    let wb = container_wf cb okb.2.0 in
+    merge_block F f laws.0 laws.1 laws.2 (shift k (values ca)) (bitmap_values RA') (shift k (values cb))
+      (bitmap_values RB')
+      (shift_ascending k (values ca) wa.0) (bitmap_ascending RA' oka.0.1 oka.2.2)
+      (shift_ascending k (values cb) wb.0) (bitmap_ascending RB' okb.0.1 okb.2.2)
+      (prec_shift k (values ca) RA' wa.1 oka.0.0) (prec_shift k (values ca) RB' wa.1 okb.0.0)
+      (prec_shift k (values cb) RA' wb.1 oka.0.0) (prec_shift k (values cb) RB' wb.1 okb.0.0)
+    ∙ ap (λ l. l ++ F (bitmap_values RA') (bitmap_values RB')) (shift_op F f laws k (values ca) (values cb) wa wb)
+
+-- An entry on the left only, kept.
+pub walk_left : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((s : List ℕ) → Ascending s → F s [] ≡ s)
+    → (G : List ℕ) (out RA' RB : Bitmap) (k : ℕ) (ca c : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk RB → All (λ z. k < z) (keys RB)
+    → Walk F G out ((k, ca) ∷ RA') RB
+    → values c ≡ values ca → ContainerOk c → ContainerWriterForm c
+    → Walk F G (out ++ [ (k, c) ]) RA' RB
+walk_left F f laws lid G out RA' RB k ca c oka okb kb w vc oc wc =
+    let wa = container_wf ca oka.2.0 in
+    let eq = split_left F f laws RA' RB k ca oka okb kb
+        ∙ ap (λ l. l ++ F (bitmap_values RA') (bitmap_values RB))
+            (lid (shift k (values ca)) (shift_ascending k (values ca) wa.0) ∙ ap (shift k) (sym vc)) in
+    let ne : 0 < length (values c) = subst (λ l. 0 < length l) (sym vc) oka.2.1 in
+    walk_push F G out ((k, ca) ∷ RA') RB RA' RB k c w oka.1.0 oc ne wc
+      (prec_head (keys out) k (keys RA') w.2) (prec_tail (keys out) k (keys RA') w.2) w.3 oka.0.0 kb eq
+
+-- An entry on the left only, skipped.
+pub walk_skip_left : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((s : List ℕ) → F s [] ≡ [])
+    → (G : List ℕ) (out RA' RB : Bitmap) (k : ℕ) (ca : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk RB → All (λ z. k < z) (keys RB)
+    → Walk F G out ((k, ca) ∷ RA') RB
+    → Walk F G out RA' RB
+walk_skip_left F f laws zero_r G out RA' RB k ca oka okb kb w =
+    let eq = split_left F f laws RA' RB k ca oka okb kb
+        ∙ ap (λ l. l ++ F (bitmap_values RA') (bitmap_values RB)) (zero_r (shift k (values ca))) in
+    walk_skip F G out ((k, ca) ∷ RA') RB RA' RB w (prec_tail (keys out) k (keys RA') w.2) w.3 eq
+
+-- An entry on the right only, kept.
+pub walk_right : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((t : List ℕ) → Ascending t → F [] t ≡ t)
+    → (G : List ℕ) (out RA RB' : Bitmap) (k : ℕ) (cb c : Container)
+    → BitmapOk RA → BitmapOk ((k, cb) ∷ RB') → All (λ z. k < z) (keys RA)
+    → Walk F G out RA ((k, cb) ∷ RB')
+    → values c ≡ values cb → ContainerOk c → ContainerWriterForm c
+    → Walk F G (out ++ [ (k, c) ]) RA RB'
+walk_right F f laws lid G out RA RB' k cb c oka okb ka w vc oc wc =
+    let wb = container_wf cb okb.2.0 in
+    let eq = split_right F f laws RA RB' k cb oka okb ka
+        ∙ ap (λ l. l ++ F (bitmap_values RA) (bitmap_values RB'))
+            (lid (shift k (values cb)) (shift_ascending k (values cb) wb.0) ∙ ap (shift k) (sym vc)) in
+    let ne : 0 < length (values c) = subst (λ l. 0 < length l) (sym vc) okb.2.1 in
+    walk_push F G out RA ((k, cb) ∷ RB') RA RB' k c w okb.1.0 oc ne wc
+      (prec_head (keys out) k (keys RB') w.3) w.2 (prec_tail (keys out) k (keys RB') w.3) ka okb.0.0 eq
+
+-- An entry on the right only, skipped.
+pub walk_skip_right : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((t : List ℕ) → F [] t ≡ [])
+    → (G : List ℕ) (out RA RB' : Bitmap) (k : ℕ) (cb : Container)
+    → BitmapOk RA → BitmapOk ((k, cb) ∷ RB') → All (λ z. k < z) (keys RA)
+    → Walk F G out RA ((k, cb) ∷ RB')
+    → Walk F G out RA RB'
+walk_skip_right F f laws zero_l G out RA RB' k cb oka okb ka w =
+    let eq = split_right F f laws RA RB' k cb oka okb ka
+        ∙ ap (λ l. l ++ F (bitmap_values RA) (bitmap_values RB')) (zero_l (shift k (values cb))) in
+    walk_skip F G out RA ((k, cb) ∷ RB') RA RB' w w.2 (prec_tail (keys out) k (keys RB') w.3) eq
+
+-- One key on both sides, and the operation on their containers kept.
+pub walk_both : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (G : List ℕ) (out RA' RB' : Bitmap) (k : ℕ) (ca cb c : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk ((k, cb) ∷ RB')
+    → Walk F G out ((k, ca) ∷ RA') ((k, cb) ∷ RB')
+    → values c ≡ F (values ca) (values cb) → ContainerOk c → ContainerWriterForm c → 0 < length (values c)
+    → Walk F G (out ++ [ (k, c) ]) RA' RB'
+walk_both F f laws G out RA' RB' k ca cb c oka okb w vc oc wc ne =
+    let eq = split_both F f laws RA' RB' k ca cb oka okb
+        ∙ ap (λ l. shift k l ++ F (bitmap_values RA') (bitmap_values RB')) (sym vc) in
+    walk_push F G out ((k, ca) ∷ RA') ((k, cb) ∷ RB') RA' RB' k c w oka.1.0 oc ne wc
+      (prec_head (keys out) k (keys RA') w.2) (prec_tail (keys out) k (keys RA') w.2)
+      (prec_tail (keys out) k (keys RB') w.3) oka.0.0 okb.0.0 eq
+
+-- One key on both sides, and the operation on their containers empty.
+pub walk_both_empty : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (G : List ℕ) (out RA' RB' : Bitmap) (k : ℕ) (ca cb c : Container)
+    → BitmapOk ((k, ca) ∷ RA') → BitmapOk ((k, cb) ∷ RB')
+    → Walk F G out ((k, ca) ∷ RA') ((k, cb) ∷ RB')
+    → values c ≡ F (values ca) (values cb) → values c ≡ []
+    → Walk F G out RA' RB'
+walk_both_empty F f laws G out RA' RB' k ca cb c oka okb w vc empty =
+    let eq = split_both F f laws RA' RB' k ca cb oka okb
+        ∙ ap (λ l. shift k l ++ F (bitmap_values RA') (bitmap_values RB')) (sym vc ∙ empty) in
+    walk_skip F G out ((k, ca) ∷ RA') ((k, cb) ∷ RB') RA' RB' w
+      (prec_tail (keys out) k (keys RA') w.2) (prec_tail (keys out) k (keys RB') w.3) eq
+
+-- Keys left on a side are above a key below its next one, or there are none.
+
+pub below_at : (B : Bitmap) (j : ℕ) (d : ℕ × Container) (k : ℕ) → BitmapOk B → get_elem? B j ≡ Some d
+    → k < d.0 → All (λ z. k < z) (keys (drop j B))
+below_at B j d k ok found lt =
+    let dn = drop_next B j found in
+    let okd = ok_suffix j B ok in
+    let asc : Ascending (d.0 ∷ keys (drop (j + 1) B)) = subst (λ R. Ascending (keys R)) dn okd.0 in
+    subst (λ R. All (λ z. k < z) (keys R)) (sym dn) (below_head k d.0 (keys (drop (j + 1) B)) lt asc)
+
+pub below_end : (P : ℕ → Type 0) (B : Bitmap) (j : ℕ) → length B ≤ j → All P (keys (drop j B))
+below_end P B j h = subst (λ R. All P (keys R)) (sym (drop_of_length-le B h)) tt
+
+-- The end of the walk.
+
+pub walk_end : (F : List ℕ → List ℕ → List ℕ) (A B out : Bitmap) (i j : ℕ) → WalkAt F A B out i j
+    → length A ≤ i → length B ≤ j → F [] [] ≡ [] → bitmap_values out ≡ F (bitmap_values A) (bitmap_values B)
+walk_end F A B out i j w ha hb ff =
+    sym (append-nil (bitmap_values out)) ∙ ap (λ l. bitmap_values out ++ l) (sym ff)
+    ∙ ap (λ R. bitmap_values out ++ F (bitmap_values R) []) (sym (drop_of_length-le A ha))
+    ∙ ap (λ R. bitmap_values out ++ F (bitmap_values (drop i A)) (bitmap_values R)) (sym (drop_of_length-le B hb))
+    ∙ w.4
+
+pub walk_end_left : (F : List ℕ → List ℕ → List ℕ) (A B out : Bitmap) (i j : ℕ) → WalkAt F A B out i j
+    → length A ≤ i → ((t : List ℕ) → F [] t ≡ []) → bitmap_values out ≡ F (bitmap_values A) (bitmap_values B)
+walk_end_left F A B out i j w ha zl =
+    sym (append-nil (bitmap_values out)) ∙ ap (λ l. bitmap_values out ++ l) (sym (zl (bitmap_values (drop j B))))
+    ∙ ap (λ R. bitmap_values out ++ F (bitmap_values R) (bitmap_values (drop j B))) (sym (drop_of_length-le A ha))
+    ∙ w.4
+
+pub walk_end_right : (F : List ℕ → List ℕ → List ℕ) (A B out : Bitmap) (i j : ℕ) → WalkAt F A B out i j
+    → length B ≤ j → ((s : List ℕ) → F s [] ≡ []) → bitmap_values out ≡ F (bitmap_values A) (bitmap_values B)
+walk_end_right F A B out i j w hb zr =
+    sym (append-nil (bitmap_values out)) ∙ ap (λ l. bitmap_values out ++ l) (sym (zr (bitmap_values (drop i A))))
+    ∙ ap (λ R. bitmap_values out ++ F (bitmap_values (drop i A)) (bitmap_values R)) (sym (drop_of_length-le B hb))
+    ∙ w.4
+
+-- The steps, at positions `i` and `j`.
+
+pub walk_left_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((s : List ℕ) → Ascending s → F s [] ≡ s)
+    → (A B out : Bitmap) (i j : ℕ) (e : ℕ × Container) (c : Container)
+    → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some e → All (λ z. e.0 < z) (keys (drop j B))
+    → WalkAt F A B out i j → values c ≡ values e.1 → ContainerOk c → ContainerWriterForm c
+    → WalkAt F A B (out ++ [ (e.0, c) ]) (i + 1) j
+walk_left_at F f laws lid A B out i j e c okA okB found hb w vc oc wc =
+    let G = F (bitmap_values A) (bitmap_values B) in
+    let dn = drop_next A i found in
+    let oka : BitmapOk ((e.0, e.1) ∷ drop (i + 1) A) = subst BitmapOk dn (ok_suffix i A okA) in
+    let w' : Walk F G out ((e.0, e.1) ∷ drop (i + 1) A) (drop j B) = subst (λ R. Walk F G out R (drop j B)) dn w in
+    walk_left F f laws lid G out (drop (i + 1) A) (drop j B) e.0 e.1 c oka (ok_suffix j B okB) hb w' vc oc wc
+
+pub walk_skip_left_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((s : List ℕ) → F s [] ≡ [])
+    → (A B out : Bitmap) (i j : ℕ) (e : ℕ × Container)
+    → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some e → All (λ z. e.0 < z) (keys (drop j B))
+    → WalkAt F A B out i j → WalkAt F A B out (i + 1) j
+walk_skip_left_at F f laws zr A B out i j e okA okB found hb w =
+    let G = F (bitmap_values A) (bitmap_values B) in
+    let dn = drop_next A i found in
+    let oka : BitmapOk ((e.0, e.1) ∷ drop (i + 1) A) = subst BitmapOk dn (ok_suffix i A okA) in
+    let w' : Walk F G out ((e.0, e.1) ∷ drop (i + 1) A) (drop j B) = subst (λ R. Walk F G out R (drop j B)) dn w in
+    walk_skip_left F f laws zr G out (drop (i + 1) A) (drop j B) e.0 e.1 oka (ok_suffix j B okB) hb w'
+
+pub walk_right_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((t : List ℕ) → Ascending t → F [] t ≡ t)
+    → (A B out : Bitmap) (i j : ℕ) (e : ℕ × Container) (c : Container)
+    → BitmapOk A → BitmapOk B → get_elem? B j ≡ Some e → All (λ z. e.0 < z) (keys (drop i A))
+    → WalkAt F A B out i j → values c ≡ values e.1 → ContainerOk c → ContainerWriterForm c
+    → WalkAt F A B (out ++ [ (e.0, c) ]) i (j + 1)
+walk_right_at F f laws lid A B out i j e c okA okB found ha w vc oc wc =
+    let G = F (bitmap_values A) (bitmap_values B) in
+    let dn = drop_next B j found in
+    let okb : BitmapOk ((e.0, e.1) ∷ drop (j + 1) B) = subst BitmapOk dn (ok_suffix j B okB) in
+    let w' : Walk F G out (drop i A) ((e.0, e.1) ∷ drop (j + 1) B) = subst (λ R. Walk F G out (drop i A) R) dn w in
+    walk_right F f laws lid G out (drop i A) (drop (j + 1) B) e.0 e.1 c (ok_suffix i A okA) okb ha w' vc oc wc
+
+pub walk_skip_right_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → ((t : List ℕ) → F [] t ≡ [])
+    → (A B out : Bitmap) (i j : ℕ) (e : ℕ × Container)
+    → BitmapOk A → BitmapOk B → get_elem? B j ≡ Some e → All (λ z. e.0 < z) (keys (drop i A))
+    → WalkAt F A B out i j → WalkAt F A B out i (j + 1)
+walk_skip_right_at F f laws zl A B out i j e okA okB found ha w =
+    let G = F (bitmap_values A) (bitmap_values B) in
+    let dn = drop_next B j found in
+    let okb : BitmapOk ((e.0, e.1) ∷ drop (j + 1) B) = subst BitmapOk dn (ok_suffix j B okB) in
+    let w' : Walk F G out (drop i A) ((e.0, e.1) ∷ drop (j + 1) B) = subst (λ R. Walk F G out (drop i A) R) dn w in
+    walk_skip_right F f laws zl G out (drop i A) (drop (j + 1) B) e.0 e.1 (ok_suffix i A okA) okb ha w'
+
+-- The entries at `i` and `j`, with one key, as two lists of entries left.
+both_at : (F : List ℕ → List ℕ → List ℕ) (A B out : Bitmap) (i j : ℕ) (ea eb : ℕ × Container)
+    → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some ea → get_elem? B j ≡ Some eb → ea.0 ≡ eb.0
+    → WalkAt F A B out i j
+    → BitmapOk ((ea.0, ea.1) ∷ drop (i + 1) A) × BitmapOk ((ea.0, eb.1) ∷ drop (j + 1) B)
+      × Walk F (F (bitmap_values A) (bitmap_values B)) out ((ea.0, ea.1) ∷ drop (i + 1) A)
+          ((ea.0, eb.1) ∷ drop (j + 1) B)
+both_at F A B out i j ea eb okA okB fa fb ke w =
+    let G = F (bitmap_values A) (bitmap_values B) in
+    let da = drop_next A i fa in
+    let db : drop j B ≡ (ea.0, eb.1) ∷ drop (j + 1) B =
+        drop_next B j fb ∙ ap (λ k. (k, eb.1) ∷ drop (j + 1) B) (sym ke) in
+    ( subst BitmapOk da (ok_suffix i A okA)
+    , subst BitmapOk db (ok_suffix j B okB)
+    , subst (λ R. Walk F G out ((ea.0, ea.1) ∷ drop (i + 1) A) R) db (subst (λ R. Walk F G out R (drop j B)) da w) )
+
+pub walk_both_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (A B out : Bitmap) (i j : ℕ) (ea eb : ℕ × Container) (c : Container)
+    → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some ea → get_elem? B j ≡ Some eb → ea.0 ≡ eb.0
+    → WalkAt F A B out i j → values c ≡ F (values ea.1) (values eb.1) → ContainerOk c → ContainerWriterForm c
+    → 0 < length (values c)
+    → WalkAt F A B (out ++ [ (ea.0, c) ]) (i + 1) (j + 1)
+walk_both_at F f laws A B out i j ea eb c okA okB fa fb ke w vc oc wc ne =
+    let p = both_at F A B out i j ea eb okA okB fa fb ke w in
+    walk_both F f laws (F (bitmap_values A) (bitmap_values B)) out (drop (i + 1) A) (drop (j + 1) B) ea.0 ea.1 eb.1 c
+      p.0 p.1 p.2 vc oc wc ne
+
+pub walk_both_empty_at : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool) → Laws F f
+    → (A B out : Bitmap) (i j : ℕ) (ea eb : ℕ × Container) (c : Container)
+    → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some ea → get_elem? B j ≡ Some eb → ea.0 ≡ eb.0
+    → WalkAt F A B out i j → values c ≡ F (values ea.1) (values eb.1) → values c ≡ []
+    → WalkAt F A B out (i + 1) (j + 1)
+walk_both_empty_at F f laws A B out i j ea eb c okA okB fa fb ke w vc empty =
+    let p = both_at F A B out i j ea eb okA okB fa fb ke w in
+    walk_both_empty F f laws (F (bitmap_values A) (bitmap_values B)) out (drop (i + 1) A) (drop (j + 1) B) ea.0
+      ea.1 eb.1 c p.0 p.1 p.2 vc empty

@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Taking the values out of a container as a list, in order, by a scan that
+-- pushes each value that it finds.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, refl, take, true, ℕ, ⊤,
+    ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use interval
+from Rattle.roarproof.specs.Model use All, filter
+from Rattle.roarproof.specs.Lemmas.Convert use add_last, filter_below, filter_next_in
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A value that passes goes on the end.
+pub filter_push : (p : ℕ → Bool) (j : ℕ) → p j ≡ true
+    → filter p (interval 0 (suc j)) ≡ filter p (interval 0 j) ++ [ j ]
+filter_push p j hy =
+    filter_next_in p j hy ∙ add_last j (filter p (interval 0 j)) (filter_below p j)

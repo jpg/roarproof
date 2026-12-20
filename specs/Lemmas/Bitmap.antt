@@ -1,0 +1,407 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A bitmap as a list of entries: its keys and values when it is split at
+-- one entry, and what replacing, inserting or dropping that entry does to its
+-- invariants and to its values. These are what `RoaringBitmap`'s `insert`,
+-- `remove`, `contains`, `len`, `to_vec` and `run_optimize` need.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, bitmap_cardinality, bitmap_values, combine,
+    key_of, keys, low_of, shift, values
+from Rattle.roarproof.specs.Format use ContainerWriterForm, WriterForm
+from Rattle.roarproof.specs.Lemmas.Containers use
+    bitmap_cardinality_values, bitmap_wf, combine_split, container_wf, contains_shift, eqb_combine, low_of_below
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_add, all_contains, and_true, ascending_add, ascending_or, cardinality_below, contains_add, contains_append,
+    contains_or, contains_remove, ext, or_true, or_true_left, or_true_right, wf_remove
+from Rattle.roarproof.specs.Lemmas.Arrays use After, Below, after_add, remove_found
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, or, remove
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use get_elem?, take-append-drop
+from std.Bool use false≢true
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+bool_false : (b : Bool) → (b ≡ true → b ≡ false) → b ≡ false
+bool_false true f = f refl
+bool_false false _ = refl
+
+-- Keys
+
+pub keys_append : (s t : Bitmap) → keys (s ++ t) ≡ keys s ++ keys t
+keys_append [] t = refl
+keys_append (e ∷ rest) t = ap (λ l. e.0 ∷ l) (keys_append rest t)
+
+pub keys_take : (i : ℕ) (bm : Bitmap) → keys (take i bm) ≡ take i (keys bm)
+keys_take zero bm = refl
+keys_take (suc i) [] = refl
+keys_take (suc i) (e ∷ rest) = ap (λ l. e.0 ∷ l) (keys_take i rest)
+
+pub keys_drop : (i : ℕ) (bm : Bitmap) → keys (drop i bm) ≡ drop i (keys bm)
+keys_drop zero bm = refl
+keys_drop (suc i) [] = refl
+keys_drop (suc i) (e ∷ rest) = keys_drop i rest
+
+pub keys_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → get_elem? (keys bm) i ≡ Some e.0
+keys_at [] i e found = absurd (grind only (found))
+keys_at (d ∷ rest) zero e found =
+    let same : d ≡ e = grind only (found) in
+    ap (λ q. Some q.0) same
+keys_at (d ∷ rest) (suc i) e found = keys_at rest i e found
+
+pub length_keys : (bm : Bitmap) → length (keys bm) ≡ length bm
+length_keys [] = refl
+length_keys (e ∷ rest) = ap suc (length_keys rest)
+
+-- An entry, and the bitmap around it.
+pub split_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → bm ≡ take i bm ++ e ∷ drop (i + 1) bm
+split_at bm i e found = sym (take-append-drop i bm) ∙ ap (λ l. take i bm ++ l) (drop_next bm i found)
+
+-- Values
+
+pub values_append : (s t : Bitmap) → bitmap_values (s ++ t) ≡ bitmap_values s ++ bitmap_values t
+values_append [] t = refl
+values_append (e ∷ rest) t =
+    ap (λ l. shift e.0 (values e.1) ++ l) (values_append rest t)
+    ∙ sym (append_assoc (shift e.0 (values e.1)) (bitmap_values rest) (bitmap_values t))
+
+pub shift_append : (k : ℕ) (s t : List ℕ) → shift k (s ++ t) ≡ shift k s ++ shift k t
+shift_append k [] t = refl
+shift_append k (l ∷ rest) t = ap (λ r. combine k l ∷ r) (shift_append k rest t)
+
+pub values_next : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → bitmap_values (take (i + 1) bm) ≡ bitmap_values (take i bm) ++ shift e.0 (values e.1)
+values_next bm i e found =
+    ap bitmap_values (take_next bm i found) ∙ values_append (take i bm) [ e ]
+    ∙ ap (λ l. bitmap_values (take i bm) ++ l) (append-nil (shift e.0 (values e.1)))
+
+pub shift_next : (k : ℕ) (lows : List ℕ) (j l : ℕ) → get_elem? lows j ≡ Some l
+    → shift k (take (j + 1) lows) ≡ shift k (take j lows) ++ [ combine k l ]
+shift_next k lows j l found = ap (shift k) (take_next lows j found) ∙ shift_append k (take j lows) [ l ]
+
+-- Invariants, entry by entry
+
+pub ok_append : (s t : Bitmap) → ContainersOk s → ContainersOk t → ContainersOk (s ++ t)
+ok_append [] t _ ht = ht
+ok_append (e ∷ rest) t hs ht = (hs.0, hs.1, ok_append rest t hs.2 ht)
+
+pub ok_take : (i : ℕ) (bm : Bitmap) → ContainersOk bm → ContainersOk (take i bm)
+ok_take zero bm h = tt
+ok_take (suc i) [] h = tt
+ok_take (suc i) (e ∷ rest) h = (h.0, h.1, ok_take i rest h.2)
+
+pub ok_drop : (i : ℕ) (bm : Bitmap) → ContainersOk bm → ContainersOk (drop i bm)
+ok_drop zero bm h = h
+ok_drop (suc i) [] h = tt
+ok_drop (suc i) (e ∷ rest) h = ok_drop i rest h.2
+
+pub ok_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → ContainersOk bm → get_elem? bm i ≡ Some e
+    → ContainerOk e.1 × (0 < length (values e.1))
+ok_at [] i e h found = absurd (grind only (found))
+ok_at (d ∷ rest) zero e h found =
+    let same : d ≡ e = grind only (found) in
+    subst (λ q. ContainerOk q.1 × (0 < length (values q.1))) same (h.0, h.1)
+ok_at (d ∷ rest) (suc i) e h found = ok_at rest i e h.2 found
+
+pub form_append : (s t : Bitmap) → WriterForm s → WriterForm t → WriterForm (s ++ t)
+form_append [] t _ ht = ht
+form_append (e ∷ rest) t hs ht = (hs.0, form_append rest t hs.1 ht)
+
+pub form_take : (i : ℕ) (bm : Bitmap) → WriterForm bm → WriterForm (take i bm)
+form_take zero bm h = tt
+form_take (suc i) [] h = tt
+form_take (suc i) (e ∷ rest) h = (h.0, form_take i rest h.1)
+
+pub form_drop : (i : ℕ) (bm : Bitmap) → WriterForm bm → WriterForm (drop i bm)
+form_drop zero bm h = h
+form_drop (suc i) [] h = tt
+form_drop (suc i) (e ∷ rest) h = form_drop i rest h.1
+
+-- Membership
+
+-- A value of a bitmap has its key among the keys.
+pub values_key_in : (bm : Bitmap) (y : ℕ) → ContainersOk bm → contains (bitmap_values bm) y ≡ true
+    → contains (keys bm) (key_of y) ≡ true
+values_key_in [] y _ h = h
+values_key_in (e ∷ rest) y hc h =
+    let parts = contains_append (shift e.0 (values e.1)) (bitmap_values rest) y in
+    let sh = contains_shift e.0 (values e.1) y (container_wf e.1 hc.0).1 in
+    elim (or_true (contains (shift e.0 (values e.1)) y) (contains (bitmap_values rest) y) (sym parts ∙ h)) [
+      inl a ↦ or_true_left (eqb (key_of y) e.0) (contains (keys rest) (key_of y))
+          (and_true (eqb (key_of y) e.0) (contains (values e.1) (low_of y)) (sym sh ∙ a)).0
+    | inr b ↦ or_true_right (eqb (key_of y) e.0) (contains (keys rest) (key_of y)) (values_key_in rest y hc.2 b)
+    ]
+
+pub values_key : (P : ℕ → Type 0) (bm : Bitmap) (y : ℕ) → ContainersOk bm → All P (keys bm)
+    → contains (bitmap_values bm) y ≡ true → P (key_of y)
+values_key P bm y hc hk h = all_contains P (keys bm) (key_of y) hk (values_key_in bm y hc h)
+
+pub member_absent : (bm : Bitmap) (y : ℕ) → ContainersOk bm → contains (keys bm) (key_of y) ≡ false
+    → contains (bitmap_values bm) y ≡ false
+member_absent bm y hc out =
+    bool_false (contains (bitmap_values bm) y) (λ h. absurd (false≢true (sym out ∙ values_key_in bm y hc h)))
+
+pub member_split : (A B : Bitmap) (k : ℕ) (c : Container) (y : ℕ) → All (λ l. l < 65536) (values c)
+    → contains (bitmap_values (A ++ (k, c) ∷ B)) y
+      ≡ (contains (bitmap_values A) y || ((eqb (key_of y) k && contains (values c) (low_of y))
+          || contains (bitmap_values B) y))
+member_split A B k c y lows =
+    ap (λ l. contains l y) (values_append A ((k, c) ∷ B))
+    ∙ contains_append (bitmap_values A) (bitmap_values ((k, c) ∷ B)) y
+    ∙ ap (λ b. contains (bitmap_values A) y || b)
+        (contains_append (shift k (values c)) (bitmap_values B) y
+         ∙ ap (λ b. b || contains (bitmap_values B) y) (contains_shift k (values c) y lows))
+
+pub member_join : (A B : Bitmap) (y : ℕ)
+    → contains (bitmap_values (A ++ B)) y ≡ (contains (bitmap_values A) y || contains (bitmap_values B) y)
+member_join A B y = ap (λ l. contains l y) (values_append A B) ∙ contains_append (bitmap_values A) (bitmap_values B) y
+
+all_mid : (P : ℕ → Type 0) (s t : List ℕ) (x : ℕ) → All P (s ++ x ∷ t) → P x
+all_mid P [] t x h = h.0
+all_mid P (a ∷ s) t x h = all_mid P s t x h.1
+
+asc_around : (s t : List ℕ) (k : ℕ) → Ascending (s ++ k ∷ t) → All (λ z. z < k) s × All (λ z. k < z) t
+asc_around [] t k h = (tt, h.0)
+asc_around (a ∷ s) t k h =
+    let rec = asc_around s t k h.1 in
+    ((all_mid (λ z. a < z) s t k h.0, rec.0), rec.1)
+
+-- The keys before an entry are below its key, and those after it above.
+pub around : (bm : Bitmap) (i k : ℕ) (c : Container) → Ascending (keys bm) → get_elem? bm i ≡ Some (k, c)
+    → All (λ z. z < k) (keys (take i bm)) × All (λ z. k < z) (keys (drop (i + 1) bm))
+around bm i k c asc found =
+    let sp = split_at bm i (k, c) found in
+    let ks : keys bm ≡ keys (take i bm) ++ k ∷ keys (drop (i + 1) bm) =
+        ap keys sp ∙ keys_append (take i bm) ((k, c) ∷ drop (i + 1) bm) in
+    asc_around (keys (take i bm)) (keys (drop (i + 1) bm)) k (subst Ascending ks asc)
+
+-- A value whose key is that of entry `i` is in the bitmap if and only if
+-- its low part is in that entry's container.
+pub key_before : (bm : Bitmap) (i k : ℕ) (c : Container) (y : ℕ) → BitmapOk bm → get_elem? bm i ≡ Some (k, c)
+    → contains (bitmap_values (take i bm)) y ≡ true → eqb (key_of y) k ≡ false
+key_before bm i k c y ok found h =
+    let lt = values_key (λ z. z < k) (take i bm) y (ok_take i bm ok.2) (around bm i k c ok.0 found).0 h in
+    (eqb-eq-false_iff (key_of y) k).1 (λ e. omega)
+
+pub key_after : (bm : Bitmap) (i k : ℕ) (c : Container) (y : ℕ) → BitmapOk bm → get_elem? bm i ≡ Some (k, c)
+    → contains (bitmap_values (drop (i + 1) bm)) y ≡ true → eqb (key_of y) k ≡ false
+key_after bm i k c y ok found h =
+    let gt = values_key (λ z. k < z) (drop (i + 1) bm) y (ok_drop (i + 1) bm ok.2) (around bm i k c ok.0 found).1 h in
+    (eqb-eq-false_iff (key_of y) k).1 (λ e. omega)
+
+pub member_at : (bm : Bitmap) (i k : ℕ) (c : Container) (x : ℕ) → BitmapOk bm → get_elem? bm i ≡ Some (k, c)
+    → key_of x ≡ k → contains (bitmap_values bm) x ≡ contains (values c) (low_of x)
+member_at bm i k c x ok found kx =
+    let sp = split_at bm i (k, c) found in
+    let lows = (container_wf c (ok_at bm i (k, c) ok.2 found).0).1 in
+    let whole = ap (λ l. contains (bitmap_values l) x) sp ∙ member_split (take i bm) (drop (i + 1) bm) k c x lows in
+    let K : eqb (key_of x) k ≡ true = (eqb-eq-true_iff (key_of x) k).1 kx in
+    let fa = key_before bm i k c x ok found in
+    let fb = key_after bm i k c x ok found in
+    let na : contains (bitmap_values (take i bm)) x ≡ false =
+        bool_false (contains (bitmap_values (take i bm)) x) (λ h. absurd (false≢true (sym (fa h) ∙ K))) in
+    let nb : contains (bitmap_values (drop (i + 1) bm)) x ≡ false =
+        bool_false (contains (bitmap_values (drop (i + 1) bm)) x) (λ h. absurd (false≢true (sym (fb h) ∙ K))) in
+    grind only (whole, K, na, nb)
+
+-- Replacing, inserting and dropping an entry: the invariants
+
+pub keys_replace : (bm : Bitmap) (i k : ℕ) (c c' : Container) → get_elem? bm i ≡ Some (k, c)
+    → keys (take i bm ++ (k, c') ∷ drop (i + 1) bm) ≡ keys bm
+keys_replace bm i k c c' found =
+    keys_append (take i bm) ((k, c') ∷ drop (i + 1) bm)
+    ∙ sym (keys_append (take i bm) ((k, c) ∷ drop (i + 1) bm))
+    ∙ ap keys (sym (split_at bm i (k, c) found))
+
+pub ok_replace : (bm : Bitmap) (i k : ℕ) (c c' : Container) → BitmapOk bm → get_elem? bm i ≡ Some (k, c)
+    → ContainerOk c' → 0 < length (values c') → BitmapOk (take i bm ++ (k, c') ∷ drop (i + 1) bm)
+ok_replace bm i k c c' ok found oc ne =
+    let ks = keys_replace bm i k c c' found in
+    ( subst Ascending (sym ks) ok.0
+    , subst (All (λ z. z < 65536)) (sym ks) ok.1
+    , ok_append (take i bm) ((k, c') ∷ drop (i + 1) bm) (ok_take i bm ok.2) (oc, ne, ok_drop (i + 1) bm ok.2) )
+
+pub form_replace : (bm : Bitmap) (i k : ℕ) (c' : Container) → WriterForm bm → ContainerWriterForm c'
+    → WriterForm (take i bm ++ (k, c') ∷ drop (i + 1) bm)
+form_replace bm i k c' h w =
+    form_append (take i bm) ((k, c') ∷ drop (i + 1) bm) (form_take i bm h) (w, form_drop (i + 1) bm h)
+
+pub ok_insert : (bm : Bitmap) (i k : ℕ) (c' : Container) → BitmapOk bm → Below k i (keys bm) → After k i (keys bm)
+    → k < 65536 → ContainerOk c' → 0 < length (values c') → BitmapOk (take i bm ++ (k, c') ∷ drop i bm)
+ok_insert bm i k c' ok below after lt oc ne =
+    let ks : keys (take i bm ++ (k, c') ∷ drop i bm) ≡ add k (keys bm) =
+        keys_append (take i bm) ((k, c') ∷ drop i bm)
+        ∙ ap (λ l. l ++ k ∷ keys (drop i bm)) (keys_take i bm)
+        ∙ ap (λ l. take i (keys bm) ++ k ∷ l) (keys_drop i bm)
+        ∙ sym (after_add k (keys bm) i below after) in
+    ( subst Ascending (sym ks) (ascending_add k (keys bm) ok.0)
+    , subst (All (λ z. z < 65536)) (sym ks) (all_add (λ z. z < 65536) k (keys bm) lt ok.1)
+    , ok_append (take i bm) ((k, c') ∷ drop i bm) (ok_take i bm ok.2) (oc, ne, ok_drop i bm ok.2) )
+
+pub form_insert : (bm : Bitmap) (i k : ℕ) (c' : Container) → WriterForm bm → ContainerWriterForm c'
+    → WriterForm (take i bm ++ (k, c') ∷ drop i bm)
+form_insert bm i k c' h w =
+    form_append (take i bm) ((k, c') ∷ drop i bm) (form_take i bm h) (w, form_drop i bm h)
+
+pub ok_remove_at : (bm : Bitmap) (i k : ℕ) (c : Container) → BitmapOk bm → get_elem? bm i ≡ Some (k, c)
+    → BitmapOk (take i bm ++ drop (i + 1) bm)
+ok_remove_at bm i k c ok found =
+    let below : Below k i (keys bm) = subst (All (λ z. z < k)) (keys_take i bm) (around bm i k c ok.0 found).0 in
+    let ks : keys (take i bm ++ drop (i + 1) bm) ≡ remove k (keys bm) =
+        keys_append (take i bm) (drop (i + 1) bm)
+        ∙ ap (λ l. l ++ keys (drop (i + 1) bm)) (keys_take i bm)
+        ∙ ap (λ l. take i (keys bm) ++ l) (keys_drop (i + 1) bm)
+        ∙ sym (remove_found k (keys bm) i ok.0 below (keys_at bm i (k, c) found)) in
+    let wf = wf_remove 65536 k (keys bm) (ok.0, ok.1) in
+    ( subst Ascending (sym ks) wf.0
+    , subst (All (λ z. z < 65536)) (sym ks) wf.1
+    , ok_append (take i bm) (drop (i + 1) bm) (ok_take i bm ok.2) (ok_drop (i + 1) bm ok.2) )
+
+pub form_remove_at : (bm : Bitmap) (i : ℕ) → WriterForm bm → WriterForm (take i bm ++ drop (i + 1) bm)
+form_remove_at bm i h = form_append (take i bm) (drop (i + 1) bm) (form_take i bm h) (form_drop (i + 1) bm h)
+
+-- Replacing, inserting and dropping an entry: the values
+
+pub values_replace : (bm : Bitmap) (i k : ℕ) (c c' : Container) → get_elem? bm i ≡ Some (k, c)
+    → values c' ≡ values c → bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm) ≡ bitmap_values bm
+values_replace bm i k c c' found vc =
+    values_append (take i bm) ((k, c') ∷ drop (i + 1) bm)
+    ∙ ap (λ l. bitmap_values (take i bm) ++ (shift k l ++ bitmap_values (drop (i + 1) bm))) vc
+    ∙ sym (values_append (take i bm) ((k, c) ∷ drop (i + 1) bm))
+    ∙ ap bitmap_values (sym (split_at bm i (k, c) found))
+
+-- `x` splits as key `k` and its low part.
+split_eqb : (x y k : ℕ) → key_of x ≡ k → eqb y x ≡ (eqb (key_of y) k && eqb (low_of y) (low_of x))
+split_eqb x y k kx =
+    let xs : x ≡ combine k (low_of x) = sym (combine_split x) ∙ ap (λ q. combine q (low_of x)) kx in
+    ap (eqb y) xs ∙ eqb_combine y k (low_of x) (low_of_below x)
+
+dec_bool : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+dec_bool true = inl refl
+dec_bool false = inr refl
+
+pub insert_existing : (bm : Bitmap) (i k : ℕ) (c c' : Container) (x : ℕ)
+    → BitmapOk bm → get_elem? bm i ≡ Some (k, c) → key_of x ≡ k
+    → values c' ≡ add (low_of x) (values c)
+    → Ascending (bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm))
+    → bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm) ≡ add x (bitmap_values bm)
+insert_existing bm i k c c' x ok found kx vc asc' =
+    let A = take i bm in
+    let B = drop (i + 1) bm in
+    let sp = split_at bm i (k, c) found in
+    let lows = (container_wf c (ok_at bm i (k, c) ok.2 found).0).1 in
+    let lows' : All (λ l. l < 65536) (values c') =
+        subst (All (λ l. l < 65536)) (sym vc) (all_add (λ l. l < 65536) (low_of x) (values c) (low_of_below x) lows) in
+    ext (bitmap_values (A ++ (k, c') ∷ B)) (add x (bitmap_values bm)) asc'
+      (ascending_add x (bitmap_values bm) (bitmap_wf bm ok).0)
+      (λ y.
+        let f1 = member_split A B k c' y lows' in
+        let f2 : contains (values c') (low_of y) ≡ (eqb (low_of y) (low_of x) || contains (values c) (low_of y)) =
+            ap (λ l. contains l (low_of y)) vc ∙ contains_add (low_of x) (values c) (low_of y) in
+        let f3 = contains_add x (bitmap_values bm) y in
+        let f4 = ap (λ l. contains (bitmap_values l) y) sp ∙ member_split A B k c y lows in
+        let f5 = split_eqb x y k kx in
+        grind only (f1, f2, f3, f4, f5))
+
+pub insert_new : (bm : Bitmap) (i : ℕ) (c' : Container) (x : ℕ)
+    → values c' ≡ [ low_of x ]
+    → Ascending (bitmap_values (take i bm ++ (key_of x, c') ∷ drop i bm))
+    → Ascending (bitmap_values bm)
+    → bitmap_values (take i bm ++ (key_of x, c') ∷ drop i bm) ≡ add x (bitmap_values bm)
+insert_new bm i c' x vc asc' asc =
+    let A = take i bm in
+    let B = drop i bm in
+    let lows' : All (λ l. l < 65536) (values c') = subst (All (λ l. l < 65536)) (sym vc) (low_of_below x, tt) in
+    ext (bitmap_values (A ++ (key_of x, c') ∷ B)) (add x (bitmap_values bm)) asc'
+      (ascending_add x (bitmap_values bm) asc)
+      (λ y.
+        let f1 = member_split A B (key_of x) c' y lows' in
+        let f2 : contains (values c') (low_of y) ≡ (eqb (low_of y) (low_of x) || false) =
+            ap (λ l. contains l (low_of y)) vc in
+        let f3 = contains_add x (bitmap_values bm) y in
+        let f4 = ap (λ l. contains (bitmap_values l) y) (sym (take-append-drop i bm)) ∙ member_join A B y in
+        let f5 = split_eqb x y (key_of x) refl in
+        grind only (f1, f2, f3, f4, f5))
+
+pub remove_existing : (bm : Bitmap) (i k : ℕ) (c c' : Container) (x : ℕ)
+    → BitmapOk bm → get_elem? bm i ≡ Some (k, c) → key_of x ≡ k
+    → values c' ≡ remove (low_of x) (values c)
+    → Ascending (bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm))
+    → bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm) ≡ remove x (bitmap_values bm)
+remove_existing bm i k c c' x ok found kx vc asc' =
+    let A = take i bm in
+    let B = drop (i + 1) bm in
+    let sp = split_at bm i (k, c) found in
+    let cwf = container_wf c (ok_at bm i (k, c) ok.2 found).0 in
+    let lows' : All (λ l. l < 65536) (values c') =
+        subst (All (λ l. l < 65536)) (sym vc) (wf_remove 65536 (low_of x) (values c) cwf).1 in
+    ext (bitmap_values (A ++ (k, c') ∷ B)) (remove x (bitmap_values bm)) asc'
+      (wf_remove (2 ^ 32) x (bitmap_values bm) (bitmap_wf bm ok)).0
+      (λ y.
+        let f1 = member_split A B k c' y lows' in
+        let f2 : contains (values c') (low_of y) ≡ (not (eqb (low_of y) (low_of x)) && contains (values c) (low_of y)) =
+            ap (λ l. contains l (low_of y)) vc ∙ contains_remove (low_of x) (values c) (low_of y) in
+        let f3 = contains_remove x (bitmap_values bm) y in
+        let f4 = ap (λ l. contains (bitmap_values l) y) sp ∙ member_split A B k c y cwf.1 in
+        let f5 = split_eqb x y k kx in
+        elim (dec_bool (contains (bitmap_values A) y)) [
+          inl ha ↦ let g = key_before bm i k c y ok found ha in grind only (f1, f2, f3, f4, f5, ha, g)
+        | inr na ↦ elim (dec_bool (contains (bitmap_values B) y)) [
+              inl hb ↦ let g = key_after bm i k c y ok found hb in grind only (f1, f2, f3, f4, f5, na, hb, g)
+            | inr nb ↦ grind only (f1, f2, f3, f4, f5, na, nb)
+            ]
+        ])
+
+pub remove_drop : (bm : Bitmap) (i k : ℕ) (c c' : Container) (x : ℕ)
+    → BitmapOk bm → get_elem? bm i ≡ Some (k, c) → key_of x ≡ k
+    → values c' ≡ remove (low_of x) (values c) → values c' ≡ []
+    → BitmapOk (take i bm ++ drop (i + 1) bm)
+    → bitmap_values (take i bm ++ drop (i + 1) bm) ≡ remove x (bitmap_values bm)
+remove_drop bm i k c c' x ok found kx vc empty ok' =
+    let same : bitmap_values (take i bm ++ (k, c') ∷ drop (i + 1) bm) ≡ bitmap_values (take i bm ++ drop (i + 1) bm) =
+        values_append (take i bm) ((k, c') ∷ drop (i + 1) bm)
+        ∙ ap (λ l. bitmap_values (take i bm) ++ (shift k l ++ bitmap_values (drop (i + 1) bm))) empty
+        ∙ sym (values_append (take i bm) (drop (i + 1) bm)) in
+    let asc = subst Ascending (sym same) (bitmap_wf (take i bm ++ drop (i + 1) bm) ok').0 in
+    sym same ∙ remove_existing bm i k c c' x ok found kx vc asc
+
+-- Cardinality
+
+pub card_append : (s t : Bitmap) → bitmap_cardinality (s ++ t) ≡ bitmap_cardinality s + bitmap_cardinality t
+card_append [] t = omega
+card_append (e ∷ rest) t = let ih = card_append rest t in omega
+
+pub card_next : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) → get_elem? bm i ≡ Some e
+    → bitmap_cardinality (take (i + 1) bm) ≡ bitmap_cardinality (take i bm) + length (values e.1)
+card_next bm i e found =
+    let a = ap bitmap_cardinality (take_next bm i found) in
+    let b = card_append (take i bm) [ e ] in
+    let c : bitmap_cardinality [ e ] ≡ length (values e.1) + 0 = refl in
+    omega
+
+pub card_take_le : (i : ℕ) (bm : Bitmap) → bitmap_cardinality (take i bm) ≤ bitmap_cardinality bm
+card_take_le i bm =
+    let a = card_append (take i bm) (drop i bm) in
+    let b = ap bitmap_cardinality (take-append-drop i bm) in
+    omega
+
+pub card_bound : (bm : Bitmap) → BitmapOk bm → bitmap_cardinality bm ≤ 2 ^ 32
+card_bound bm ok =
+    let a = bitmap_cardinality_values bm in
+    let b = cardinality_below (2 ^ 32) (bitmap_values bm) (bitmap_wf bm ok) in
+    omega
+
+-- Adding the values of a list one at a time: the union with the empty set,
+-- in any order.
+pub or_add_right : (s t : List ℕ) (x : ℕ) → Ascending t → or s (add x t) ≡ add x (or s t)
+or_add_right s t x ht =
+    ext (or s (add x t)) (add x (or s t)) (ascending_or s (add x t) (ascending_add x t ht))
+      (ascending_add x (or s t) (ascending_or s t ht))
+      (λ y. grind only (contains_or s (add x t) y, contains_add x t y, contains_add x (or s t) y, contains_or s t y))

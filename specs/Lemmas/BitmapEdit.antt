@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The four edits that `RoaringBitmap::insert` and `remove` make, each in the
+-- form that the code leaves the entries in: replace the container of entry
+-- `i` (`set`), insert a new entry at `i`, or drop entry `i` after replacing
+-- it. Each keeps `BitmapOk` and `WriterForm`, and adds or removes `x`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, ltb, not, refl, take, true, ℕ, ⊤,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, is_nil
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, bitmap_values, key_of, keys, low_of, values
+from Rattle.roarproof.specs.Format use ContainerWriterForm, WriterForm
+from Rattle.roarproof.specs.Lemmas.Arrays use After, Below
+from Rattle.roarproof.specs.Lemmas.Bitmap use
+    form_insert, form_remove_at, form_replace, insert_existing, insert_new, ok_at, ok_insert, ok_remove_at, ok_replace,
+    remove_drop, remove_existing, values_replace
+from Rattle.roarproof.specs.Lemmas.Containers use bitmap_wf, key_of_below
+from Rattle.roarproof.specs.Lemmas.Model use by_cond
+from Rattle.roarproof.specs.Model use add, remove
+from native.List use drop-set_of_lt, get_elem?, set, set-eq-take-append-cons-drop, take-set_of_le
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub add_nonempty : (x : ℕ) (s : List ℕ) → 0 < length (add x s)
+add_nonempty x [] = omega
+add_nonempty x (y ∷ rest) =
+    by_cond (λ l. 0 < length l) (ltb x y) (x ∷ y ∷ rest) (cond (eqb x y) (y ∷ rest) (y ∷ add x rest)) (λ _. omega)
+      (λ _. by_cond (λ l. 0 < length l) (eqb x y) (y ∷ rest) (y ∷ add x rest) (λ _. omega) (λ _. omega))
+
+-- `set` at `i`, as the bitmap around entry `i`.
+set_split : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (d : ℕ × Container) → get_elem? bm i ≡ Some e
+    → set bm i d ≡ take i bm ++ d ∷ drop (i + 1) bm
+set_split bm i e d found =
+    let lt : i < length bm = at_bound bm i found in
+    let nx : suc i ≡ i + 1 = omega in
+    set-eq-take-append-cons-drop bm i d lt ∙ ap (λ n. take i bm ++ d ∷ drop n bm) nx
+
+-- The container of entry `i` replaced by one with the same values
+-- (`run_optimize`).
+pub edit_replace_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container)
+    → BitmapOk bm → WriterForm bm → get_elem? bm i ≡ Some e
+    → values c' ≡ values e.1 → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk (set bm i (e.0, c')) × WriterForm (set bm i (e.0, c'))
+      × (bitmap_values (set bm i (e.0, c')) ≡ bitmap_values bm)
+edit_replace_at bm i e c' ok form found vc oc wc =
+    let sp = set_split bm i e (e.0, c') found in
+    let ne : 0 < length (values c') = subst (λ l. 0 < length l) (sym vc) (ok_at bm i e ok.2 found).1 in
+    let found' : get_elem? bm i ≡ Some (e.0, e.1) = found in
+    ( subst BitmapOk (sym sp) (ok_replace bm i e.0 e.1 c' ok found' oc ne)
+    , subst WriterForm (sym sp) (form_replace bm i e.0 c' form wc)
+    , ap bitmap_values sp ∙ values_replace bm i e.0 e.1 c' found' vc )
+
+-- `insert` into the container of entry `i`.
+pub edit_insert_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk bm → WriterForm bm → get_elem? bm i ≡ Some e → e.0 ≡ key_of x
+    → values c' ≡ add (low_of x) (values e.1) → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk (set bm i (e.0, c')) × WriterForm (set bm i (e.0, c'))
+      × (bitmap_values (set bm i (e.0, c')) ≡ add x (bitmap_values bm))
+edit_insert_at bm i e c' x ok form found ke vc oc wc =
+    let sp = set_split bm i e (e.0, c') found in
+    let ne : 0 < length (values c') = subst (λ l. 0 < length l) (sym vc) (add_nonempty (low_of x) (values e.1)) in
+    let ok' = ok_replace bm i e.0 e.1 c' ok found oc ne in
+    ( subst BitmapOk (sym sp) ok'
+    , subst WriterForm (sym sp) (form_replace bm i e.0 c' form wc)
+    , ap bitmap_values sp ∙ insert_existing bm i e.0 e.1 c' x ok found (sym ke) vc (bitmap_wf _ ok').0 )
+
+-- `insert` of a new entry at `i`.
+pub edit_insert_new : (bm : Bitmap) (i : ℕ) (c' : Container) (x : ℕ)
+    → BitmapOk bm → WriterForm bm → Below (key_of x) i (keys bm) → After (key_of x) i (keys bm) → x < 2 ^ 32
+    → values c' ≡ [ low_of x ] → ContainerOk c' → ContainerWriterForm c'
+    → BitmapOk (take i bm ++ (key_of x, c') ∷ drop i bm) × WriterForm (take i bm ++ (key_of x, c') ∷ drop i bm)
+      × (bitmap_values (take i bm ++ (key_of x, c') ∷ drop i bm) ≡ add x (bitmap_values bm))
+edit_insert_new bm i c' x ok form below after lt vc oc wc =
+    let one : 0 < length [ low_of x ] = omega in
+    let ne : 0 < length (values c') = subst (λ l. 0 < length l) (sym vc) one in
+    let ok' = ok_insert bm i (key_of x) c' ok below after (key_of_below x lt) oc ne in
+    ( ok'
+    , form_insert bm i (key_of x) c' form wc
+    , insert_new bm i c' x vc (bitmap_wf _ ok').0 (bitmap_wf bm ok).0 )
+
+-- `remove` from the container of entry `i`, which keeps a value.
+pub edit_remove_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk bm → WriterForm bm → get_elem? bm i ≡ Some e → e.0 ≡ key_of x
+    → values c' ≡ remove (low_of x) (values e.1) → ContainerOk c' → ContainerWriterForm c'
+    → 0 < length (values c')
+    → BitmapOk (set bm i (e.0, c')) × WriterForm (set bm i (e.0, c'))
+      × (bitmap_values (set bm i (e.0, c')) ≡ remove x (bitmap_values bm))
+edit_remove_at bm i e c' x ok form found ke vc oc wc ne =
+    let sp = set_split bm i e (e.0, c') found in
+    let ok' = ok_replace bm i e.0 e.1 c' ok found oc ne in
+    ( subst BitmapOk (sym sp) ok'
+    , subst WriterForm (sym sp) (form_replace bm i e.0 c' form wc)
+    , ap bitmap_values sp ∙ remove_existing bm i e.0 e.1 c' x ok found (sym ke) vc (bitmap_wf _ ok').0 )
+
+-- `remove` from the container of entry `i`, which becomes empty, and then
+-- the entry is dropped.
+pub edit_drop_at : (bm : Bitmap) (i : ℕ) (e : ℕ × Container) (c' : Container) (x : ℕ)
+    → BitmapOk bm → WriterForm bm → get_elem? bm i ≡ Some e → e.0 ≡ key_of x
+    → values c' ≡ remove (low_of x) (values e.1) → length (values c') ≡ 0
+    → BitmapOk (take i (set bm i (e.0, c')) ++ drop (i + 1) (set bm i (e.0, c')))
+      × WriterForm (take i (set bm i (e.0, c')) ++ drop (i + 1) (set bm i (e.0, c')))
+      × (bitmap_values (take i (set bm i (e.0, c')) ++ drop (i + 1) (set bm i (e.0, c')))
+          ≡ remove x (bitmap_values bm))
+edit_drop_at bm i e c' x ok form found ke vc len0 =
+    let le : i ≤ i = omega in
+    let lt : i < i + 1 = omega in
+    let dd : take i (set bm i (e.0, c')) ++ drop (i + 1) (set bm i (e.0, c')) ≡ take i bm ++ drop (i + 1) bm =
+        ap (λ l. l ++ drop (i + 1) (set bm i (e.0, c'))) (take-set_of_le i bm i (e.0, c') le)
+        ∙ ap (λ l. take i bm ++ l) (drop-set_of_lt (i + 1) bm i (e.0, c') lt) in
+    let ok' = ok_remove_at bm i e.0 e.1 ok found in
+    let empty : values c' ≡ [] = is_nil (values c') len0 in
+    ( subst BitmapOk (sym dd) ok'
+    , subst WriterForm (sym dd) (form_remove_at bm i form)
+    , ap bitmap_values dd ∙ remove_drop bm i e.0 e.1 c' x ok found (sym ke) vc empty ok' )

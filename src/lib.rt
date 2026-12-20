@@ -7,6 +7,8 @@
 #![targets("x86_64-linux")]
 
 pub mod array;
+pub mod bitmap;
 pub mod bitset;
 pub mod container;
+pub mod merge;
 pub mod run;
