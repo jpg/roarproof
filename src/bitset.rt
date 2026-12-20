@@ -194,6 +194,17 @@ impl BitsetStore {
         BitsetStore { words, count }
     }
 
+    /// Sets every bit of word `k`, when every value is below the word's
+    /// first value.
+    pub(crate) fn fill_word(&mut self, k: usize)
+        requires { k < 1024 }
+        requires { specs.All (λ y. y < 64 * k) (specs.values self.old) }
+        ensures values { specs.values self.new ≡ specs.values self.old ++ specs.interval (64 * k) 64 }
+    {
+        self.words[k] = 18446744073709551615u64;
+        self.count += 64;
+    }
+
     /// The same store: the words copied one by one, and the count.
     pub(crate) fn copy(&self) -> BitsetStore
         ensures { result ≡ self.now }

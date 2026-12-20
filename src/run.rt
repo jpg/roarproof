@@ -355,11 +355,28 @@ impl RunStore {
         ArrayStore::from_sorted(self.to_vec())
     }
 
-    /// The same values as a bitset store, run by run.
+    /// The same values as a bitset store, run by run: a whole word at a time
+    /// where a run covers one, else a bit at a time.
     pub fn to_bitset(&self) -> BitsetStore
         ensures { specs.values result ≡ specs.values self.now }
     {
-        let vals = self.to_vec();
-        BitsetStore::from_sorted(&vals)
+        let mut out = BitsetStore::new();
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let end = s as u32 + l as u32 + 1;
+            let mut x = s as u32;
+            while x < end {
+                if x % 64 == 0 && x + 64 <= end {
+                    out.fill_word((x / 64) as usize);
+                    x += 64;
+                } else {
+                    out.insert(x as u16);
+                    x += 1;
+                }
+            }
+            i += 1;
+        }
+        out
     }
 }

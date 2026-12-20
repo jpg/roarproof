@@ -1,0 +1,239 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for building a bitset from runs a word at a time (task 06a, part 4,
+-- round 2): `BitsetStore::fill_word` sets all 64 bits of a word above every
+-- value, and `RunStore::to_bitset` uses it where a run covers a whole word.
+from RattleGenerated.Prelude use ThisTarget
+mod Fill ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, ltb, not, refl, take, true, ℕ, ⊤,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-fill_word-overflow_add-count-goal, bitset-impl-BitsetStore-fill_word-invariant_of-self-goal,
+    bitset-impl-BitsetStore-fill_word-returns-clause-values-goal,
+    run-impl-RunStore-to_bitset-loop-x-init-goal, run-impl-RunStore-to_bitset-fill_word-requires-goal,
+    run-impl-RunStore-to_bitset-cast-x-else-x-eq0-goal, run-impl-RunStore-to_bitset-loop-x-preserved-goal,
+    run-impl-RunStore-to_bitset-loop-i-preserved-goal, run-impl-RunStore-to_bitset-returns-goal
+from Rattle.roarproof.crate.proofs.AndLen use interval_next, run_fits, runs_next
+from Rattle.roarproof.crate.proofs.Search use starts_le
+from Rattle.roarproof.specs.Containers use RunsOk, interval, runs_values, values, words_values
+from Rattle.roarproof.specs.Lemmas.Convert use add_last
+from Rattle.roarproof.specs.Lemmas.Model use all_append
+from Rattle.roarproof.specs.Lemmas.Normalize use interval_append
+from native.List use get_elem?, take_of_length-le
+from std.List use append-nil, append_assoc
+from Rattle.roarproof.specs.Lemmas.Bits use bitset_contains
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all, interval_ascending, words_ascending
+from Rattle.roarproof.specs.Lemmas.Model use all_contains, all_mono, ascending_append, cardinality_below, contains_append, ext
+from Rattle.roarproof.specs.Lemmas.Normalize use contains_interval
+from Rattle.roarproof.specs.Lemmas.Runs use length_interval
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, contains
+from native.Bits use test_bit, test_bit-two-pow-sub-one
+from native.Bool use ltb-eq-true_iff
+from native.List use get_or, get_or-set-ne, get_or-set_same, length-append, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A word with every bit set.
+abbrev pub full_word : ℕ
+full_word = 18446744073709551615
+
+full_bit : (j : ℕ) → j < 64 → test_bit full_word j ≡ true
+full_bit j lt =
+    let e : full_word ≡ 2 ^ 64 - 1 = refl in
+    ap (λ m. test_bit m j) e ∙ test_bit-two-pow-sub-one 64 j ∙ (ltb-eq-true_iff j 64).1 lt
+
+-- Filling word `k`, when every value is below it, adds the word's 64 values.
+pub fill_values : (ws : List ℕ) (k : ℕ) → length ws ≡ 1024 → k < 1024 → All (λ y. y < 64 * k) (words_values 0 ws)
+    → words_values 0 (set ws k full_word) ≡ words_values 0 ws ++ interval (64 * k) 64
+fill_values ws k shape lt below =
+    let V = words_values 0 ws in
+    let I = interval (64 * k) 64 in
+    let ws2 = set ws k full_word in
+    let len2 : length ws2 ≡ length ws = length-set ws k full_word in
+    let ascR : Ascending (V ++ I) =
+        ascending_append V I (words_ascending 0 ws) (interval_ascending (64 * k) 64)
+          (all_mono (λ y. y < 64 * k) (λ x. All (λ y. x < y) I)
+            (λ x h. interval_all (λ y. x < y) (64 * k) 64 (λ y a b. omega only (h, a))) V below) in
+    ext (words_values 0 ws2) (V ++ I) (words_ascending 0 ws2) ascR (λ y.
+      let l = bitset_contains ws2 y in
+      let r = bitset_contains ws y in
+      let a = contains_append V I y in
+      let cases : (y / 64 ≡ k) ⊎ (y / 64 ≢ k) = omega in
+      elim cases [
+        inl same ↦
+          let got : get_or ws2 (y / 64) 0 ≡ full_word =
+              ap (λ i. get_or ws2 i 0) same ∙ get_or-set_same ws k full_word 0 (omega only (shape, lt)) in
+          let tb : test_bit full_word (y % 64) ≡ true = full_bit (y % 64) (omega) in
+          let t2 : ltb y (64 * length ws2) ≡ true = (ltb-eq-true_iff y (64 * length ws2)).1 (omega only (same, len2, shape, lt)) in
+          let ci : contains I y ≡ true = contains_interval (64 * k) 64 y (omega only (same)) (omega only (same)) in
+          grind only (l, a, got, tb, t2, ci)
+      | inr other ↦
+          let got : get_or ws2 (y / 64) 0 ≡ get_or ws (y / 64) 0 =
+              get_or-set-ne ws k (y / 64) full_word 0 (λ e. other (sym e)) in
+          let ci : contains I y ≡ false =
+              elim (contains I y) as (λ b. contains I y ≡ b → b ≡ false) [
+                true ↦ λ h.
+                  let rg = all_contains (λ z. (64 * k ≤ z) × (z < 64 * k + 64)) I y
+                      (interval_all (λ z. (64 * k ≤ z) × (z < 64 * k + 64)) (64 * k) 64 (λ z p q. (p, q))) h in
+                  absurd (omega only (rg, other))
+              | false ↦ λ _. refl
+              ] refl in
+          grind only (l, r, a, len2, got, ci)
+      ])
+
+-- BitsetStore::fill_word
+
+pub bitset-impl-BitsetStore-fill_word-overflow_add-count {𝓁} : bitset-impl-BitsetStore-fill_word-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-fill_word-overflow_add-count known =
+    let ws = known.fields_of-self.words in
+    let k = known.args.k in
+    let olds : values known.args.self.old ≡ words_values 0 ws = ap values known.fields_of-self.is in
+    let below : All (λ y. y < 64 * k) (words_values 0 ws) = subst (All (λ y. y < 64 * k)) olds known.requires.unnamed-2 in
+    let card = cardinality_below (64 * k) (words_values 0 ws) (words_ascending 0 ws, below) in
+    omega only (card, known.invariant_of-self.counted, known.requires.unnamed-1)
+
+new_words : (ws new : List ℕ) (k : ℕ) → new ≡ set ws k full_word → length ws ≡ 1024 → k < 1024
+    → All (λ y. y < 64 * k) (words_values 0 ws) → words_values 0 new ≡ words_values 0 ws ++ interval (64 * k) 64
+new_words ws new k e shape lt below = ap (words_values 0) e ∙ fill_values ws k shape lt below
+
+pub bitset-impl-BitsetStore-fill_word-invariant_of-self {𝓁} : bitset-impl-BitsetStore-fill_word-invariant_of-self-goal {𝓁}
+bitset-impl-BitsetStore-fill_word-invariant_of-self known =
+    let ws = known.fields_of-self.words in
+    let k = known.args.k in
+    let inv = known.invariant_of-self in
+    let olds : values known.args.self.old ≡ words_values 0 ws = ap values known.fields_of-self.is in
+    let below : All (λ y. y < 64 * k) (words_values 0 ws) = subst (All (λ y. y < 64 * k)) olds known.requires.unnamed-2 in
+    let new : known.borrow-deref_mut.new ≡ set ws k full_word =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let vals = new_words ws known.borrow-deref_mut.new k new inv.shape known.requires.unnamed-1 below in
+    let lens = ap length vals ∙ length-append (words_values 0 ws) (interval (64 * k) 64)
+        ∙ ap (λ n. length (words_values 0 ws) + n) (length_interval (64 * k) 64) in
+    record {
+      shape = ap length new ∙ length-set ws k full_word ∙ inv.shape;
+      counted = let c = inv.counted in omega only (c, lens);
+    }
+
+pub bitset-impl-BitsetStore-fill_word-returns-clause-values {𝓁}
+    : bitset-impl-BitsetStore-fill_word-returns-clause-values-goal {𝓁}
+bitset-impl-BitsetStore-fill_word-returns-clause-values known =
+    let ws = known.fields_of-self.words in
+    let k = known.args.k in
+    let olds : values known.args.self.old ≡ words_values 0 ws = ap values known.fields_of-self.is in
+    let below : All (λ y. y < 64 * k) (words_values 0 ws) = subst (All (λ y. y < 64 * k)) olds known.requires.unnamed-2 in
+    let new : known.borrow-deref_mut.new ≡ set ws k full_word =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let vals = new_words ws known.borrow-deref_mut.new k new known.invariant_of-self.shape known.requires.unnamed-1 below in
+    ap values known.end-self ∙ vals ∙ ap (λ l. l ++ interval (64 * k) 64) (sym olds)
+
+-- RunStore::to_bitset
+
+-- The runs before run `i` lie below its start.
+pub prefix_below : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → All (λ y. y < r.0) (runs_values (take i rs))
+prefix_below [] i r ok found = absurd (grind only (found))
+prefix_below (h ∷ t) zero r ok found = tt
+prefix_below (h ∷ t) (suc j) r ok found =
+    let lt : h.0 + h.1 < r.0 = starts_le (h.0 + h.1) t j r ok.2 ok.1 found in
+    all_append (λ y. y < r.0) (interval h.0 (suc h.1)) (runs_values (take j t))
+      (interval_all (λ y. y < r.0) h.0 (suc h.1) (λ y a b. omega only (lt, b)))
+      (prefix_below t j r ok.2 found)
+
+-- Everything so far lies below `x`.
+below_x : (P : List ℕ) (s x : ℕ) → All (λ y. y < s) P → s ≤ x → All (λ y. y < x) (P ++ interval s (x - s))
+below_x P s x hp le =
+    all_append (λ y. y < x) P (interval s (x - s))
+      (all_mono (λ y. y < s) (λ y. y < x) (λ y h. omega only (h, le)) P hp)
+      (interval_all (λ y. y < x) s (x - s) (λ y a b. omega only (b, le)))
+
+pub run-impl-RunStore-to_bitset-loop-x-init {𝓁} : run-impl-RunStore-to_bitset-loop-x-init-goal {𝓁}
+run-impl-RunStore-to_bitset-loop-x-init known =
+    let s = known.element-value.value.0 in
+    let P = runs_values (take known.loop-i.i known.fields_of-self.runs) in
+    let e : 0 ≡ known.x.result - s = omega only (known.x.is) in
+    (omega only (known.x.is), omega only (known.x.is),
+     known.loop-i.invariant.1 ∙ sym (append-nil P) ∙ ap (λ n. P ++ interval s n) e)
+
+pub run-impl-RunStore-to_bitset-fill_word-requires {𝓁} : run-impl-RunStore-to_bitset-fill_word-requires-goal {𝓁}
+run-impl-RunStore-to_bitset-fill_word-requires known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let s = r.0 in
+    let x = known.loop-x.x in
+    let inv = known.loop-x.invariant in
+    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
+    let P = runs_values (take known.loop-i.i rs) in
+    let low = below_x P s x (prefix_below rs known.loop-i.i r known.invariant_of-self.ok found) inv.0 in
+    let e : x ≡ 64 * (x / 64) = omega only (known.if-x-eq0.is) in
+    record {
+      unnamed-1 = omega only (fits, known.if-x-end.is, known.end.is);
+      unnamed-2 = subst (λ m. All (λ y. y < m) (values known.loop-x.out)) e
+        (subst (All (λ y. y < x)) (sym inv.2) low);
+    }
+
+pub run-impl-RunStore-to_bitset-cast-x-else-x-eq0 {𝓁} : run-impl-RunStore-to_bitset-cast-x-else-x-eq0-goal {𝓁}
+run-impl-RunStore-to_bitset-cast-x-else-x-eq0 known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
+    omega only (fits, known.loop-x-test.is, known.end.is)
+
+pub run-impl-RunStore-to_bitset-loop-x-preserved {𝓁} : run-impl-RunStore-to_bitset-loop-x-preserved-goal {𝓁}
+run-impl-RunStore-to_bitset-loop-x-preserved known =
+    let rs = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let s = r.0 in
+    let x = known.loop-x.x in
+    let out = known.loop-x.out in
+    let inv = known.loop-x.invariant in
+    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let P = runs_values (take known.loop-i.i rs) in
+    let I = interval s (x - s) in
+    elim known.after-if-x-eq0.branch [
+      inl way ↦
+        let e1 : 64 * (x / 64) ≡ s + (x - s) = omega only (way.if-x-eq0.is, inv.0) in
+        let e2 : (x - s) + 64 ≡ known.after-if-x-eq0.x - s = omega only (way.x-is, way.x-2.is, inv.0) in
+        (omega only (way.x-is, way.x-2.is, inv.0), omega only (way.x-is, way.x-2.is, way.if-x-end.is, known.end.is),
+         ap values way.out-is ∙ way.fill_word.ensures.values
+         ∙ ap (λ L. L ++ interval (64 * (x / 64)) 64) inv.2
+         ∙ append_assoc P I (interval (64 * (x / 64)) 64)
+         ∙ ap (λ c. P ++ (I ++ interval c 64)) e1
+         ∙ ap (λ L. P ++ L) (sym (interval_append s (x - s) 64))
+         ∙ ap (λ n. P ++ interval s n) e2)
+    | inr way ↦
+        let low = below_x P s x (prefix_below rs known.loop-i.i r known.invariant_of-self.ok found) inv.0 in
+        let low2 : All (λ y. y < x) (values out) = subst (All (λ y. y < x)) (sym inv.2) low in
+        let e1 : [ x ] ≡ [ s + (x - s) ] = ap (λ c. [ c ]) (omega only (inv.0)) in
+        let e2 : (x - s) + 1 ≡ known.after-if-x-eq0.x - s = omega only (way.x-is, way.x-2.is, inv.0) in
+        (omega only (way.x-is, way.x-2.is, inv.0), omega only (way.x-is, way.x-2.is, known.loop-x-test.is, known.end.is),
+         ap values way.out-is ∙ way.insert.ensures.values ∙ add_last x (values out) low2
+         ∙ ap (λ L. L ++ [ x ]) inv.2
+         ∙ append_assoc P I [ x ]
+         ∙ ap (λ L. P ++ (I ++ L)) e1
+         ∙ ap (λ L. P ++ L) (sym (interval_next s (x - s)))
+         ∙ ap (λ n. P ++ interval s n) e2)
+    ]
+
+pub run-impl-RunStore-to_bitset-loop-i-preserved {𝓁} : run-impl-RunStore-to_bitset-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-to_bitset-loop-i-preserved known =
+    let rs = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let r = known.element-value.value in
+    let inv = known.loop-x.invariant in
+    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let full : known.loop-x.x - r.0 ≡ suc r.1 = omega only (known.loop-x-test.is, known.end.is, inv.0, inv.1) in
+    let bound : i + 1 ≤ length rs = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    rw known.i.is
+      (bound,
+       inv.2 ∙ ap (λ n. runs_values (take i rs) ++ interval r.0 n) full ∙ sym (runs_next rs i r found))
+
+pub run-impl-RunStore-to_bitset-returns {𝓁} : run-impl-RunStore-to_bitset-returns-goal {𝓁}
+run-impl-RunStore-to_bitset-returns known =
+    let rs = known.fields_of-self.runs in
+    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    known.loop-i.invariant.1
+    ∙ ap runs_values (take_of_length-le rs (omega only (known.loop-i-test.is, known.len.ensures.value)))
+    ∙ sym same

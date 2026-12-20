@@ -266,6 +266,14 @@ pub from Rattle.roarproof.crate.proofs.RunCount use
     run-impl-RunStore-and_len_runs-overflow_sub-total, run-impl-RunStore-and_len_runs-overflow_add-total,
     run-impl-RunStore-and_len_runs-loop-i-preserved, run-impl-RunStore-and_len_runs-returns
 
+pub mod Fill
+pub from Rattle.roarproof.crate.proofs.Fill use
+    bitset-impl-BitsetStore-fill_word-overflow_add-count, bitset-impl-BitsetStore-fill_word-invariant_of-self,
+    bitset-impl-BitsetStore-fill_word-returns-clause-values,
+    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-fill_word-requires,
+    run-impl-RunStore-to_bitset-cast-x-else-x-eq0, run-impl-RunStore-to_bitset-loop-x-preserved,
+    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,
