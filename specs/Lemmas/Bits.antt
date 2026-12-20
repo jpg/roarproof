@@ -1,0 +1,221 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `words_values` makes of one bit, for the bitset store: value `y` is in
+-- the words when bit `y % 64` of word `y / 64` is set, and setting or clearing
+-- that bit adds or removes `y`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false, inl, inr,
+    leb, length, ltb, not, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.specs.Containers use word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Containers use word_all, words_all, words_ascending
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_contains, ascending_add, ascending_filter, contains_add, contains_append, contains_remove,
+    eqb_self, ext
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, filter, remove
+from native.Bits use test_bit, test_bit-bit_or, test_bit-bit_xor, test_bit-suc, test_bit-two-pow, test_bit-zero
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff,
+    ltb-eq-true_iff
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length-set, replicate, set
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Bool use false≢true
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One bit's worth of values: `[ b ]` or nothing.
+single_contains : (c : Bool) (b y : ℕ) → contains (cond c [ b ] []) y ≡ (c && eqb y b)
+single_contains true b y = grind
+single_contains false b y = refl
+
+-- A word holds only values in its range.
+pub word_range : (base w n y : ℕ) → contains (word_values base w n) y ≡ true → (base ≤ y) × (y < base + n)
+word_range base w n y h =
+    all_contains (λ z. (base ≤ z) × (z < base + n)) (word_values base w n) y
+      (word_all (λ z. (base ≤ z) × (z < base + n)) base w n (λ z ge lt. (ge, lt))) h
+
+pub word_out : (base w n y : ℕ) → ((base ≤ y) × (y < base + n) → ⊥) → contains (word_values base w n) y ≡ false
+word_out base w n y out = elim (contains (word_values base w n) y) as (λ b. contains (word_values base w n) y ≡ b → b ≡ false) [
+    true ↦ λ h. absurd (out (word_range base w n y h))
+  | false ↦ λ _. refl
+  ] refl
+
+pub word_in : (base w n y : ℕ) → base ≤ y → y < base + n
+    → contains (word_values base w n) y ≡ test_bit w (y - base)
+word_in base w zero y ge lt = absurd (omega)
+word_in base w (suc n) y ge lt =
+    let split = contains_append (cond (eqb (w % 2) 1) [ base ] []) (word_values (suc base) (w / 2) n) y in
+    let first = single_contains (eqb (w % 2) 1) base y in
+    let cases : (y ≡ base) ⊎ (base < y) = omega in
+    elim cases [
+      inl same ↦
+        let rest : contains (word_values (suc base) (w / 2) n) y ≡ false =
+            word_out (suc base) (w / 2) n y (λ r. let a = r.0 in omega) in
+        let bit : test_bit w (y - base) ≡ eqb (w % 2) 1 =
+            ap (test_bit w) (omega only (same)) ∙ test_bit-zero w in
+        let yb : eqb y base ≡ true = (eqb-eq-true_iff y base).1 same in
+        grind only (split, first, rest, bit, yb)
+    | inr above ↦
+        let rest : contains (word_values (suc base) (w / 2) n) y ≡ test_bit (w / 2) (y - suc base) =
+            word_in (suc base) (w / 2) n y (omega) (omega) in
+        let bit : test_bit w (y - base) ≡ test_bit (w / 2) (y - suc base) =
+            ap (test_bit w) (omega only (above)) ∙ test_bit-suc w (y - suc base) in
+        let yb : eqb y base ≡ false = (eqb-eq-false_iff y base).1 (λ e. omega) in
+        grind only (split, first, rest, bit, yb)
+    ]
+
+-- The words hold only values in their range.
+pub words_range : (base : ℕ) (ws : List ℕ) (y : ℕ) → contains (words_values base ws) y ≡ true
+    → (base ≤ y) × (y < base + 64 * length ws)
+words_range base ws y h =
+    all_contains (λ z. (base ≤ z) × (z < base + 64 * length ws)) (words_values base ws) y
+      (words_all (λ z. (base ≤ z) × (z < base + 64 * length ws)) base ws (λ z ge lt. (ge, lt))) h
+
+pub words_in : (base : ℕ) (ws : List ℕ) (y : ℕ) → base ≤ y → y < base + 64 * length ws
+    → contains (words_values base ws) y ≡ test_bit (get_or ws ((y - base) / 64) 0) ((y - base) % 64)
+words_in base [] y ge lt = absurd (omega)
+words_in base (w ∷ rest) y ge lt =
+    let split = contains_append (word_values base w 64) (words_values (base + 64) rest) y in
+    let cases : (y < base + 64) ⊎ (base + 64 ≤ y) = omega in
+    elim cases [
+      inl low ↦
+        let here : contains (word_values base w 64) y ≡ test_bit w (y - base) = word_in base w 64 y ge low in
+        let later : contains (words_values (base + 64) rest) y ≡ false =
+            elim (contains (words_values (base + 64) rest) y)
+              as (λ b. contains (words_values (base + 64) rest) y ≡ b → b ≡ false) [
+                true ↦ λ h. let r = words_range (base + 64) rest y h in absurd (omega)
+              | false ↦ λ _. refl
+              ] refl in
+        let k : (y - base) / 64 ≡ 0 = omega in
+        let j : (y - base) % 64 ≡ y - base = omega in
+        let word : get_or (w ∷ rest) ((y - base) / 64) 0 ≡ w = ap (λ i. get_or (w ∷ rest) i 0) k in
+        let bit : test_bit (get_or (w ∷ rest) ((y - base) / 64) 0) ((y - base) % 64) ≡ test_bit w (y - base) =
+            ap (λ v. test_bit v ((y - base) % 64)) word ∙ ap (test_bit w) j in
+        grind only (split, here, later, bit)
+    | inr high ↦
+        let here : contains (word_values base w 64) y ≡ false = word_out base w 64 y (λ r. let a = r.1 in omega) in
+        let later = words_in (base + 64) rest y high (omega) in
+        let k : (y - base) / 64 ≡ suc ((y - (base + 64)) / 64) = omega in
+        let j : (y - base) % 64 ≡ (y - (base + 64)) % 64 = omega in
+        let word : get_or (w ∷ rest) ((y - base) / 64) 0 ≡ get_or rest ((y - (base + 64)) / 64) 0 =
+            ap (λ i. get_or (w ∷ rest) i 0) k in
+        let bit : test_bit (get_or (w ∷ rest) ((y - base) / 64) 0) ((y - base) % 64)
+              ≡ test_bit (get_or rest ((y - (base + 64)) / 64) 0) ((y - (base + 64)) % 64) =
+            ap (λ v. test_bit v ((y - base) % 64)) word ∙ ap (test_bit (get_or rest ((y - (base + 64)) / 64) 0)) j in
+        grind only (split, here, later, bit)
+    ]
+
+-- Membership in a bitset's words, from 0.
+pub bitset_contains : (ws : List ℕ) (y : ℕ)
+    → contains (words_values 0 ws) y ≡ (ltb y (64 * length ws) && test_bit (get_or ws (y / 64) 0) (y % 64))
+bitset_contains ws y =
+    let cases : (y < 64 * length ws) ⊎ (64 * length ws ≤ y) = omega in
+    elim cases [
+      inl lt ↦
+        let inside = words_in 0 ws y (omega) (omega) in
+        let sub : y - 0 ≡ y = omega in
+        let same : contains (words_values 0 ws) y ≡ test_bit (get_or ws (y / 64) 0) (y % 64) =
+            inside ∙ ap (λ z. test_bit (get_or ws (z / 64) 0) (z % 64)) sub in
+        let t : ltb y (64 * length ws) ≡ true = (ltb-eq-true_iff y (64 * length ws)).1 lt in
+        grind only (same, t)
+    | inr ge ↦
+        let out : contains (words_values 0 ws) y ≡ false =
+            elim (contains (words_values 0 ws) y) as (λ b. contains (words_values 0 ws) y ≡ b → b ≡ false) [
+                true ↦ λ h. let r = words_range 0 ws y h in absurd (omega)
+              | false ↦ λ _. refl
+              ] refl in
+        let f : ltb y (64 * length ws) ≡ false = (ltb-eq-false_iff y (64 * length ws)).1 ge in
+        grind only (out, f)
+    ]
+
+-- The member test that the code makes: one bit of the word that it reads.
+pub bitset_member : (ws : List ℕ) (y w : ℕ) → get_elem? ws (y / 64) ≡ Some w
+    → contains (words_values 0 ws) y ≡ test_bit w (y % 64)
+bitset_member ws y w found =
+    let below : y / 64 < length ws = at_bound ws (y / 64) found in
+    let word : get_or ws (y / 64) 0 ≡ w = grind only (found, get_elem?-eq-get_or ws 0 below) in
+    let t : ltb y (64 * length ws) ≡ true = (ltb-eq-true_iff y (64 * length ws)).1 (omega) in
+    grind only (bitset_contains ws y, word, t)
+
+-- Setting the bit of `x` adds `x`.
+pub set_bit_values : (ws : List ℕ) (x : ℕ) → x < 64 * length ws
+    → words_values 0 (set ws (x / 64) (bit_or (get_or ws (x / 64) 0) (2 ^ (x % 64)))) ≡ add x (words_values 0 ws)
+set_bit_values ws x lt =
+    let k = x / 64 in
+    let w = get_or ws k 0 in
+    let ws2 = set ws k (bit_or w (2 ^ (x % 64))) in
+    let len : length ws2 ≡ length ws = length-set ws k (bit_or w (2 ^ (x % 64))) in
+    ext (words_values 0 ws2) (add x (words_values 0 ws)) (words_ascending 0 ws2)
+      (ascending_add x (words_values 0 ws) (words_ascending 0 ws))
+      (λ y.
+        let l = bitset_contains ws2 y in
+        let r = bitset_contains ws y in
+        let a = contains_add x (words_values 0 ws) y in
+        let cases : (y / 64 ≡ k) ⊎ (y / 64 ≢ k) = omega in
+        elim cases [
+          inl same ↦
+            let klt : k < length ws = omega in
+            let got : get_or ws2 (y / 64) 0 ≡ bit_or w (2 ^ (x % 64)) =
+                ap (λ i. get_or ws2 i 0) same ∙ get_or-set_same ws k (bit_or w (2 ^ (x % 64))) 0 klt in
+            let wy : get_or ws (y / 64) 0 ≡ w = ap (λ i. get_or ws i 0) same in
+            let bits = test_bit-bit_or w (2 ^ (x % 64)) (y % 64) in
+            let two = test_bit-two-pow (x % 64) (y % 64) in
+            let yx : eqb (y % 64) (x % 64) ≡ eqb y x = grind (eqb-eq-true_iff, eqb-eq-false_iff) in
+            let t : ltb y (64 * length ws) ≡ true = (ltb-eq-true_iff y (64 * length ws)).1 (omega) in
+            let t2 : ltb y (64 * length ws2) ≡ true = (ltb-eq-true_iff y (64 * length ws2)).1 (omega) in
+            grind only (l, r, a, got, wy, bits, two, yx, t, t2)
+        | inr other ↦
+            let got : get_or ws2 (y / 64) 0 ≡ get_or ws (y / 64) 0 =
+                get_or-set-ne ws k (y / 64) (bit_or w (2 ^ (x % 64))) 0 (λ e. other (sym e)) in
+            let yx : eqb y x ≡ false = (eqb-eq-false_iff y x).1 (λ e. other (ap (λ z. z / 64) e)) in
+            grind only (l, r, a, len, got, yx)
+        ])
+
+-- Flipping the bit of `x`, when it is set, removes `x`.
+pub clear_bit_values : (ws : List ℕ) (x : ℕ) → x < 64 * length ws
+    → test_bit (get_or ws (x / 64) 0) (x % 64) ≡ true
+    → words_values 0 (set ws (x / 64) (bit_xor (get_or ws (x / 64) 0) (2 ^ (x % 64)))) ≡ remove x (words_values 0 ws)
+clear_bit_values ws x lt set_before =
+    let k = x / 64 in
+    let w = get_or ws k 0 in
+    let ws2 = set ws k (bit_xor w (2 ^ (x % 64))) in
+    let len : length ws2 ≡ length ws = length-set ws k (bit_xor w (2 ^ (x % 64))) in
+    ext (words_values 0 ws2) (remove x (words_values 0 ws)) (words_ascending 0 ws2)
+      (ascending_filter (λ z. not (eqb z x)) (words_values 0 ws) (words_ascending 0 ws))
+      (λ y.
+        let l = bitset_contains ws2 y in
+        let r = bitset_contains ws y in
+        let a = contains_remove x (words_values 0 ws) y in
+        let cases : (y / 64 ≡ k) ⊎ (y / 64 ≢ k) = omega in
+        elim cases [
+          inl same ↦
+            let klt : k < length ws = omega in
+            let got : get_or ws2 (y / 64) 0 ≡ bit_xor w (2 ^ (x % 64)) =
+                ap (λ i. get_or ws2 i 0) same ∙ get_or-set_same ws k (bit_xor w (2 ^ (x % 64))) 0 klt in
+            let wy : get_or ws (y / 64) 0 ≡ w = ap (λ i. get_or ws i 0) same in
+            let bits = test_bit-bit_xor w (2 ^ (x % 64)) (y % 64) in
+            let two = test_bit-two-pow (x % 64) (y % 64) in
+            let yx : eqb (y % 64) (x % 64) ≡ eqb y x = grind (eqb-eq-true_iff, eqb-eq-false_iff) in
+            let at_x : (y ≡ x) → test_bit w (y % 64) ≡ true = λ e. ap (λ z. test_bit w (z % 64)) e ∙ set_before in
+            grind (l, r, a, len, got, wy, bits, two, yx, at_x)
+        | inr other ↦
+            let got : get_or ws2 (y / 64) 0 ≡ get_or ws (y / 64) 0 =
+                get_or-set-ne ws k (y / 64) (bit_xor w (2 ^ (x % 64))) 0 (λ e. other (sym e)) in
+            let yx : eqb y x ≡ false = (eqb-eq-false_iff y x).1 (λ e. other (ap (λ z. z / 64) e)) in
+            grind only (l, r, a, len, got, yx)
+        ])
+
+-- Words that are all zero hold nothing.
+word_zero : (base n : ℕ) → word_values base 0 n ≡ []
+word_zero base zero = refl
+word_zero base (suc n) = word_zero (suc base) n
+
+pub words_zero : (base n : ℕ) → words_values base (replicate n 0) ≡ []
+unfolding replicate
+words_zero base zero = refl
+words_zero base (suc n) = ap (λ l. l ++ words_values (base + 64) (replicate n 0)) (word_zero base 64) ∙ words_zero (base + 64) n
+
+-- 1,024 words hold a well-formed set of 16-bit values.
+pub words_wf : (ws : List ℕ) → length ws ≡ 1024 → WellFormed 65536 (words_values 0 ws)
+words_wf ws len = (words_ascending 0 ws, words_all (λ y. y < 65536) 0 ws (λ y ge lt. omega))
