@@ -1,0 +1,199 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The direct encoder's shortcuts (task 06b, part 3). Strictly increasing IDs
+-- grow by at least one a step, so:
+--
+-- * a block whose last ID is its first plus its count less one has no gap:
+--   it is an interval, and one run (`no_gap_runs`), found from two reads;
+-- * a block holds at most 65,536 IDs, and its end is the first ID at or above
+--   the next multiple of 65,536, which a binary search finds (`asc_gap`,
+--   `range_all`);
+-- * a block of one run is an interval, whose one run needs no scan
+--   (`one_run_interval`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, ltb, refl, take, true, ℕ, ⊤,
+    ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.roarproof.specs.PlanLemmas use starts_key
+from Rattle.roarproof.specs.Containers use interval
+from Rattle.roarproof.specs.Lemmas.Model use by_cond
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count, run_count_interval, starts_with
+from Rattle.roarproof.specs.Model use All, Ascending
+from Rattle.roarproof.specs.Plan use low_parts, maximal_runs
+from Rattle.roarproof.specs.EncoderFacts use all_at, at_drop_at, items_all, none_some_n, some_inj_n
+from Rattle.roarproof.specs.EncoderRuns use mr_interval
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop_of_length-le, get_elem?, length-drop, length-take_of_le
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Indices
+
+pub some_lt_n : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → i < length l
+some_lt_n [] i v e = absurd (none_some_n v e)
+some_lt_n (x ∷ rest) zero v e = omega
+some_lt_n (x ∷ rest) (suc i) v e = let h = some_lt_n rest i v e in omega
+
+pub elem_at : (l : List ℕ) (i : ℕ) → i < length l → (x : ℕ) × (get_elem? l i ≡ Some x)
+elem_at [] i lt = absurd (omega)
+elem_at (a ∷ rest) zero lt = (a, refl)
+elem_at (a ∷ rest) (suc i) lt = elem_at rest i (omega)
+
+pub split_lt : (q l : ℕ) → (q < l) ⊎ (l ≤ q)
+split_lt q l =
+    elim (ltb q l) as (λ c. ltb q l ≡ c → (q < l) ⊎ (l ≤ q)) [
+      true ↦ λ e. inl ((ltb-eq-true_iff q l).0 e)
+    | false ↦ λ e. inr ((ltb-eq-false_iff q l).0 e)
+    ] refl
+
+pub all_take : (P : ℕ → Type 0) (m : ℕ) (L : List ℕ) → All P L → All P (take m L)
+all_take P zero L h = tt
+all_take P (suc m) [] h = tt
+all_take P (suc m) (a ∷ rest) h = (h.0, all_take P m rest h.1)
+
+pub asc_take : (m : ℕ) (L : List ℕ) → Ascending L → Ascending (take m L)
+asc_take zero L h = tt
+asc_take (suc m) [] h = tt
+asc_take (suc m) (a ∷ rest) h = (all_take (λ y. a < y) m rest h.0, asc_take m rest h.1)
+
+-- Where the next block starts: the ID at `j`, if any, is past key `k`.
+pub apart_of : (l : List ℕ) (j k : ℕ) → ((v : ℕ) → get_elem? l j ≡ Some v → (k + 1) * 65536 ≤ v)
+    → starts_key k (drop j l) ≡ false
+apart_of [] j k h = ap (starts_key k) (drop_of_length-le [] (omega))
+apart_of (a ∷ rest) zero k h =
+    let ge = h a refl in
+    (eqb-eq-false_iff (a / 65536) k).1 (λ p. absurd (omega only (p, ge)))
+apart_of (a ∷ rest) (suc j) k h = apart_of rest j k h
+
+-- The block that starts at `s` has key `k`.
+abbrev pub KeyAt : List ℕ → ℕ → ℕ → Type 0
+KeyAt ids s k = (v : ℕ) → get_elem? ids s ≡ Some v → v / 65536 ≡ k
+
+-- What pass 1 learns of the block of key `k` that starts at `s`: it ends at
+-- `j`, and has `r` runs.
+abbrev pub BlockAt : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+BlockAt ids s k j r = ((s < j) × (j ≤ length ids)) × All (λ y. y / 65536 ≡ k) (take (j - s) (drop s ids))
+    × (starts_key k (drop j ids) ≡ false) × (r ≡ run_count (take (j - s) (low_parts (drop s ids))))
+
+pub block_at : (ids : List ℕ) (s k j r j2 r2 : ℕ) → j ≡ j2 → r ≡ r2 → ((s < j2) × (j2 ≤ length ids))
+    → All (λ y. y / 65536 ≡ k) (take (j2 - s) (drop s ids)) → starts_key k (drop j2 ids) ≡ false
+    → r2 ≡ run_count (take (j2 - s) (low_parts (drop s ids))) → BlockAt ids s k j r
+block_at ids s k j r j2 r2 ej er rg ks ap rs =
+    subst (λ q. BlockAt ids s k q r) (sym ej) (subst (λ p. BlockAt ids s k j2 p) (sym er) (rg, ks, ap, rs))
+
+-- Strictly increasing values grow by at least one a step.
+pub asc_gap : (L : List ℕ) (p q x y : ℕ) → Ascending L → p ≤ q → get_elem? L p ≡ Some x
+    → get_elem? L q ≡ Some y → x + (q - p) ≤ y
+asc_gap [] p q x y asc le ex ey = absurd (none_some_n x ex)
+asc_gap (a ∷ rest) zero zero x y asc le ex ey =
+    let a1 = some_inj_n a x ex in
+    let a2 = some_inj_n a y ey in
+    omega
+asc_gap (a ∷ []) zero (suc q) x y asc le ex ey = absurd (none_some_n y ey)
+asc_gap (a ∷ (b ∷ r)) zero (suc q) x y asc le ex ey =
+    let ax = some_inj_n a x ex in
+    let ab = asc.0.0 in
+    let by = asc_gap (b ∷ r) zero q b y asc.1 (omega) refl ey in
+    omega
+asc_gap (a ∷ rest) (suc p) zero x y asc le ex ey = absurd (omega)
+asc_gap (a ∷ rest) (suc p) (suc q) x y asc le ex ey =
+    let h = asc_gap rest p q x y asc.1 (omega) ex ey in
+    omega
+
+-- What holds at each index from `s` to `s + m` holds of that slice.
+pub range_all : (P : ℕ → Type 0) (l : List ℕ) (s m : ℕ) → s + m ≤ length l
+    → ((q v : ℕ) → s ≤ q → q < s + m → get_elem? l q ≡ Some v → P v) → All P (take m (drop s l))
+range_all P l s m le h =
+    let D = drop s l in
+    let ld = length-drop s l in
+    let lt : length (take m D) ≡ m = length-take_of_le m D (omega only (le, ld)) in
+    items_all P (take m D)
+      (λ q v e.
+        let qm = some_lt_n (take m D) q v e in
+        let inD : get_elem? D q ≡ Some v = sym (at_take D m q (omega only (qm, lt))) ∙ e in
+        h (s + q) v (omega) (omega only (qm, lt)) (sym (at_drop_at l s q) ∙ inD))
+
+-- No gap
+
+-- A strictly increasing list whose last value is its first plus its length
+-- less one is an interval.
+pub gapless : (x : ℕ) (L : List ℕ) (z : ℕ) → Ascending (x ∷ L) → get_elem? (x ∷ L) (length L) ≡ Some z
+    → z ≡ x + length L → x ∷ L ≡ interval x (suc (length L))
+gapless x [] z asc e h = refl
+gapless x (y ∷ L) z asc e h =
+    let xy = asc.0.0 in
+    let yz = asc_gap (y ∷ L) zero (length L) y z asc.1 (omega) refl e in
+    let ys : y ≡ suc x = omega in
+    let rec = gapless y L z asc.1 e (omega) in
+    ap (λ l. x ∷ l) (rec ∙ ap (λ a. interval a (suc (length L))) ys)
+
+-- The low parts of an interval inside one block.
+pub low_interval : (x m : ℕ) → x % 65536 + m ≤ 65536 → low_parts (interval x m) ≡ interval (x % 65536) m
+low_interval x zero le = refl
+low_interval x (suc zero) le = refl
+low_interval x (suc (suc m)) le =
+    let nx : (suc x) % 65536 ≡ suc (x % 65536) = omega in
+    ap (λ l. x % 65536 ∷ l) (low_interval (suc x) (suc m) (omega) ∙ ap (λ a. interval a (suc m)) nx)
+
+pub interval_one_run : (lo l : ℕ) → run_count (interval lo (suc l)) ≡ 1
+interval_one_run lo l =
+    ap run_count (sym (append-nil (interval lo (suc l)))) ∙ run_count_interval lo l [] refl
+
+-- The shortcut of pass 1: a block of `m` strictly increasing IDs of one key
+-- whose last is its first plus `m - 1` has one run.
+pub no_gap_runs : (B : List ℕ) (m x z k : ℕ) → Ascending B → length B ≡ m → 0 < m
+    → get_elem? B 0 ≡ Some x → get_elem? B (m - 1) ≡ Some z → z ≡ x + (m - 1)
+    → All (λ y. y / 65536 ≡ k) B → run_count (low_parts B) ≡ 1
+no_gap_runs [] m x z k asc len pos ex ez h keys = absurd (none_some_n x ex)
+no_gap_runs (a ∷ L) m x z k asc len pos ex ez h keys =
+    let ax = some_inj_n a x ex in
+    let lm : length L ≡ m - 1 = omega only (len) in
+    let ez2 : get_elem? (a ∷ L) (length L) ≡ Some z = ap (get_elem? (a ∷ L)) lm ∙ ez in
+    let I = gapless a L z asc ez2 (omega only (ax, h, lm)) in
+    let kz : z / 65536 ≡ k = all_at (λ y. y / 65536 ≡ k) (a ∷ L) (m - 1) z keys ez in
+    let ka : a / 65536 ≡ k = keys.0 in
+    let fit : a % 65536 + suc (length L) ≤ 65536 = omega only (kz, ka, ax, h, lm) in
+    ap (λ l. run_count (low_parts l)) I
+    ∙ ap run_count (low_interval a (suc (length L)) fit)
+    ∙ interval_one_run (a % 65536) (length L)
+
+-- One run
+
+pub rc_pos : (b : ℕ) (r : List ℕ) → 1 ≤ run_count (b ∷ r)
+rc_pos b [] = omega
+rc_pos b (c ∷ r) =
+    by_cond (λ v. 1 ≤ v) (eqb c (suc b)) (run_count (c ∷ r)) (suc (run_count (c ∷ r)))
+      (λ _. rc_pos c r) (λ _. omega)
+
+-- A strictly increasing list of one run is the interval from its first value.
+pub one_run_interval : (L : List ℕ) (x : ℕ) → Ascending L → run_count L ≡ 1 → get_elem? L 0 ≡ Some x
+    → L ≡ interval x (length L)
+one_run_interval [] x asc rc e = absurd (none_some_n x e)
+one_run_interval (a ∷ []) x asc rc e = ap (λ y. [ y ]) (some_inj_n a x e)
+one_run_interval (a ∷ (b ∷ r)) x asc rc e =
+    let ax = some_inj_n a x e in
+    let R = run_count (b ∷ r) in
+    elim (eqb b (suc a)) as (λ c. eqb b (suc a) ≡ c → a ∷ (b ∷ r) ≡ interval x (length (a ∷ (b ∷ r)))) [
+      true ↦ λ t.
+        let one : R ≡ 1 = sym (ap (λ c. cond c R (suc R)) t) ∙ rc in
+        let bs : b ≡ suc a = (eqb-eq-true_iff b (suc a)).0 t in
+        let rec = one_run_interval (b ∷ r) b asc.1 one refl in
+        ap (λ y. y ∷ (b ∷ r)) ax
+        ∙ ap (λ l. x ∷ l) (rec ∙ ap (λ y. interval y (length (b ∷ r))) (bs ∙ ap suc ax))
+    | false ↦ λ f.
+        let two : suc R ≡ 1 = sym (ap (λ c. cond c R (suc R)) f) ∙ rc in
+        let p = rc_pos b r in
+        absurd (omega only (two, p))
+    ] refl
+
+-- The maximal runs of a block of one run: that run.
+pub one_run_runs : (L : List ℕ) (x : ℕ) → Ascending L → run_count L ≡ 1 → get_elem? L 0 ≡ Some x
+    → maximal_runs L ≡ [ (x, length L - 1) ]
+one_run_runs L x asc rc e =
+    let I = one_run_interval L x asc rc e in
+    let pos = some_lt_n L 0 x e in
+    let ls : length L ≡ suc (length L - 1) = omega only (pos) in
+    ap maximal_runs (I ∙ ap (interval x) ls ∙ sym (append-nil (interval x (suc (length L - 1)))))
+    ∙ mr_interval x (length L - 1) [] refl

@@ -64,7 +64,8 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.crate.given use
     encoder-plan-given, encoder-totals-given, encoder-flags_byte_at-given, encoder-write_flags-given,
     encoder-write_descriptive-given, encoder-write_offsets-given, encoder-write_block-given,
-    encoder-write_containers-given, encoder-increasing-given
+    encoder-write_containers-given, encoder-increasing-given, encoder-block_end-given, encoder-count_runs-given,
+    encoder-scan_block-given
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -707,10 +708,34 @@ abbrev pub encoder-plan {𝓁} : encoder-plan-given {𝓁, _}
 encoder-plan = record {
   loop-s = λ now. (now.s ≤ now.n) × (now.n ≡ length now.args.ids.now)
       × (info (blocks now.args.ids.now) ≡ now.out ++ info (blocks (drop now.s now.args.ids.now)));
-  loop-j = λ now. (now.s < now.j) × (now.j ≤ now.n)
-      × All (λ y. y / 65536 ≡ now.k) (take (now.j - now.s) (drop now.s now.args.ids.now))
-      × (now.r ≡ run_count (take (now.j - now.s) (low_parts (drop now.s now.args.ids.now))))
-      × (now.r ≤ now.j - now.s);
+}
+
+-- The binary search: the IDs from `s` to `lo` have key `k`, and the one at
+-- `hi`, if any, is past it.
+abbrev pub encoder-block_end {𝓁} : encoder-block_end-given {𝓁, _}
+encoder-block_end = record {
+  loop-lo = λ now. (now.args.s < now.lo) × (now.lo ≤ now.hi) × (now.hi ≤ length now.args.ids.now)
+      × (now.hi ≤ now.args.s + 65536)
+      × ((q v : ℕ) → now.args.s ≤ q → q < now.lo → get_elem? now.args.ids.now q ≡ Some v → v / 65536 ≡ now.args.k)
+      × (now.hi < length now.args.ids.now → (v : ℕ) → get_elem? now.args.ids.now now.hi ≡ Some v
+          → (now.args.k + 1) * 65536 ≤ v);
+}
+
+-- One scan: the IDs from `s` to `j` have key `k`, in `r` runs.
+abbrev pub encoder-scan_block {𝓁} : encoder-scan_block-given {𝓁, _}
+encoder-scan_block = record {
+  loop-j = λ now. (now.args.s < now.j) × (now.j ≤ now.n) × (now.n ≡ length now.args.ids.now)
+      × All (λ y. y / 65536 ≡ now.args.k) (take (now.j - now.args.s) (drop now.args.s now.args.ids.now))
+      × (now.r ≡ run_count (take (now.j - now.args.s) (low_parts (drop now.args.s now.args.ids.now))))
+      × (now.r ≤ now.j - now.args.s);
+}
+
+-- The runs of the block so far.
+abbrev pub encoder-count_runs {𝓁} : encoder-count_runs-given {𝓁, _}
+encoder-count_runs = record {
+  loop-t = λ now. (now.args.s < now.t) × (now.t ≤ now.args.j)
+      × (now.r ≡ run_count (take (now.t - now.args.s) (low_parts (drop now.args.s now.args.ids.now))))
+      × (now.r ≤ now.t - now.args.s);
 }
 
 -- The sums, from the last block back to block `i`.

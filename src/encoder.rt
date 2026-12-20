@@ -18,7 +18,9 @@ use crate::serial::{put_u16, put_u32};
 ghost { from Rattle.roarproof.specs.Encoder use info, layout, kind_cr, size_cr, picks_cr, PlanOk };
 ghost { from Rattle.roarproof.specs.Encoder use iplain_sum, ibest_sum, iany_pick, icheapest };
 ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
-ghost { from Rattle.roarproof.specs.PlanLemmas use BlocksOk };
+ghost { from Rattle.roarproof.specs.PlanLemmas use BlocksOk, starts_key };
+ghost { from Rattle.roarproof.specs.EncoderShortcuts use KeyAt };
+ghost { from Rattle.roarproof.specs.Model use All };
 
 /// The bytes of an array or a bitset of `c` values (`specs.plain_size`).
 #[total]
@@ -56,23 +58,114 @@ fn size_of(kind: bool, c: usize, r: usize) -> usize
     if kind { 2 + 4 * r } else { plain_size(c) }
 }
 
-/// Pass 1: one `(key, count, runs)` triple for each block, in order.
+/// The end of the block of key `k` that starts at `s`: the first index after
+/// `s` whose ID is at or above the next multiple of 65,536, or the end. A
+/// binary search finds it without reading the IDs between, and it is at most
+/// 65,536 past `s`, since the IDs strictly increase.
+fn block_end(ids: &[u32], s: usize, k: u32) -> usize
+    requires { specs.Ascending ids.now }
+    requires { s < length ids.now }
+    requires { KeyAt ids.now s k }
+    ensures range { (s < result) × (result ≤ length ids.now) × (result ≤ s + 65536) }
+    ensures keys { All (λ y. y / 65536 ≡ k) (take (result - s) (drop s ids.now)) }
+    ensures apart { starts_key k (drop result ids.now) ≡ false }
+{
+    let n = ids.len();
+    let bound: u64 = (k as u64 + 1) * 65536;
+    let mut lo = s + 1;
+    let mut hi = if n - s > 65536 { s + 65536 } else { n };
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if ids[mid] as u64 >= bound {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+/// The runs of the block `ids[s..j]`, whose IDs all have one key: a scan
+/// that needs no key test.
+fn count_runs(ids: &[u32], s: usize, j: usize, k: u32) -> usize
+    requires { s < j }
+    requires { j ≤ length ids.now }
+    requires { All (λ y. y / 65536 ≡ k) (take (j - s) (drop s ids.now)) }
+    ensures value { result ≡ run_count (take (j - s) (specs.low_parts (drop s ids.now))) }
+    ensures bound { result ≤ j - s }
+{
+    let mut r: usize = 1;
+    let mut t = s + 1;
+    while t < j {
+        if ids[t] as u64 != ids[t - 1] as u64 + 1 {
+            r += 1;
+        }
+        t += 1;
+    }
+    r
+}
+
+/// The block of key `k` that starts at `s`: its end and its runs, by one
+/// scan.
+fn scan_block(ids: &[u32], s: usize, k: u32) -> (usize, usize)
+    requires { s < length ids.now }
+    requires { KeyAt ids.now s k }
+    ensures range { (s < result.0) × (result.0 ≤ length ids.now) }
+    ensures keys { All (λ y. y / 65536 ≡ k) (take (result.0 - s) (drop s ids.now)) }
+    ensures apart { starts_key k (drop result.0 ids.now) ≡ false }
+    ensures runs { result.1 ≡ run_count (take (result.0 - s) (specs.low_parts (drop s ids.now))) }
+{
+    let n = ids.len();
+    let mut r: usize = 1;
+    let mut j = s + 1;
+    while j < n && ids[j] / 65536 == k {
+        if ids[j] as u64 != ids[j - 1] as u64 + 1 {
+            r += 1;
+        }
+        j += 1;
+    }
+    (j, r)
+}
+
+/// The same for a long block: its end by binary search, and its runs from
+/// two reads if it has no gap (its last ID is its first plus its count less
+/// one), else by a scan with no key test.
+fn long_block(ids: &[u32], s: usize, k: u32) -> (usize, usize)
+    requires { specs.Ascending ids.now }
+    requires { s < length ids.now }
+    requires { KeyAt ids.now s k }
+    ensures range { (s < result.0) × (result.0 ≤ length ids.now) }
+    ensures keys { All (λ y. y / 65536 ≡ k) (take (result.0 - s) (drop s ids.now)) }
+    ensures apart { starts_key k (drop result.0 ids.now) ≡ false }
+    ensures runs { result.1 ≡ run_count (take (result.0 - s) (specs.low_parts (drop s ids.now))) }
+{
+    let j = block_end(ids, s, k);
+    let r = if ids[j - 1] - ids[s] == (j - 1 - s) as u32 { 1 } else { count_runs(ids, s, j, k) };
+    (j, r)
+}
+
+/// Pass 1: one `(key, count, runs)` triple for each block, in order. A
+/// block of more than 1,024 IDs (its 1,025th has its key) takes the
+/// shortcuts of `long_block`; for a shorter one, a binary search costs more
+/// than the scan. The 1,025th ID is looked at only for the first block and
+/// after a long one, since for short blocks the look itself costs a cache
+/// miss each. Either way the triple is the same.
 fn plan(ids: &[u32]) -> Vec<(usize, usize, usize)>
+    requires { specs.Ascending ids.now }
     ensures { result ≡ info (specs.blocks ids.now) }
 {
     let n = ids.len();
     let mut out: Vec<(usize, usize, usize)> = Vec::new();
     let mut s: usize = 0;
+    let mut long = true;
     while s < n {
         let k = ids[s] / 65536;
-        let mut r: usize = 1;
-        let mut j = s + 1;
-        while j < n && ids[j] / 65536 == k {
-            if ids[j] as u64 != ids[j - 1] as u64 + 1 {
-                r += 1;
-            }
-            j += 1;
-        }
+        let (j, r) = if long && n - s > 1024 && ids[s + 1024] / 65536 == k {
+            long_block(ids, s, k)
+        } else {
+            scan_block(ids, s, k)
+        };
+        long = j - s > 1024;
         out.push((k as usize, j - s, r));
         s = j;
     }
@@ -200,6 +293,12 @@ fn write_block(out: &mut Vec<u8>, block: &[u32], kind: bool, r: usize)
     let c = block.len();
     if kind {
         put_u16(out, (r % 65536) as u16);
+        if r == 1 {
+            // One run: the block is an interval, from its first value.
+            put_u16(out, (block[0] % 65536) as u16);
+            put_u16(out, (c - 1) as u16);
+            return;
+        }
         let mut t = 0;
         while t < c {
             let lo = block[t] % 65536;

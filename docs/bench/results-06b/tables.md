@@ -115,22 +115,22 @@ Output bytes (excess over the smallest), allocations per bitmap, peak RSS (MiB):
 
 | Implementation | bitset-heavy (dense1) | array-heavy (sparse) | run-heavy (runs) | real data (12 sets) |
 |---|---|---|---|---|
-| roarproof | 5.93 [5.92–5.95] | 6.72 [6.66–6.96] | 8.05 [8.04–8.06] | 7.79 [7.75–8.05] |
-| roarproof-encode_sorted | 1.81 [1.79–1.87] | 0.853 [0.846–1.316] | 1.04 [1.03–1.06] | 1.25 [1.23–1.35] |
-| roarproof-encode_sorted_checked | 2.08 [2.06–2.09] | 1.12 [1.12–1.14] | 1.44 [1.43–1.46] | 1.53 [1.52–1.61] |
+| roarproof | 5.91 [5.89–5.93] | 6.00 [5.96–6.30] | 8.03 [8.02–8.05] | 7.70 [7.67–7.73] |
+| roarproof-encode_sorted | 1.47 [1.46–1.54] | 0.863 [0.853–1.353] | 0.833 [0.814–0.859] | 0.821 [0.800–0.926] |
+| roarproof-encode_sorted_checked | 1.74 [1.73–1.75] | 1.13 [1.12–1.14] | 1.24 [1.23–1.26] | 1.07 [1.06–1.15] |
 | c-encoder | 0.837 [0.830–0.848] | 0.834 [0.820–1.373] | 0.854 [0.853–0.876] | 0.573 [0.560–0.638] |
 | c-encoder-scalar | 0.847 [0.831–0.849] | 0.841 [0.833–1.452] | 1.08 [1.07–1.10] | 0.595 [0.586–0.686] |
 | croaring-avx2 | 3.90 [3.78–3.93] | 5.47 [5.46–5.96] | 3.79 [3.78–3.82] | 4.10 [4.06–4.14] |
 | croaring-default | 3.86 [3.78–3.89] | 5.52 [5.46–5.98] | 3.79 [3.77–3.80] | 4.12 [4.08–4.15] |
 | roaring-rs | 3.03 [3.02–3.10] | 5.92 [5.82–5.99] | 3.11 [3.10–3.12] | 3.54 [3.49–3.61] |
 | go | 3.22 [3.20–3.35] | 5.95 [5.88–6.06] | 3.25 [3.24–3.29] | 3.69 [3.67–3.78] |
-| roarproof ÷ fastest library | 1.96× slower | 1.23× slower | 2.59× slower | 2.20× slower |
-| roarproof-encode_sorted ÷ fastest library | 1.68× faster | 6.42× faster | 3.00× faster | 2.82× faster |
-| roarproof-encode_sorted_checked ÷ fastest library | 1.46× faster | 4.89× faster | 2.16× faster | 2.31× faster |
+| roarproof ÷ fastest library | 1.95× slower | 1.10× slower | 2.58× slower | 2.17× slower |
+| roarproof-encode_sorted ÷ fastest library | 2.06× faster | 6.34× faster | 3.73× faster | 4.31× faster |
+| roarproof-encode_sorted_checked ÷ fastest library | 1.75× faster | 4.83× faster | 2.51× faster | 3.31× faster |
 | c-encoder ÷ fastest library | 3.62× faster | 6.56× faster | 3.64× faster | 6.18× faster |
 | c-encoder-scalar ÷ fastest library | 3.58× faster | 6.51× faster | 2.87× faster | 5.95× faster |
-| roarproof-encode_sorted ÷ c-encoder | 2.16× | 1.02× | 1.21× | 2.19× |
-| roarproof-encode_sorted ÷ c-encoder-scalar | 2.14× | 1.01× | 0.96× | 2.11× |
+| roarproof-encode_sorted ÷ c-encoder | 1.76× | 1.03× | 0.97× | 1.43× |
+| roarproof-encode_sorted ÷ c-encoder-scalar | 1.74× | 1.03× | 0.77× | 1.38× |
 
 Output bytes (excess over the smallest), allocations per bitmap, peak RSS (MiB):
 
