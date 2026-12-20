@@ -34,14 +34,7 @@ impl Iterator for To64Iter<'_> {
         self.inner.size_hint()
     }
 
-    #[inline]
-    fn fold<B, F>(self, init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        self.inner.fold(init, move |b, lo| f(b, ((self.hi as u64) << 32) + (lo as u64)))
-    }
+    // roarproof: `fold` removed; it is `final` in Rattle.
 }
 
 impl DoubleEndedIterator for To64Iter<'_> {
@@ -49,14 +42,7 @@ impl DoubleEndedIterator for To64Iter<'_> {
         self.inner.next_back().map(|n| util::join(self.hi, n))
     }
 
-    #[inline]
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        self.inner.rfold(init, move |b, lo| f(b, ((self.hi as u64) << 32) + (lo as u64)))
-    }
+    // roarproof: `rfold` removed; it is `final` in Rattle.
 }
 
 fn to64iter(t: (u32, &RoaringBitmap)) -> To64Iter<'_> {
@@ -75,14 +61,7 @@ impl Iterator for To64IntoIter {
         self.inner.next().map(|n| util::join(self.hi, n))
     }
 
-    #[inline]
-    fn fold<B, F>(self, init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        self.inner.fold(init, move |b, lo| f(b, ((self.hi as u64) << 32) + (lo as u64)))
-    }
+    // roarproof: `fold` removed; it is `final` in Rattle.
 }
 
 impl DoubleEndedIterator for To64IntoIter {
@@ -90,14 +69,7 @@ impl DoubleEndedIterator for To64IntoIter {
         self.inner.next_back().map(|n| util::join(self.hi, n))
     }
 
-    #[inline]
-    fn rfold<B, F>(self, init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        self.inner.rfold(init, move |b, lo| f(b, ((self.hi as u64) << 32) + (lo as u64)))
-    }
+    // roarproof: `rfold` removed; it is `final` in Rattle.
 }
 
 fn to64intoiter(t: (u32, RoaringBitmap)) -> To64IntoIter {
@@ -330,15 +302,7 @@ impl Iterator for IntoIter {
             (usize::MAX, None)
         }
     }
-
-    #[inline]
-    fn fold<B, F>(self, init: B, f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        self.inner.fold(init, f)
-    }
+    // roarproof: `fold` removed; it is `final` in Rattle.
 }
 
 impl DoubleEndedIterator for IntoIter {
@@ -346,14 +310,7 @@ impl DoubleEndedIterator for IntoIter {
         self.size_hint = self.size_hint.saturating_sub(1);
         self.inner.next_back()
     }
-
-    #[inline]
-    fn rfold<Acc, Fold>(self, init: Acc, fold: Fold) -> Acc
-    where
-        Fold: FnMut(Acc, Self::Item) -> Acc,
-    {
-        self.inner.rfold(init, fold)
-    }
+    // roarproof: `rfold` removed; it is `final` in Rattle.
 }
 
 #[cfg(target_pointer_width = "64")]

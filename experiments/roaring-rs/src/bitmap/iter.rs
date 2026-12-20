@@ -26,6 +26,24 @@ pub struct IntoIter {
     back: Option<container::Iter<'static>>,
 }
 
+// roarproof: Rattle's library has `as_slice` on these two iterators but no
+// `AsRef<[T]>` impl, so the helpers below take this trait in its place.
+trait ContainerSlice {
+    fn container_slice(&self) -> &[Container];
+}
+
+impl ContainerSlice for slice::Iter<'_, Container> {
+    fn container_slice(&self) -> &[Container] {
+        self.as_slice()
+    }
+}
+
+impl ContainerSlice for vec::IntoIter<Container> {
+    fn container_slice(&self) -> &[Container] {
+        self.as_slice()
+    }
+}
+
 #[inline]
 fn and_then_or_clear<T, U>(opt: &mut Option<T>, f: impl FnOnce(&mut T) -> Option<U>) -> Option<U> {
     let x = f(opt.as_mut()?);
@@ -42,7 +60,7 @@ fn advance_to_impl<'a, It>(
     back_iter: &mut Option<container::Iter<'a>>,
 ) where
     It: Iterator,
-    It: AsRef<[Container]>,
+    It: ContainerSlice,
     It::Item: IntoIterator<IntoIter = container::Iter<'a>>,
 {
     let (key, index) = util::split(n);
@@ -58,7 +76,7 @@ fn advance_to_impl<'a, It>(
             }
         }
     }
-    let containers_slice = containers.as_ref();
+    let containers_slice = containers.container_slice();
     let containers_len = containers_slice.len();
     let to_skip = match containers_slice.binary_search_by_key(&key, |c| c.key) {
         Ok(n) => {
@@ -99,7 +117,7 @@ fn next_range_impl<'a, It>(
 ) -> Option<core::ops::RangeInclusive<u32>>
 where
     It: Iterator + Clone,
-    It: AsRef<[Container]>,
+    It: ContainerSlice,
     It::Item: IntoIterator<IntoIter = container::Iter<'a>>,
 {
     let range = loop {
@@ -118,7 +136,7 @@ where
         };
         let (next_key, _) = util::split(after_end);
 
-        if containers.as_ref().first().is_some_and(|c| c.key == next_key && c.contains(0)) {
+        if containers.container_slice().first().is_some_and(|c| c.key == next_key && c.contains(0)) {
             let mut iter = containers.next().unwrap().into_iter();
             let next_range = iter.next_range().unwrap();
             *front_iter = Some(iter);
@@ -146,7 +164,7 @@ fn next_range_back_impl<'a, It>(
 ) -> Option<core::ops::RangeInclusive<u32>>
 where
     It: DoubleEndedIterator,
-    It: AsRef<[Container]>,
+    It: ContainerSlice,
     It::Item: IntoIterator<IntoIter = container::Iter<'a>>,
 {
     let range = loop {
@@ -165,7 +183,7 @@ where
         };
         let (prev_key, _) = util::split(before_start);
 
-        if containers.as_ref().last().is_some_and(|c| c.key == prev_key && c.contains(u16::MAX)) {
+        if containers.container_slice().last().is_some_and(|c| c.key == prev_key && c.contains(u16::MAX)) {
             let mut iter = containers.next_back().unwrap().into_iter();
             let next_range = iter.next_range_back().unwrap();
             *back_iter = Some(iter);
@@ -193,7 +211,7 @@ fn advance_back_to_impl<'a, It>(
     back_iter: &mut Option<container::Iter<'a>>,
 ) where
     It: DoubleEndedIterator,
-    It: AsRef<[Container]>,
+    It: ContainerSlice,
     It::Item: IntoIterator<IntoIter = container::Iter<'a>>,
 {
     let (key, index) = util::split(n);
@@ -209,7 +227,7 @@ fn advance_back_to_impl<'a, It>(
             }
         }
     }
-    let containers_slice = containers.as_ref();
+    let containers_slice = containers.container_slice();
     let containers_len = containers_slice.len();
     let to_skip = match containers_slice.binary_search_by_key(&key, |c| c.key) {
         Ok(n) => {
@@ -574,13 +592,13 @@ impl IntoIter {
 
 fn size_hint_impl(
     front: &Option<container::Iter<'_>>,
-    containers: &impl AsRef<[Container]>,
+    containers: &impl ContainerSlice,
     back: &Option<container::Iter<'_>>,
 ) -> (usize, Option<usize>) {
     let first_size = front.as_ref().map_or(0, |it| it.len());
     let last_size = back.as_ref().map_or(0, |it| it.len());
     let mut size = first_size + last_size;
-    for container in containers.as_ref() {
+    for container in containers.container_slice() {
         match size.checked_add(container.len() as usize) {
             Some(new_size) => size = new_size,
             None => return (usize::MAX, None),
@@ -608,24 +626,7 @@ impl Iterator for Iter<'_> {
         size_hint_impl(&self.front, &self.containers, &self.back)
     }
 
-    #[inline]
-    fn fold<B, F>(mut self, mut init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        if let Some(iter) = &mut self.front {
-            init = iter.fold(init, &mut f);
-        }
-        init = self.containers.fold(init, |acc, container| {
-            let iter = <&Container>::into_iter(container);
-            iter.fold(acc, &mut f)
-        });
-        if let Some(iter) = &mut self.back {
-            init = iter.fold(init, &mut f);
-        };
-        init
-    }
+    // roarproof: `fold` removed; it is `final` in Rattle.
 
     fn count(self) -> usize
     where
@@ -678,23 +679,7 @@ impl DoubleEndedIterator for Iter<'_> {
         }
     }
 
-    #[inline]
-    fn rfold<Acc, Fold>(mut self, mut init: Acc, mut fold: Fold) -> Acc
-    where
-        Fold: FnMut(Acc, Self::Item) -> Acc,
-    {
-        if let Some(iter) = &mut self.back {
-            init = iter.rfold(init, &mut fold);
-        }
-        init = self.containers.rfold(init, |acc, container| {
-            let iter = container.into_iter();
-            iter.rfold(acc, &mut fold)
-        });
-        if let Some(iter) = &mut self.front {
-            init = iter.rfold(init, &mut fold);
-        };
-        init
-    }
+    // roarproof: `rfold` removed; it is `final` in Rattle.
 
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         let mut n = n;
@@ -747,24 +732,7 @@ impl Iterator for IntoIter {
         size_hint_impl(&self.front, &self.containers, &self.back)
     }
 
-    #[inline]
-    fn fold<B, F>(mut self, mut init: B, mut f: F) -> B
-    where
-        Self: Sized,
-        F: FnMut(B, Self::Item) -> B,
-    {
-        if let Some(iter) = &mut self.front {
-            init = iter.fold(init, &mut f);
-        }
-        init = self.containers.fold(init, |acc, container| {
-            let iter = <Container>::into_iter(container);
-            iter.fold(acc, &mut f)
-        });
-        if let Some(iter) = &mut self.back {
-            init = iter.fold(init, &mut f);
-        };
-        init
-    }
+    // roarproof: `fold` removed; it is `final` in Rattle.
 
     fn count(self) -> usize
     where
@@ -817,23 +785,7 @@ impl DoubleEndedIterator for IntoIter {
         }
     }
 
-    #[inline]
-    fn rfold<Acc, Fold>(mut self, mut init: Acc, mut fold: Fold) -> Acc
-    where
-        Fold: FnMut(Acc, Self::Item) -> Acc,
-    {
-        if let Some(iter) = &mut self.back {
-            init = iter.rfold(init, &mut fold);
-        }
-        init = self.containers.rfold(init, |acc, container| {
-            let iter = container.into_iter();
-            iter.rfold(acc, &mut fold)
-        });
-        if let Some(iter) = &mut self.front {
-            init = iter.rfold(init, &mut fold);
-        };
-        init
-    }
+    // roarproof: `rfold` removed; it is `final` in Rattle.
 
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         let mut n = n;

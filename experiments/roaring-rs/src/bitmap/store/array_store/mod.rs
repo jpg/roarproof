@@ -1,5 +1,7 @@
 mod scalar;
-mod vector;
+// roarproof: Rattle has no procedural macros, so fearless_simd's `#[simd]` can't
+// build. Use the scalar versions, which have the same signatures.
+use self::scalar as vector;
 mod visitor;
 
 use crate::bitmap::store::array_store::visitor::{
