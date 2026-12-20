@@ -8,7 +8,7 @@ proofs.
 
 ## Read first
 
-1. The reading list in `CLAUDE.md`, and the `rattle` and `antt` skills.
+1. The reading list in `AGENTS.md`, and the `rattle` and `antt` skills.
 2. `docs/reports/02-spec.md`, `docs/reports/02b-spec-review-fixes.md` (above
    all "What the next run should do first"), `03-containers.md` and
    `04-bitmap-ops.md`.
@@ -84,7 +84,7 @@ made: all multiples of 1,000 in [0, 100,000), all multiples of 3 in [300,000,
 600,000), and all values in [700,000, 800,000).
 
 1. Copy both files and the spec repository's `LICENSE` (Apache-2.0) into
-   `experiments/format-testdata/`, as `CLAUDE.md` asks of copied files.
+   `experiments/format-testdata/`, as `AGENTS.md` asks of copied files.
 2. Add a `rattle_binary` at `experiments/interop/` that reads a file on
    standard input, and checks three things:
    - `deserialize` accepts it;

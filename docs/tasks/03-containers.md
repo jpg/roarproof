@@ -7,7 +7,7 @@ first Rattle code in the library, proved against the spec in `specs/`.
 
 ## Read first
 
-1. The reading list in `CLAUDE.md`. Read the `rattle` skill in full this time,
+1. The reading list in `AGENTS.md`. Read the `rattle` skill in full this time,
    and `../rattle/rattle/docs/REFERENCE.md`, sections "Invariants and models"
    and "A loop".
 2. `docs/reports/02-spec.md`, above all "What milestone 3 should do first", and
