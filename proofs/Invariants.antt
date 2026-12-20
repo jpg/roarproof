@@ -6,7 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
-    run-impl-RunStore-to_vec-given, bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
+    run-impl-RunStore-to_vec-given, run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
+    bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
     merge-and-given, merge-andnot-given, merge-or-given, merge-xor-given,
     array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
     bitset-impl-BitsetStore-to_vec-given,bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
@@ -32,6 +33,7 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-and_len-given, array-impl-ArrayStore-run_count-given, bitset-impl-BitsetStore-run_count-given
 from Rattle.roarproof.specs.Lemmas.Optimize use run_count, starts_with
 from native.List use get_elem?
+from RattleGenerated.Prelude use ltb
 from Rattle.roarproof.specs.Containers use bitmap_contains
 from Rattle.roarproof.specs.Lemmas.InPlace use bit_of, byte, flag_bits, pairv, u16v, u32v, u64v, vals_at
 from RattleGenerated.Prelude use ◌/◌, ◌%◌
@@ -322,6 +324,22 @@ bitset-impl-BitsetStore-copy = record {
 abbrev pub run-impl-RunStore-copy {𝓁} : run-impl-RunStore-copy-given {𝓁, _}
 run-impl-RunStore-copy = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.runs ≡ take now.i now.fields_of-self.runs);
+}
+
+-- Counting the values of runs below `p`, and the values two run stores
+-- share, run by run.
+abbrev pub run-impl-RunStore-rank {𝓁} : run-impl-RunStore-rank-given {𝓁, _}
+run-impl-RunStore-rank = record {
+  loop-k = λ now. (now.k ≤ length now.fields_of-self.runs)
+      × (now.r ≡ length (filter (λ y. ltb y now.args.p) (runs_values (take now.k now.fields_of-self.runs))))
+      × (now.r ≤ length (runs_values (take now.k now.fields_of-self.runs)));
+}
+
+abbrev pub run-impl-RunStore-and_len_runs {𝓁} : run-impl-RunStore-and_len_runs-given {𝓁, _}
+run-impl-RunStore-and_len_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
+      × (now.total ≡ length (and (runs_values (take now.i now.fields_of-self.runs)) (values now.args.other.now)))
+      × (now.total ≤ length (runs_values (take now.i now.fields_of-self.runs)));
 }
 
 abbrev pub run-impl-RunStore-to_vec {𝓁} : run-impl-RunStore-to_vec-given {𝓁, _}

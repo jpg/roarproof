@@ -136,6 +136,48 @@ impl RunStore {
         count
     }
 
+    /// How many of the values are below `p`, run by run.
+    fn rank(&self, p: u32) -> usize
+        ensures { result ≡ length (specs.filter (λ y. ltb y p) (specs.values self.now)) }
+    {
+        let mut r: usize = 0;
+        let mut k = 0;
+        while k < self.runs.len() {
+            let (a, l) = self.runs[k];
+            let a = a as u32;
+            let e = a + l as u32 + 1;
+            if a < p {
+                if e <= p {
+                    r += (e - a) as usize;
+                } else {
+                    r += (p - a) as usize;
+                }
+            }
+            k += 1;
+        }
+        r
+    }
+
+    /// How many values both run stores hold, without looking at each value:
+    /// for each run of `self`, the values of `other` below its end, less
+    /// those below its start.
+    pub(crate) fn and_len_runs(&self, other: &RunStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        // Reading a field lets the proof see the other store's invariant.
+        let _ = other.runs.len();
+        let mut total: usize = 0;
+        let mut i = 0;
+        while i < self.runs.len() {
+            let (s, l) = self.runs[i];
+            let lo = other.rank(s as u32);
+            let hi = other.rank(s as u32 + l as u32 + 1);
+            total += hi - lo;
+            i += 1;
+        }
+        total
+    }
+
     /// Appends the number of runs, then each run's start and length minus one,
     /// two bytes each (`specs.container_bytes`).
     pub fn write_to(&self, out: &mut Vec<u8>)

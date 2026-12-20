@@ -260,6 +260,12 @@ pub from Rattle.roarproof.crate.proofs.Expand use
     run-impl-RunStore-copy-loop-i-preserved, run-impl-RunStore-copy-invariant_of-result,
     run-impl-RunStore-copy-returns
 
+pub mod RunCount
+pub from Rattle.roarproof.crate.proofs.RunCount use
+    run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,
+    run-impl-RunStore-and_len_runs-overflow_sub-total, run-impl-RunStore-and_len_runs-overflow_add-total,
+    run-impl-RunStore-and_len_runs-loop-i-preserved, run-impl-RunStore-and_len_runs-returns
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,

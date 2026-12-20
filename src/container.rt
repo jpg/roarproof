@@ -336,6 +336,17 @@ impl Container {
         Container::from_sorted(out)
     }
 
+    /// Is counting `a` and `b` run by run cheaper than value by value? Run
+    /// by run costs about the product of the numbers of runs; value by value,
+    /// the number of values of `a`.
+    fn runs_cheap(a: &RunStore, b: &RunStore) -> bool {
+        let nb = b.runs_len();
+        if nb == 0 {
+            return true;
+        }
+        a.runs_len() / 8 <= a.len() / nb
+    }
+
     /// The values as a bitset store.
     fn to_bitset_store(&self) -> BitsetStore
         ensures { specs.values result ≡ specs.values self.now }
@@ -425,6 +436,13 @@ impl Container {
             },
             Store::Run(r) => match &other.store {
                 Store::Array(b) => b.count_in(self),
+                Store::Run(q) => {
+                    if Container::runs_cheap(r, q) {
+                        r.and_len_runs(q)
+                    } else {
+                        r.count_in(other)
+                    }
+                }
                 _ => r.count_in(other),
             },
         }
