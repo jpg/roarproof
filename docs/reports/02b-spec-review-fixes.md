@@ -157,7 +157,7 @@ The task 02 report also said that a 2,047-run limit could not go in `RunsOk` wit
 
 ## Time and proof runs
 
-- **Wall clock:** 03:40 to about 03:53 UTC by `date`, about 13 minutes.
+- **Wall clock:** 03:40 to 03:50 UTC by `date`, about 10 minutes.
 - **Proof runs:** about 22 `bazel build` runs (including `measure.sh`) and one `bazel run //:roarproof.dev`.
 - **Typical run:**
   - A warm `bazel build //:roarproof` after an edit to a spec file took 0.7 to 1.9 s.
