@@ -179,7 +179,10 @@ pub from Rattle.roarproof.crate.proofs.Reading use
     container-impl-Container-2-from_read_runs-returns,
     container-impl-Container-2-from_read_runs-invariant_of-result-3,
     container-impl-Container-2-read_run-runs_check-requires,
-    container-impl-Container-2-read_run-from_read_runs-requires
+    container-impl-Container-2-read_run-from_read_runs-requires,
+    serial-same_positions-returns-then-n-len, serial-same_positions-loop-j-preserved,
+    serial-expand_bits-loop-k-init, serial-expand_bits-loop-k-preserved,
+    serial-expand_bits-loop-i-preserved, serial-expand_bits-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

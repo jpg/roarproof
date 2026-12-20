@@ -694,3 +694,37 @@ cont_array card x le =
 pub cont_bitset : (card : ℕ) (x : List ℕ) → 4096 < card → container false card x ≡ bitset_container card x
 cont_bitset card x lt =
     ap (λ c. cond c (array_container card x) (bitset_container card x)) ((leb-eq-false_iff card 4096).1 lt)
+
+-- Comparing the offsets with the positions, from the last back
+
+pub same_step : (xs ys : List ℕ) (j a b : ℕ) → get_elem? xs j ≡ Some a → get_elem? ys j ≡ Some b
+    → same_list (drop j xs) (drop j ys) ≡ eqb a b && same_list (drop (j + 1) xs) (drop (j + 1) ys)
+same_step xs ys j a b fa fb =
+    ap (λ l. same_list l (drop j ys)) (drop_next xs j fa)
+    ∙ ap (λ l. same_list (a ∷ drop (j + 1) xs) l) (drop_next ys j fb)
+
+pub same_end : (xs ys : List ℕ) (n : ℕ) → length xs ≡ n → length ys ≡ n
+    → same_list (drop n xs) (drop n ys) ≡ true
+same_end xs ys n lx ly =
+    let ex : drop n xs ≡ [] = drop_of_length-le xs {i = n} (omega) in
+    let ey : drop n ys ≡ [] = drop_of_length-le ys {i = n} (omega) in
+    ap (λ l. same_list l (drop n ys)) ex ∙ ap (same_list []) ey
+
+-- The bits of the flag bytes, one byte at a time
+
+pub bits_init : (bs : List ℕ) (i b : ℕ) (out : List Bool) → get_elem? bs i ≡ Some b
+    → out ≡ all_bits (take i bs) → out ++ bits 8 b ≡ all_bits (take (i + 1) bs)
+bits_init bs i b out found e =
+    ap (λ l. l ++ bits 8 b) e
+    ∙ sym (all_bits_snoc (take i bs) b)
+    ∙ ap all_bits (sym (take_next bs i found))
+
+pub bits_next : (out : List Bool) (k cur : ℕ) → k < 8
+    → (out ++ [ eqb (cur % 2) 1 ]) ++ bits (8 - (k + 1)) (cur / 2) ≡ out ++ bits (8 - k) cur
+bits_next out k cur lt =
+    bits_step out (8 - (k + 1)) cur
+    ∙ ap (λ n. out ++ bits n cur) (let q : suc (8 - (k + 1)) ≡ 8 - k = omega in q)
+
+pub bits_done : (out x : List Bool) (k cur : ℕ) → 8 ≤ k → k ≤ 8 → out ++ bits (8 - k) cur ≡ x → out ≡ x
+bits_done out x k cur ge le e =
+    sym (append-nil out) ∙ ap (λ n. out ++ bits n cur) (let q : 0 ≡ 8 - k = omega in q) ∙ e

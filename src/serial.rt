@@ -5,7 +5,7 @@
 
 use std::vec::Vec;
 
-ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits };
+ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits };
 
 /// Appends `v` in two bytes.
 #[total]
@@ -280,4 +280,90 @@ pub fn count_bits(words: &[u64]) -> usize
         i += 1;
     }
     count
+}
+
+/// `specs.same_list xs ys`: the offsets are the positions, one for one.
+pub fn same_positions(xs: &[u32], ys: &[usize]) -> bool
+    ensures { result ≡ specs.same_list xs.now ys.now }
+{
+    let n = xs.len();
+    if n != ys.len() {
+        return false;
+    }
+    let mut ok = true;
+    let mut j = n;
+    while j > 0 {
+        j -= 1;
+        ok = both(xs[j] as usize == ys[j], ok);
+    }
+    ok
+}
+
+/// The bits of the bytes, least significant first: `specs.all_bits`.
+pub fn expand_bits(bytes: &[u8]) -> Vec<bool>
+    ensures { result ≡ specs.all_bits bytes.now }
+{
+    let mut out: Vec<bool> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let mut cur = bytes[i];
+        let mut k: usize = 0;
+        while k < 8 {
+            out.push(cur % 2 == 1);
+            cur = cur / 2;
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// `specs.header` at the start: the number of containers, the run flags bit by
+/// bit (all the bits of the flag bytes), whether there are run flags, and
+/// whether there is an offset header.
+pub fn read_header(bytes: &[u8]) -> Option<((usize, Vec<bool>, bool, bool), usize)>
+    ensures value { at_header bytes.now result ≡ specs.header bytes.now }
+    ensures fits { Fits bytes.now result }
+{
+    match read_u32(bytes, 0) {
+        None => None,
+        Some((cookie, q)) => {
+            if cookie == 12346 {
+                match read_u32(bytes, q) {
+                    None => None,
+                    Some((n, r)) => {
+                        if n <= 65536 {
+                            Some(((n as usize, Vec::new(), false, true), r))
+                        } else {
+                            None
+                        }
+                    }
+                }
+            } else if cookie % 65536 == 12347 {
+                let size = (cookie / 65536) as usize + 1;
+                match read_u8s(bytes, q, (size + 7) / 8) {
+                    None => None,
+                    Some((flags, r)) => {
+                        let all = expand_bits(&flags);
+                        Some(((size, all, true, 4 <= size), r))
+                    }
+                }
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// `specs.offset_header has count` at `p`.
+pub fn read_offsets(bytes: &[u8], p: usize, has: bool, count: usize) -> Option<(Vec<u32>, usize)>
+    requires { p ≤ length bytes.now }
+    ensures value { at bytes.now result ≡ specs.offset_header has count (drop p bytes.now) }
+    ensures fits { Fits bytes.now result }
+{
+    if has {
+        read_u32s(bytes, p, count)
+    } else {
+        Some((Vec::new(), p))
+    }
 }

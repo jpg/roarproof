@@ -23,7 +23,9 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
     bitmap-impl-RoaringBitmap-serialized_size-given,
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
-    serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given
+    serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
+    serial-same_positions-given, serial-expand_bits-given
+from Rattle.roarproof.specs.Format use all_bits, bits, same_list
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b
 from RattleGenerated.Prelude use ◌*◌
 from Rattle.roarproof.specs.Format use many, pair16, u16, u32, u64, u8
@@ -376,4 +378,17 @@ serial-count_bits = record {
   loop-i = λ now. (now.i ≤ length now.args.words.now)
       × (now.count ≡ length (words_values 0 (take now.i now.args.words.now)))
       × (now.count ≤ 64 * now.i);
+}
+
+abbrev pub serial-same_positions {𝓁} : serial-same_positions-given {𝓁, _}
+serial-same_positions = record {
+  loop-j = λ now. (now.j ≤ length now.args.xs.now) × (length now.args.xs.now ≡ length now.args.ys.now)
+      × (now.ok ≡ same_list (drop now.j now.args.xs.now) (drop now.j now.args.ys.now));
+}
+
+abbrev pub serial-expand_bits {𝓁} : serial-expand_bits-given {𝓁, _}
+serial-expand_bits = record {
+  loop-i = λ now. (now.i ≤ length now.args.bytes.now) × (now.out ≡ all_bits (take now.i now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ 8) × (now.i < length now.args.bytes.now)
+      × (now.out ++ bits (8 - now.k) now.cur ≡ all_bits (take (now.i + 1) now.args.bytes.now));
 }

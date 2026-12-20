@@ -41,6 +41,12 @@ from Rattle.roarproof.specs.Lemmas.Reading use arr_ok, at_some, bitset_of_values
 from Rattle.roarproof.specs.Lemmas.Stores use IsArray, IsBitset
 from native.Bool use eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff
 from RattleGenerated.Prelude use leb
+from Rattle.roarproof.crate.needs use
+    serial-same_positions-returns-then-n-len-goal, serial-same_positions-loop-j-preserved-goal,
+    serial-expand_bits-loop-k-init-goal, serial-expand_bits-loop-k-preserved-goal,
+    serial-expand_bits-loop-i-preserved-goal, serial-expand_bits-returns-goal
+from Rattle.roarproof.specs.Format use all_bits, bits, same_list
+from Rattle.roarproof.specs.Lemmas.Reading use bits_done, bits_init, bits_next, same_list_length, same_step
 from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
 from Rattle.roarproof.specs.Containers use words_values
 from Rattle.roarproof.specs.Lemmas.Reading use
@@ -391,3 +397,69 @@ container-impl-Container-2-read_run-from_read_runs-requires known =
     record {
       unnamed-1 = runs_ok_b_true rs both.0;
       unnamed-2 = sym ((eqb-eq-true_iff (runs_cardinality rs) card).0 both.1); }
+
+-- Comparing the offsets with the positions, and the run flags bit by bit
+
+pub serial-same_positions-returns-then-n-len {𝓁} : serial-same_positions-returns-then-n-len-goal {𝓁}
+serial-same_positions-returns-then-n-len known =
+    let xs = known.args.xs.now in
+    let ys = known.args.ys.now in
+    sym (same_list_length xs ys (λ e.
+      known.if-n-len.is (known.len-n.ensures.value ∙ e ∙ sym known.len.ensures.value)))
+
+pub serial-same_positions-loop-j-preserved {𝓁} : serial-same_positions-loop-j-preserved-goal {𝓁}
+serial-same_positions-loop-j-preserved known =
+    let xs = known.args.xs.now in
+    let ys = known.args.ys.now in
+    let jr = known.j.result in
+    let a = known.element-xs.value in
+    let b = known.element-ys.value in
+    let inv = known.loop-j.invariant in
+    let ji = known.j.is in
+    let t = known.loop-j-test.is in
+    let back : jr + 1 ≡ known.loop-j.j = omega only (ji, t) in
+    let okr : same_list (drop (jr + 1) xs) (drop (jr + 1) ys) ≡ known.loop-j.ok =
+        ap (λ k. same_list (drop k xs) (drop k ys)) back ∙ sym inv.2 in
+    ( omega only (ji, inv.0)
+    , inv.1
+    , known.both-ok.ensures.value ∙ ap (λ z. eqb a b && z) (sym okr)
+      ∙ sym (same_step xs ys jr a b known.element-xs.is known.element-ys.is) )
+
+pub serial-expand_bits-loop-k-init {𝓁} : serial-expand_bits-loop-k-init-goal {𝓁}
+serial-expand_bits-loop-k-init known =
+    let bs = known.args.bytes.now in
+    ( omega
+    , omega only (known.loop-i-test.is, known.len.ensures.value)
+    , bits_init bs known.loop-i.i known.element-bytes.value known.loop-i.out known.element-bytes.is
+        known.loop-i.invariant.1 )
+
+pub serial-expand_bits-loop-k-preserved {𝓁} : serial-expand_bits-loop-k-preserved-goal {𝓁}
+serial-expand_bits-loop-k-preserved known =
+    let bs = known.args.bytes.now in
+    let i = known.loop-i.i in
+    let out = known.loop-k.out in
+    let cur = known.loop-k.cur in
+    let k = known.loop-k.k in
+    let inv = known.loop-k.invariant in
+    let t = known.loop-k-test.is in
+    let e : known.borrow-push.new ++ bits (8 - known.k.result) known.cur.result ≡ all_bits (take (i + 1) bs) =
+        ap (λ o. o ++ bits (8 - known.k.result) known.cur.result) known.push.ensures.value
+        ∙ ap (λ n. (out ++ [ eqb (cur % 2) 1 ]) ++ bits (8 - n) known.cur.result) known.k.is
+        ∙ ap (λ c. (out ++ [ eqb (cur % 2) 1 ]) ++ bits (8 - (k + 1)) c) known.cur.is
+        ∙ bits_next out k cur t ∙ inv.2 in
+    (omega only (known.k.is, t), inv.1, e)
+
+pub serial-expand_bits-loop-i-preserved {𝓁} : serial-expand_bits-loop-i-preserved-goal {𝓁}
+serial-expand_bits-loop-i-preserved known =
+    let bs = known.args.bytes.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-k.invariant in
+    let d = bits_done known.loop-k.out (all_bits (take (i + 1) bs)) known.loop-k.k known.loop-k.cur
+        known.loop-k-test.is inv.0 inv.2 in
+    (omega only (known.i.is, inv.1), d ∙ ap (λ n. all_bits (take n bs)) (sym known.i.is))
+
+pub serial-expand_bits-returns {𝓁} : serial-expand_bits-returns-goal {𝓁}
+serial-expand_bits-returns known =
+    let bs = known.args.bytes.now in
+    known.loop-i.invariant.1
+    ∙ ap all_bits (take_all bs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
