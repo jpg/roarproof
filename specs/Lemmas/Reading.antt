@@ -22,6 +22,10 @@ from Rattle.roarproof.specs.Lemmas.Bits use bitset_contains
 from Rattle.roarproof.specs.Lemmas.Normalize use pack_words_all, pack_words_length, to_bitset_values
 from Rattle.roarproof.specs.Lemmas.Stores use IsBitset, words_of
 from Rattle.roarproof.specs.Model use All, WellFormed, contains
+from Rattle.roarproof.specs.Format use runs_cardinality, runs_ok_b, starts_after_b
+from Rattle.roarproof.specs.Containers use word_values
+from Rattle.roarproof.specs.Lemmas.Words use length_word, words_snoc
+from Rattle.core.specs.Numbers.Bits use count_ones
 from Rattle.roarproof.specs.Format use
     Reader, container, containers, entries, first_flag, many, normalize, normalize_container,
     positions, then, u16, u32, u64, u8, pair16
@@ -554,3 +558,47 @@ bitset_of_values b vs h hv wf =
     let u = bitset_unique (words_of b) (to_bitset vs) h.1 (pack_words_length 0 1024 vs) h.2
         (pack_words_all 0 1024 vs) e in
     h.0 ∙ ap bitset u
+
+-- The checks, from the last element back
+
+asc_le1 : (l : List ℕ) → length l ≤ 1 → ascending_b l ≡ true
+asc_le1 [] h = refl
+asc_le1 (x ∷ []) h = refl
+asc_le1 (x ∷ y ∷ r) h = absurd (omega)
+
+pub asc_short : (vs : List ℕ) (k : ℕ) → length vs ≤ k + 1 → ascending_b (drop k vs) ≡ true
+asc_short vs k le = let l = length-drop k vs in asc_le1 (drop k vs) (omega)
+
+pub asc_step : (vs : List ℕ) (i a b : ℕ) → get_elem? vs i ≡ Some a → get_elem? vs (i + 1) ≡ Some b
+    → ascending_b (drop i vs) ≡ ltb a b && ascending_b (drop (i + 1) vs)
+asc_step vs i a b fa fb =
+    ap ascending_b (drop_next vs i fa ∙ ap (λ l. a ∷ l) (drop_next vs (i + 1) fb))
+    ∙ ap (λ l. ltb a b && ascending_b l) (sym (drop_next vs (i + 1) fb))
+
+pub runs_step : (rs : List (ℕ × ℕ)) (j : ℕ) (r : ℕ × ℕ) → get_elem? rs j ≡ Some r
+    → runs_ok_b (drop j rs)
+      ≡ (ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) (drop (j + 1) rs)) && runs_ok_b (drop (j + 1) rs)
+runs_step rs j r found = ap runs_ok_b (drop_next rs j found)
+
+pub card_step : (rs : List (ℕ × ℕ)) (j : ℕ) (r : ℕ × ℕ) → get_elem? rs j ≡ Some r
+    → runs_cardinality (drop j rs) ≡ suc r.1 + runs_cardinality (drop (j + 1) rs)
+card_step rs j r found = ap runs_cardinality (drop_next rs j found)
+
+pub starts_next : (rs : List (ℕ × ℕ)) (j e : ℕ) (r : ℕ × ℕ) → get_elem? rs (j + 1) ≡ Some r
+    → starts_after_b e (drop (j + 1) rs) ≡ ltb (e + 1) r.0
+starts_next rs j e r found =
+    ap (starts_after_b e) (drop_next rs (j + 1) found)
+    ∙ ap (λ k. ltb k r.0) (let q : suc e ≡ e + 1 = omega in q)
+
+pub starts_end : (rs : List (ℕ × ℕ)) (j e : ℕ) → length rs ≤ j + 1
+    → starts_after_b e (drop (j + 1) rs) ≡ true
+starts_end rs j e le = ap (starts_after_b e) (drop_of_length-le rs {i = j + 1} le)
+
+pub count_step : (ws : List ℕ) (i w : ℕ) → get_elem? ws i ≡ Some w
+    → length (words_values 0 (take (i + 1) ws)) ≡ length (words_values 0 (take i ws)) + count_ones 64 w
+count_step ws i w found =
+    let a = ap (λ l. length (words_values 0 l)) (take_next ws i found) in
+    let b = ap length (words_snoc 0 (take i ws) w) in
+    let c = length-append (words_values 0 (take i ws)) (word_values (0 + 64 * length (take i ws)) w 64) in
+    let d = length_word (0 + 64 * length (take i ws)) w 64 in
+    omega

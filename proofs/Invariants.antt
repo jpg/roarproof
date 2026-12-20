@@ -23,7 +23,9 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
     bitmap-impl-RoaringBitmap-serialized_size-given,
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
-    serial-read_pairs-given
+    serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given
+from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b
+from RattleGenerated.Prelude use ◌*◌
 from Rattle.roarproof.specs.Format use many, pair16, u16, u32, u64, u8
 from Rattle.roarproof.specs.Format use
     all_le_bytes, any, containers_bytes, descriptive_bytes, flag_bytes, flags_byte, le_bytes, offset_bytes,
@@ -353,4 +355,25 @@ abbrev pub serial-read_pairs {𝓁} : serial-read_pairs-given {𝓁, _}
 serial-read_pairs = record {
   loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
       × (many now.k pair16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+}
+
+abbrev pub serial-is_ascending {𝓁} : serial-is_ascending-given {𝓁, _}
+serial-is_ascending = record {
+  loop-j = λ now. (now.j ≤ length now.args.vals.now)
+      × (now.ok ≡ ascending_b (drop (now.j - 1) now.args.vals.now));
+}
+
+abbrev pub serial-runs_check {𝓁} : serial-runs_check-given {𝓁, _}
+serial-runs_check = record {
+  loop-j = λ now. (now.j ≤ now.n) × (now.n ≡ length now.args.runs.now)
+      × (now.ok ≡ runs_ok_b (drop now.j now.args.runs.now))
+      × (now.total ≡ runs_cardinality (drop now.j now.args.runs.now))
+      × (now.total ≤ 65536 * (now.n - now.j));
+}
+
+abbrev pub serial-count_bits {𝓁} : serial-count_bits-given {𝓁, _}
+serial-count_bits = record {
+  loop-i = λ now. (now.i ≤ length now.args.words.now)
+      × (now.count ≡ length (words_values 0 (take now.i now.args.words.now)))
+      × (now.count ≤ 64 * now.i);
 }

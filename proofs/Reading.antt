@@ -13,6 +13,17 @@ from Rattle.roarproof.crate.needs use
     serial-read_u32s-returns-in-None-goal, serial-read_u32s-loop-k-preserved-goal,
     serial-read_u64s-returns-in-None-goal, serial-read_u64s-loop-k-preserved-goal,
     serial-read_pairs-returns-in-None-goal, serial-read_pairs-loop-k-preserved-goal
+from Rattle.roarproof.crate.needs use
+    serial-is_ascending-loop-j-init-goal, serial-is_ascending-loop-j-preserved-goal,
+    serial-runs_check-overflow_add-total-2-goal, serial-runs_check-loop-j-preserved-goal,
+    serial-count_bits-overflow_add-count-goal, serial-count_bits-loop-i-preserved-goal,
+    serial-count_bits-returns-goal
+from Rattle.roarproof.specs.Format use ascending_b, runs_cardinality, runs_ok_b, starts_after_b
+from Rattle.roarproof.specs.Containers use words_values
+from Rattle.roarproof.specs.Lemmas.Reading use
+    asc_short, asc_step, card_step, count_step, runs_step, starts_end, starts_next
+from Rattle.roarproof.specs.Lemmas.Serialize use take_all
+from RattleGenerated.Prelude use ltb, ◌&&◌
 from Rattle.roarproof.specs.Format use pair16, u16, u32, u64, u8
 from Rattle.roarproof.specs.Lemmas.Reading use at, many_loop_none, many_loop_step, u8_at, u8_end
 from native.List use get_elem?
@@ -104,3 +115,103 @@ serial-read_pairs-loop-k-preserved known =
         known.loop-k.out known.borrow-push.new known.read_pair16.result known.in-Some.field-0 known.loop-k.invariant.2
         known.read_pair16.ensures.value known.read_pair16.ensures.fits known.in-Some.is known.push.ensures.value
         known.loop-k-test.is)
+
+-- The checks
+
+pub serial-is_ascending-loop-j-init {𝓁} : serial-is_ascending-loop-j-init-goal {𝓁}
+serial-is_ascending-loop-j-init known =
+    let l = known.len-j.ensures.value in
+    (omega, sym (asc_short known.args.vals.now (known.len-j.result - 1) (omega)))
+
+pub serial-is_ascending-loop-j-preserved {𝓁} : serial-is_ascending-loop-j-preserved-goal {𝓁}
+serial-is_ascending-loop-j-preserved known =
+    let vs = known.args.vals.now in
+    let jr = known.j.result in
+    let i = jr - 1 in
+    let a = known.element-vals.value in
+    let b = known.element-vals-2.value in
+    let inv = known.loop-j.invariant in
+    let ji = known.j.is in
+    let t = known.loop-j-test.is in
+    let fb : get_elem? vs (i + 1) ≡ Some b =
+        subst (λ k. get_elem? vs k ≡ Some b) (let q : jr ≡ i + 1 = omega only (ji, t) in q) known.element-vals-2.is in
+    let step = asc_step vs i a b known.element-vals.is fb in
+    let back : ascending_b (drop (i + 1) vs) ≡ known.loop-j.ok =
+        ap (λ k. ascending_b (drop k vs)) (let q : i + 1 ≡ known.loop-j.j - 1 = omega only (ji, t) in q) ∙ sym inv.1 in
+    ( omega only (ji, inv.0)
+    , known.both-ok.ensures.value ∙ ap (λ x. ltb a b && x) (sym back) ∙ sym step )
+
+pub serial-runs_check-overflow_add-total-2 {𝓁} : serial-runs_check-overflow_add-total-2-goal {𝓁}
+serial-runs_check-overflow_add-total-2 known =
+    let inv = known.loop-j.invariant in
+    let l = known.ranges-l.l in
+    let r = known.requires in
+    let w = known.wide_words.address_space in
+    let t = known.loop-j-test.is in
+    omega
+
+pub serial-runs_check-loop-j-preserved {𝓁} : serial-runs_check-loop-j-preserved-goal {𝓁}
+serial-runs_check-loop-j-preserved known =
+    let rs = known.args.runs.now in
+    let jr = known.j.result in
+    let r = known.element-runs.value in
+    let found = known.element-runs.is in
+    let inv = known.loop-j.invariant in
+    let ji = known.j.is in
+    let t = known.loop-j-test.is in
+    let back : jr + 1 ≡ known.loop-j.j = omega only (ji, t) in
+    let okr : runs_ok_b (drop (jr + 1) rs) ≡ known.loop-j.ok = ap (λ k. runs_ok_b (drop k rs)) back ∙ sym inv.2 in
+    let cr : runs_cardinality (drop (jr + 1) rs) ≡ known.loop-j.total =
+        ap (λ k. runs_cardinality (drop k rs)) back ∙ sym inv.3 in
+    let nx : known.if-j-n.next_ok ≡ starts_after_b (r.0 + r.1) (drop (jr + 1) rs) =
+        elim known.if-j-n.branch [
+          inl way ↦
+            way.next_ok-is ∙ way.next_ok.is
+            ∙ ap (λ e. ltb (e + 1) way.element-runs-2.value.0) known.end.is
+            ∙ sym (starts_next rs jr (r.0 + r.1) way.element-runs-2.value way.element-runs-2.is)
+        | inr way ↦
+            way.next_ok-is
+            ∙ sym (starts_end rs jr (r.0 + r.1) (omega only (way.if-j-n.is, known.len-n.ensures.value)))
+        ] in
+    let e65 : ltb known.end.result 65536 ≡ ltb (r.0 + r.1) 65536 = ap (λ e. ltb e 65536) known.end.is in
+    let okeq : known.both-ok.result ≡ runs_ok_b (drop jr rs) =
+        known.both-ok.ensures.value
+        ∙ ap (λ x. x && known.loop-j.ok)
+            (known.both.ensures.value ∙ ap (λ x. x && known.if-j-n.next_ok) e65
+             ∙ ap (λ y. ltb (r.0 + r.1) 65536 && y) nx)
+        ∙ ap (λ z. (ltb (r.0 + r.1) 65536 && starts_after_b (r.0 + r.1) (drop (jr + 1) rs)) && z) (sym okr)
+        ∙ sym (runs_step rs jr r found) in
+    let cs = card_step rs jr r found in
+    let ti = known.total.is in
+    let l = known.ranges-l.l in
+    ( omega only (ji, inv.0), inv.1, okeq, omega, omega )
+
+pub serial-count_bits-overflow_add-count {𝓁} : serial-count_bits-overflow_add-count-goal {𝓁}
+serial-count_bits-overflow_add-count known =
+    let inv = known.loop-i.invariant in
+    let c = known.count_ones.ensures.value.1 in
+    let r = known.requires in
+    let l = known.len.ensures.value in
+    let t = known.loop-i-test.is in
+    let w = known.wide_words.address_space in
+    omega
+
+pub serial-count_bits-loop-i-preserved {𝓁} : serial-count_bits-loop-i-preserved-goal {𝓁}
+serial-count_bits-loop-i-preserved known =
+    let ws = known.args.words.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let step = count_step ws i known.element-words.value known.element-words.is in
+    let c0 = known.count_ones.ensures.value.0 in
+    let c1 = known.count_ones.ensures.value.1 in
+    let ci = known.count.is in
+    let t = known.loop-i-test.is in
+    let l = known.len.ensures.value in
+    rw known.i.is (omega, omega, omega)
+
+pub serial-count_bits-returns {𝓁} : serial-count_bits-returns-goal {𝓁}
+serial-count_bits-returns known =
+    let ws = known.args.words.now in
+    known.loop-i.invariant.1
+    ∙ ap (λ l. length (words_values 0 l))
+        (take_all ws known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value)))
