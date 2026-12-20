@@ -5,3 +5,4 @@ pub mod Model
 pub mod Containers
 pub mod Examples
 pub mod Normalize
+pub mod Arrays

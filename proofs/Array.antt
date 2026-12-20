@@ -1,0 +1,64 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the array store.
+from RattleGenerated.Prelude use ThisTarget
+mod Array ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ,
+    ⊤, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    array-impl-ArrayStore-insert-returns-clause-values-goal, array-impl-ArrayStore-remove-invariant_of-self-goal,
+    array-impl-ArrayStore-search-loop-i-preserved-goal
+from Rattle.roarproof.specs.Containers use values
+from Rattle.roarproof.specs.Lemmas.Arrays use After, Below, add_found, after_add, below_next, remove_found
+from Rattle.roarproof.specs.Lemmas.Model use wf_remove
+from Rattle.roarproof.specs.Model use WellFormed, add, remove
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub array-impl-ArrayStore-search-loop-i-preserved {𝓁} : array-impl-ArrayStore-search-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-search-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref-v.ensures.value) in
+    let lt : v < known.args.x = omega only (known.if-v-x.is, known.if-x-v.is) in
+    let next : Below known.args.x (i + 1) vals =
+        below_next known.args.x vals i v known.loop-i.invariant.1 found lt in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     subst (λ j. Below known.args.x j vals) (sym known.i.is) next)
+
+pub array-impl-ArrayStore-insert-returns-clause-values {𝓁} : array-impl-ArrayStore-insert-returns-clause-values-goal {𝓁}
+array-impl-ArrayStore-insert-returns-clause-values known =
+    let x = known.args.x in
+    let vals = known.fields_of-self.vals in
+    let olds : values known.args.self.old ≡ vals = ap values known.fields_of-self.is in
+    let news : values known.args.self.new ≡ known.match-search.self-vals = ap values known.end-self in
+    elim known.match-search.branch [
+      inl way ↦
+        let i = way.in-Ok.field-0 in
+        let f = subst (λ l. Below x i l × (get_elem? l i ≡ Some x)) olds (known.search.ensures.found i way.in-Ok.is) in
+        news ∙ way.self-vals-is ∙ sym (add_found x vals i f.0 f.1) ∙ ap (add x) (sym olds)
+    | inr way ↦
+        let i = way.in-Err.field-0 in
+        let m = subst (λ l. Below x i l × After x i l) olds (known.search.ensures.missing i way.in-Err.is) in
+        news ∙ way.self-vals-is ∙ way.insert.ensures.value ∙ sym (after_add x vals i m.0 m.1) ∙ ap (add x) (sym olds)
+    ]
+
+pub array-impl-ArrayStore-remove-invariant_of-self {𝓁} : array-impl-ArrayStore-remove-invariant_of-self-goal {𝓁}
+array-impl-ArrayStore-remove-invariant_of-self known =
+    let x = known.args.x in
+    let vals = known.fields_of-self.vals in
+    let olds : values known.args.self.old ≡ vals = ap values known.fields_of-self.is in
+    let wf : WellFormed 65536 vals = known.invariant_of-self.sorted in
+    record { sorted = elim known.match-search.branch [
+      inl way ↦
+        let i = way.in-Ok.field-0 in
+        let f = subst (λ l. Below x i l × (get_elem? l i ≡ Some x)) olds (known.search.ensures.found i way.in-Ok.is) in
+        let same : known.match-search.self-vals ≡ remove x vals =
+            way.self-vals-is ∙ way.remove.ensures.rest ∙ sym (remove_found x vals i wf.0 f.0 f.1) in
+        subst (WellFormed 65536) (sym same) (wf_remove 65536 x vals wf)
+    | inr way ↦ subst (WellFormed 65536) (sym way.self-vals-is) wf
+    ] }

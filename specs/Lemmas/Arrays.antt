@@ -1,0 +1,147 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a linear scan of a sorted list finds, for the array store. A scan for
+-- `x` stops at index `i`, with every member before it below `x`; the member at
+-- `i` (if any) is `x` itself, or above it. These lemmas say what `contains`,
+-- `add` and `remove` are then, in terms of `take i` and `drop i`, the form that
+-- `Vec::insert` and `Vec::remove` use.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_append, all_mono, eqb_self, not_contains_below, or_true_left, or_true_right
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, filter, remove
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Every member before index `i` is below `x`.
+abbrev pub Below : ℕ → ℕ → List ℕ → Type 0
+Below x i s = All (λ y. y < x) (take i s)
+
+pub below_zero : (x : ℕ) (s : List ℕ) → Below x 0 s
+below_zero x s = tt
+
+pub below_next : (x : ℕ) (s : List ℕ) (i v : ℕ) → Below x i s → get_elem? s i ≡ Some v → v < x
+    → Below x (i + 1) s
+below_next x [] i v _ found _ = absurd (grind only found)
+below_next x (y ∷ rest) zero v _ found lt = (grind only (found, lt), tt)
+below_next x (y ∷ rest) (suc i) v below found lt =
+    let step : All (λ z. z < x) (take (i + 1) rest) = below_next x rest i v below.1 found lt in
+    let same : take (suc i + 1) (y ∷ rest) ≡ y ∷ take (i + 1) rest = grind in
+    subst (λ l. All (λ z. z < x) l) (sym same) (below.0, step)
+
+pub found_contains : (s : List ℕ) (i x : ℕ) → get_elem? s i ≡ Some x → contains s x ≡ true
+found_contains [] i x found = absurd (grind only found)
+found_contains (y ∷ rest) zero x found =
+    let same : x ≡ y = grind only (found) in
+    or_true_left (eqb x y) (contains rest x) ((eqb-eq-true_iff x y).1 same)
+found_contains (y ∷ rest) (suc i) x found =
+    or_true_right (eqb x y) (contains rest x) (found_contains rest i x found)
+
+-- Past the end of the list, or at a member above `x`: `x` is absent.
+pub end_absent : (x : ℕ) (s : List ℕ) (i : ℕ) → Below x i s → length s ≤ i → contains s x ≡ false
+end_absent x [] i _ _ = refl
+end_absent x (y ∷ rest) zero _ le = absurd (omega)
+end_absent x (y ∷ rest) (suc i) below le =
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. let lt = below.0 in omega) in
+    ap (λ c. c || contains rest x) ne ∙ end_absent x rest i below.1 (omega)
+
+pub past_absent : (x : ℕ) (s : List ℕ) (i v : ℕ) → Ascending s → Below x i s → get_elem? s i ≡ Some v
+    → x < v → contains s x ≡ false
+past_absent x [] i v _ _ found _ = absurd (grind only found)
+past_absent x (y ∷ rest) zero v asc _ found lt =
+    let same : v ≡ y = grind only (found) in
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. omega) in
+    let above : All (λ z. x < z) rest = all_mono (λ z. y < z) (λ z. x < z) (λ z h. omega) rest asc.0 in
+    ap (λ c. c || contains rest x) ne ∙ not_contains_below x rest above
+past_absent x (y ∷ rest) (suc i) v asc below found lt =
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. let b = below.0 in omega) in
+    ap (λ c. c || contains rest x) ne ∙ past_absent x rest i v asc.1 below.1 found lt
+
+-- add
+
+pub add_found : (x : ℕ) (s : List ℕ) (i : ℕ) → Below x i s → get_elem? s i ≡ Some x → add x s ≡ s
+add_found x [] i _ found = absurd (grind only found)
+add_found x (y ∷ rest) zero _ found =
+    let same : x ≡ y = grind only (found) in
+    let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+    let eq : eqb x y ≡ true = (eqb-eq-true_iff x y).1 same in
+    grind only (nlt, eq)
+add_found x (y ∷ rest) (suc i) below found =
+    let lt = below.0 in
+    let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. omega) in
+    let rec : add x rest ≡ rest = add_found x rest i below.1 found in
+    grind only (nlt, ne, rec)
+
+pub add_end : (x : ℕ) (s : List ℕ) (i : ℕ) → Below x i s → length s ≡ i
+    → add x s ≡ take i s ++ x ∷ drop i s
+add_end x [] zero _ _ = refl
+add_end x [] (suc i) _ len = absurd (omega)
+add_end x (y ∷ rest) zero _ len = absurd (omega)
+add_end x (y ∷ rest) (suc i) below len =
+    let lt = below.0 in
+    let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. omega) in
+    let rec : add x rest ≡ take i rest ++ x ∷ drop i rest = add_end x rest i below.1 (omega) in
+    grind only (nlt, ne, rec)
+
+pub add_past : (x : ℕ) (s : List ℕ) (i v : ℕ) → Below x i s → get_elem? s i ≡ Some v → x < v
+    → add x s ≡ take i s ++ x ∷ drop i s
+add_past x [] i v _ found _ = absurd (grind only found)
+add_past x (y ∷ rest) zero v _ found gt =
+    let same : v ≡ y = grind only (found) in
+    let lt : ltb x y ≡ true = (ltb-eq-true_iff x y).1 (omega) in
+    grind only (lt)
+add_past x (y ∷ rest) (suc i) v below found gt =
+    let lt = below.0 in
+    let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. omega) in
+    let rec : add x rest ≡ take i rest ++ x ∷ drop i rest = add_past x rest i v below.1 found gt in
+    grind only (nlt, ne, rec)
+
+-- remove
+
+pub remove_absent : (x : ℕ) (s : List ℕ) → contains s x ≡ false → remove x s ≡ s
+remove_absent x [] _ = refl
+remove_absent x (y ∷ rest) absent =
+    let parts : (eqb x y ≡ false) × (contains rest x ≡ false) = grind only (absent) in
+    let ne : not (eqb y x) ≡ true = grind (parts.0, eqb-eq-false_iff, eqb-eq-true_iff) in
+    let rec : remove x rest ≡ rest = remove_absent x rest parts.1 in
+    grind only (ne, rec)
+
+pub remove_found : (x : ℕ) (s : List ℕ) (i : ℕ) → Ascending s → Below x i s → get_elem? s i ≡ Some x
+    → remove x s ≡ take i s ++ drop (i + 1) s
+remove_found x [] i _ _ found = absurd (grind only found)
+remove_found x (y ∷ rest) zero asc _ found =
+    let same : x ≡ y = grind only (found) in
+    let eq : not (eqb y x) ≡ false = grind (same, eqb-eq-true_iff) in
+    let above : All (λ z. x < z) rest = subst (λ w. All (λ z. w < z) rest) (sym same) asc.0 in
+    let rec : remove x rest ≡ rest = remove_absent x rest (not_contains_below x rest above) in
+    grind only (eq, rec)
+remove_found x (y ∷ rest) (suc i) asc below found =
+    let lt = below.0 in
+    let ne : not (eqb y x) ≡ true = grind ((eqb-eq-false_iff y x).1 (λ e. omega)) in
+    let rec : remove x rest ≡ take i rest ++ drop (i + 1) rest = remove_found x rest i asc.1 below.1 found in
+    grind only (ne, rec)
+
+-- Where a failed scan stops: at the end, or at a member above `x`.
+abbrev pub After : ℕ → ℕ → List ℕ → Type 0
+After x i s = (length s ≡ i) ⊎ ((v : ℕ) × (get_elem? s i ≡ Some v) × (x < v))
+
+pub after_absent : (x : ℕ) (s : List ℕ) (i : ℕ) → Ascending s → Below x i s → After x i s
+    → contains s x ≡ false
+after_absent x s i asc below after = elim after [
+    inl len ↦ end_absent x s i below (omega only (len))
+  | inr past ↦ past_absent x s i past.0 asc below past.1 past.2
+  ]
+
+pub after_add : (x : ℕ) (s : List ℕ) (i : ℕ) → Below x i s → After x i s
+    → add x s ≡ take i s ++ x ∷ drop i s
+after_add x s i below after = elim after [
+    inl len ↦ add_end x s i below len
+  | inr past ↦ add_past x s i past.0 below past.1 past.2
+  ]
