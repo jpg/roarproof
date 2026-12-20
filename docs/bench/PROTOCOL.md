@@ -18,6 +18,14 @@ and record the decision in the run's report.
 If a toolchain can't be fetched through Bazel in reasonable time, leave that
 implementation out and say why.
 
+**The same processor level, from task 06d on.** Rattle compiles all of
+roarproof for x86-64-v3 (AVX2, BMI2, `popcnt`), while the builds above compile
+CRoaring's and roaring-rs's general code for baseline x86-64 and choose only
+their SIMD kernels at run time. So also build each library for x86-64-v3:
+CRoaring with `-march=x86-64-v3` (keeping its two builds), roaring-rs with
+`-C target-cpu=x86-64-v3`, and Go with `GOAMD64=v3`. Report both, and count
+each library's faster build as the one to beat.
+
 ## Machine and method
 
 - **Box:** the dev box (`m7i.2xlarge`), with the run launched `EXCLUSIVE=1`, so
@@ -139,7 +147,7 @@ as they were pencilled in; the "What we found" lines are written last.
 
 **The overall number,** from task 06d on: over every comparison, the geometric
 mean of roarproof's median time divided by the fastest library's, counting
-each build of CRoaring as a library. Give it per workload too, and divided by
-each library's time. For writing, divide times, not GB/s. A second number
-takes, for the successive operations, each library's faster call, usual or in
-place.
+each build of each library, x86-64-v3 builds included, as a library. Give it
+per workload too, and divided by each library's time. For writing, divide
+times, not GB/s. A second number takes, for the successive operations, each
+library's faster call, usual or in place.

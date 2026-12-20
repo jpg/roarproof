@@ -42,9 +42,13 @@ the notes describe. Its contract doesn't change.
 
 ## Part 3: the scalar algorithms
 
-Galloping for arrays of skewed sizes, one pass for an array with runs, merging
-runs as intervals for all four operations, and branch-free merges for `or`,
-`xor` and `andnot`. Each one is proved, and measured on its own.
+What task 06a left, as its report lists it: array with bitset `or`, `xor`
+and `andnot` without the temporary 8 KiB bitset, and faster than 06a's
+copy-and-insert, which it measured and took back out; galloping for arrays of
+moderately skewed sizes (06a searches only past 64 times); one pass for an
+array with runs, for the operations that build a result; single-pass run with
+run `andnot` and `xor`; and branch-free merges for `or`, `xor` and `andnot`.
+Each one is proved, and measured on its own.
 
 ## Part 4: SIMD intersection and difference
 
@@ -65,6 +69,11 @@ need.
 - The protocol's full suite, all three workloads, against the same builds of
   every library as task 06a, with the versions of each kernel (scalar, `Simd`,
   `asm fn`) side by side.
+- Each library also built for the processor level that Rattle compiles ours
+  for, x86-64-v3, as `docs/bench/PROTOCOL.md` describes. In 06a only ours was:
+  Rattle emits BMI2 and AVX2 throughout, while CRoaring and roaring-rs
+  compiled their general code for baseline x86-64 and chose only their SIMD
+  kernels at run time.
 - The other libraries' in-place operations, as `docs/bench/PROTOCOL.md`
   describes, beside their usual ones.
 - The overall number the protocol defines, before and after this task: over

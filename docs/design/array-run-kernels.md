@@ -11,29 +11,40 @@ write, how to prove them, and in what order. Read them with
 
 ## Where we stand
 
-From task 06a's final runs (before its review, so check them against the 06a
-report, and re-measure after 06b and 06c):
+From task 06a's final commit (`docs/bench/results-06a/end-roarproof.txt`
+against the other libraries' `final-*.txt`; a pinned rerun from a fresh
+clone in its review agreed within 2%). Re-measure after 06b and 06c:
 
 - **Successive operations:** 60 of the protocol's 100 comparisons. The
-  geometric mean of our time divided by the fastest library's is 3.3. We
-  already lead on some, such as uscensus2000 (about 0.5 for `or`, `xor` and
-  `andnot`), and trail most on dimension_033 (`and`: 19) and census1881
-  (count: 21).
-- **Writing:** 15 comparisons, with a geometric mean of 3.6. The worst are the
-  bitset-heavy and run-heavy sets (dense1: 13.6, census-income_srt: 11.1,
-  census-income: 9.9), while dimension_003 and dimension_008 already lead.
-- **A clue:** on census1881, our count costs nearly as much as our full `and`
-  (51.5 µs against 57.8), but CRoaring's count is 4.5 times cheaper than its
-  `and`. So there the time is in walking the keys or in the work per pair of
-  containers, not in building results. Profile that before writing kernels.
+  geometric mean of our time divided by the fastest library's is 1.48, and we
+  are the fastest in 22. The worst are the sets that mix arrays and bitsets:
+  census-income (`and` 6.2, `andnot` 6.0, count 4.1) and weather_sept_85
+  (`andnot` 4.6, `and` 4.4), and the counts on array-only census1881 (4.9).
+- **Writing:** 15 comparisons, with a geometric mean of 3.7. The worst are the
+  bitset-heavy and run-heavy sets (dense1: 13.9, census-income_srt: 11.1,
+  census-income: 10.4, weather_sept_85: 9.3, runs: 7.7), while dimension_003
+  and dimension_008 already lead (0.9).
+- **A clue:** on census1881 our `and` is 2.0 times the fastest library's time,
+  but our count is 4.9 times, so the count gains little from not building a
+  result. Its time is in the counting merge and the work per pair of
+  containers. Profile that before writing kernels.
 
-What task 06a left, from `docs/reports/06a-part4-notes.md`:
+What task 06a left, from its report ("Where we are slower") and
+`docs/reports/06a-part4-notes.md`:
 
 - array with array: scalar two-pointer merges, straight from the two slices,
-  with one allocation;
-- run with run: no merge of runs: a large pair goes through two bitsets, and a
-  small one through a merge of values;
-- array with run, `and_len`: a search in the runs for each array value;
+  with one allocation, and a binary search per value when one side is over 64
+  times smaller;
+- array with bitset, `or`, `xor` and `andnot`: the array becomes a temporary
+  bitset first. Setting or flipping bits in a copy, value by value with
+  `insert`, measured 3–16% slower, so it was taken back out (`or_into`,
+  `clear_from` and `flip_into` are proved and unused);
+- array with run: `and` keeps the array's values that the runs contain, with
+  a search per value; `or`, `xor` and `andnot` go through two bitsets when a
+  side holds over 2,048 values, and otherwise write the runs out as values and
+  merge;
+- run with run: `and`, `and_len` and `or` walk the runs once, but `andnot`
+  builds the complement first and `xor` is `or` of two `andnot`s;
 - `serialize`: still pushes byte by byte (`put_u64`).
 
 **One correction to those notes:** they say nothing cheaper than pushes can be
@@ -79,11 +90,11 @@ bytes.
 ## The algorithms
 
 1. **Intersection of two arrays** (`and`, and the count for `and_len`).
-   - **Skewed sizes:** when one side is over 64 times smaller (CRoaring's
-     threshold, and task 06a's for `and_len`), gallop: for each value of the
-     small side, an exponential search and then a binary one in the large
-     side, from where the last one ended. Scalar, with 06a's search lemmas
-     (`proofs/Search.antt`).
+   - **Skewed sizes:** task 06a searches the whole large side for each
+     value of the small one, once the small side is over 64 times smaller
+     (CRoaring's threshold). Gallop instead: an exponential search and then
+     a binary one, from where the last one ended. Try it below 64 times too.
+     Scalar, with 06a's search lemmas (`proofs/Search.antt`).
    - **Similar sizes, in blocks:** load 8 values from each side (16 bytes),
      compare each of A's with each of B's (broadcast each B value with
      `vpbroadcastw`, or compare with rotations of B's block), and OR the
@@ -109,12 +120,18 @@ bytes.
    result, which compiles to conditional moves rather than jumps. Leave the
    network for last.
 4. **Runs:**
-   - **run with run,** all four operations: merge the runs as intervals,
-     giving runs directly, then choose the result's kind as the code does
-     today;
+   - **run with run,** `andnot` and `xor`: one walk over both run lists,
+     as task 06a's `and` and `or` already do, giving runs directly, then
+     choose the result's kind as the code does today;
    - **array with run:** one forward pass over both, an array value against
-     the current run, for `and`, `and_len` and `andnot`;
+     the current run, for `and`, `andnot`, `or` and `xor` (06a's `and_len`
+     already works this way);
    - **run with bitset** is task 06a's (whole words filled or counted).
+   - **array with bitset,** `or`, `xor` and `andnot`: copy the bitset's
+     words once, then set, flip or clear the array's bits a word at a time,
+     taking all the array's values in that word together, so each word is
+     loaded and stored once. Task 06a's version called `insert` per value
+     and was slower than building a temporary bitset.
 5. **Writing:** copy each container's body instead of pushing its bytes. A
    bitset is 1,024 words: in blocks of 8, `Simd<u64, 8>::to_le_bytes`, a store
    to a byte array, then `extend_from_bytes`. An array's values and a run's
@@ -153,8 +170,9 @@ spec definition changes; new lemmas go in new files.
    allocations, and building the result. Profile writing per container kind.
    Name the three largest costs before changing anything.
 2. **Block writes.** The cheapest proof, for up to 15 comparisons.
-3. **The scalar algorithms:** galloping, the array-with-run pass, merging
-   runs, and the branch-free merges. Measure each.
+3. **The scalar algorithms:** array with bitset by words, galloping, the
+   array-with-run pass, single-walk run `andnot` and `xor`, and the
+   branch-free merges. Measure each.
 4. **Intersection and difference in `Simd`,** with the count. Then an AVX2
    `asm fn` if more than 10% remains to CRoaring's AVX2 build.
 5. **AVX-512 versions** in the separate build that task 06c describes, if
