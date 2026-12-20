@@ -12,8 +12,10 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.specs.Containers use word_values, words_values
 from Rattle.roarproof.specs.Lemmas.Containers use word_all, words_all, words_ascending
 from Rattle.roarproof.specs.Lemmas.Model use
-    all_contains, ascending_add, ascending_filter, contains_add, contains_append, contains_remove,
-    eqb_self, ext
+    all_contains, all_mono, ascending_add, ascending_filter, cardinality_add, cardinality_remove,
+    contains_add, contains_append, contains_remove, eqb_self, ext, not_contains_below
+from native.Bits use bit_and-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.Nat use mod-eq_of_lt, one-mul
 from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, add, contains, filter, remove
 from native.Bits use test_bit, test_bit-bit_or, test_bit-bit_xor, test_bit-suc, test_bit-two-pow, test_bit-zero
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff,
@@ -205,6 +207,89 @@ clear_bit_values ws x lt set_before =
             let yx : eqb y x ≡ false = (eqb-eq-false_iff y x).1 (λ e. other (ap (λ z. z / 64) e)) in
             grind only (l, r, a, len, got, yx)
         ])
+
+-- The forms that the bitset store's code takes.
+
+-- `1u64 << j`, for `j < 64`.
+pub one_shift : (j : ℕ) → j < 64 → 1 * 2 ^ j % 2 ^ 64 ≡ 2 ^ j
+one_shift j lt =
+    let below : 2 ^ j < 2 ^ 64 = two-pow-lt-two-pow j 64 lt in
+    ap (λ n. n % 2 ^ 64) (one-mul (2 ^ j)) ∙ mod-eq_of_lt below
+
+-- `w & (1 << j) != 0`
+pub mask_test : (w j : ℕ) → not (eqb (bit_and w (2 ^ j)) 0) ≡ test_bit w j
+mask_test w j =
+    let pos = two-pow-pos j in
+    elim (test_bit w j) as (λ b. test_bit w j ≡ b → not (eqb (bit_and w (2 ^ j)) 0) ≡ b) [
+      true ↦ λ t. let e : bit_and w (2 ^ j) ≡ 2 ^ j = bit_and-two-pow j w ∙ ap (λ c. cond c (2 ^ j) 0) t in
+          grind only (e, pos)
+    | false ↦ λ f. let e : bit_and w (2 ^ j) ≡ 0 = bit_and-two-pow j w ∙ ap (λ c. cond c (2 ^ j) 0) f in
+          grind only (e)
+    ] refl
+
+pub mask_zero : (w j : ℕ) → bit_and w (2 ^ j) ≡ 0 → test_bit w j ≡ false
+mask_zero w j e = sym (mask_test w j) ∙ ap (λ n. not (eqb n 0)) e
+
+pub mask_nonzero : (w j : ℕ) → (bit_and w (2 ^ j) ≡ 0 → ⊥) → test_bit w j ≡ true
+mask_nonzero w j ne =
+    let f : eqb (bit_and w (2 ^ j)) 0 ≡ false = (eqb-eq-false_iff (bit_and w (2 ^ j)) 0).1 ne in
+    sym (mask_test w j) ∙ ap not f
+
+-- The bitset's member test, at the word that the code read.
+pub member_at : (ws : List ℕ) (x w : ℕ) → get_elem? ws (x / 64) ≡ Some w
+    → contains (words_values 0 ws) x ≡ test_bit w (x % 64)
+member_at ws x w found = bitset_member ws x w found
+
+pub insert_bit : (ws : List ℕ) (x w : ℕ) → length ws ≡ 1024 → x < 65536 → get_elem? ws (x / 64) ≡ Some w
+    → words_values 0 (set ws (x / 64) (bit_or w (2 ^ (x % 64)))) ≡ add x (words_values 0 ws)
+insert_bit ws x w len lt found =
+    let below : x / 64 < length ws = at_bound ws (x / 64) found in
+    let word : get_or ws (x / 64) 0 ≡ w = grind only (found, get_elem?-eq-get_or ws 0 below) in
+    subst (λ v. words_values 0 (set ws (x / 64) (bit_or v (2 ^ (x % 64)))) ≡ add x (words_values 0 ws)) word
+      (set_bit_values ws x (omega))
+
+pub remove_bit : (ws : List ℕ) (x w : ℕ) → length ws ≡ 1024 → x < 65536 → get_elem? ws (x / 64) ≡ Some w
+    → test_bit w (x % 64) ≡ true
+    → words_values 0 (set ws (x / 64) (bit_xor w (2 ^ (x % 64)))) ≡ remove x (words_values 0 ws)
+remove_bit ws x w len lt found t =
+    let below : x / 64 < length ws = at_bound ws (x / 64) found in
+    let word : get_or ws (x / 64) 0 ≡ w = grind only (found, get_elem?-eq-get_or ws 0 below) in
+    subst (λ v. words_values 0 (set ws (x / 64) (bit_xor v (2 ^ (x % 64)))) ≡ remove x (words_values 0 ws)) word
+      (clear_bit_values ws x (omega) (ap (λ v. test_bit v (x % 64)) word ∙ t))
+
+-- Adding a member that is there changes nothing.
+pub add_present : (x : ℕ) (s : List ℕ) → Ascending s → contains s x ≡ true → add x s ≡ s
+add_present x [] _ h = absurd (false≢true h)
+add_present x (y ∷ rest) asc h =
+    let cases : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+    elim cases [
+      inl lt ↦
+        let out : contains (y ∷ rest) x ≡ false =
+            not_contains_below x (y ∷ rest) (lt, all_mono (λ z. y < z) (λ z. x < z) (λ z p. omega) rest asc.0) in
+        absurd (false≢true (sym out ∙ h))
+    | inr more ↦ elim more [
+        inl same ↦
+          let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+          let eq : eqb x y ≡ true = (eqb-eq-true_iff x y).1 same in
+          grind only (nlt, eq)
+      | inr gt ↦
+          let nlt : ltb x y ≡ false = (ltb-eq-false_iff x y).1 (omega) in
+          let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. omega) in
+          let inner : contains rest x ≡ true = grind only (h, ne) in
+          let rec : add x rest ≡ rest = add_present x rest asc.1 inner in
+          grind only (nlt, ne, rec)
+      ]
+    ]
+
+pub length_add_absent : (x : ℕ) (s : List ℕ) → Ascending s → contains s x ≡ false
+    → length (add x s) ≡ suc (length s)
+length_add_absent x s asc out =
+    cardinality_add x s asc ∙ ap (λ c. cond c (length s) (suc (length s))) out
+
+pub length_remove_present : (x : ℕ) (s : List ℕ) → Ascending s → contains s x ≡ true
+    → length s ≡ suc (length (remove x s))
+length_remove_present x s asc h =
+    cardinality_remove x s asc ∙ ap (λ c. cond c (suc (length (remove x s))) (length (remove x s))) h
 
 -- Words that are all zero hold nothing.
 word_zero : (base n : ℕ) → word_values base 0 n ≡ []

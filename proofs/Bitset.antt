@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the bitset store.
+from RattleGenerated.Prelude use ThisTarget
+mod Bitset ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, cond, drop, eqb, false, inl, inr, length, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-insert-invariant_of-self-goal, bitset-impl-BitsetStore-insert-overflow_add-count-goal,
+    bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values-goal
+from Rattle.roarproof.specs.Containers use values, words_values
+from Rattle.roarproof.specs.Lemmas.Arrays use remove_absent
+from Rattle.roarproof.specs.Lemmas.Bits use
+    insert_bit, length_add_absent, mask_zero, member_at, words_wf
+from Rattle.roarproof.specs.Lemmas.Model use cardinality_below
+from Rattle.roarproof.specs.Model use WellFormed, add, contains, remove
+from native.Bits use test_bit
+from native.List use get_elem?, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub bitset-impl-BitsetStore-insert-overflow_add-count {𝓁} : bitset-impl-BitsetStore-insert-overflow_add-count-goal {𝓁}
+bitset-impl-BitsetStore-insert-overflow_add-count known =
+    let ws = known.fields_of-self.words in
+    let inv = known.invariant_of-self in
+    let le = cardinality_below 65536 (words_values 0 ws) (words_wf ws inv.shape) in
+    let c = inv.counted in
+    omega
+
+pub bitset-impl-BitsetStore-insert-invariant_of-self {𝓁} : bitset-impl-BitsetStore-insert-invariant_of-self-goal {𝓁}
+bitset-impl-BitsetStore-insert-invariant_of-self known =
+    let ws = known.fields_of-self.words in
+    let x = known.args.x in
+    let w = known.element-value.value in
+    let inv = known.invariant_of-self in
+    let k : known.k.result ≡ x / 64 = known.k.is in
+    let found : get_elem? ws (x / 64) ≡ Some w =
+        grind only (known.element-value.is, known.deref-w.ensures.value, k) in
+    let m : known.bit-m.result ≡ 2 ^ (x % 64) = known.bit-m.ensures.value in
+    let new : known.borrow-deref_mut.new ≡ set ws (x / 64) (bit_or w (2 ^ (x % 64))) =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, k, m) in
+    let vals : words_values 0 known.borrow-deref_mut.new ≡ add x (words_values 0 ws) =
+        ap (words_values 0) new ∙ insert_bit ws x w inv.shape known.ranges.x found in
+    let zero_bit : test_bit w (x % 64) ≡ false =
+        mask_zero w (x % 64) (subst (λ b. bit_and w b ≡ 0) m known.if-w-ne0.is) in
+    let absent : contains (words_values 0 ws) x ≡ false = member_at ws x w found ∙ zero_bit in
+    let grows = length_add_absent x (words_values 0 ws) (words_wf ws inv.shape).0 absent in
+    record {
+      shape = ap length new ∙ length-set ws (x / 64) (bit_or w (2 ^ (x % 64))) ∙ inv.shape;
+      counted = let c = inv.counted in grind only (c, grows, vals);
+    }
+
+pub bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values {𝓁}
+    : bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values-goal {𝓁}
+bitset-impl-BitsetStore-remove-returns-then-w-eq0-clause-values known =
+    let ws = known.fields_of-self.words in
+    let x = known.args.x in
+    let w = known.element-value.value in
+    let k : known.k.result ≡ x / 64 = known.k.is in
+    let found : get_elem? ws (x / 64) ≡ Some w =
+        grind only (known.element-value.is, known.deref-w.ensures.value, k) in
+    let m : known.bit-m.result ≡ 2 ^ (x % 64) = known.bit-m.ensures.value in
+    let zero_bit : test_bit w (x % 64) ≡ false =
+        mask_zero w (x % 64) (subst (λ b. bit_and w b ≡ 0) m known.if-w-eq0.is) in
+    let absent : contains (words_values 0 ws) x ≡ false = member_at ws x w found ∙ zero_bit in
+    let olds : values known.args.self.old ≡ words_values 0 ws = ap values known.fields_of-self.is in
+    ap values known.end-self ∙ olds ∙ sym (remove_absent x (words_values 0 ws) absent) ∙ ap (remove x) (sym olds)
