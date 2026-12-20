@@ -78,7 +78,17 @@ deleted from `proofs/Bitmap.antt`, `Array.antt`, `Run.antt`, `Convert.antt` and
 
 ## Commits
 
-See the git log. Every commit is checked by `bazel build //...` exiting 0.
+- `4822d5e`: all of part 3b and part 4 above, as one commit, checked by
+  `bazel build //...` exiting 0.
+  - It is one commit because `bazel build //...` was not allowed before
+    14:20 UTC. By the time that restriction was lifted, all the replacements
+    were already proved together in one working tree, and they share files
+    (`Invariants.antt`, `Lib.antt`, `container.rt`).
+  - Splitting them afterwards without interactive staging would have meant
+    rebuilding intermediate trees by hand.
+  - Each replacement keeps its own section of proof (the files above), so any
+    one of them can be reverted on its own if needed.
+- The next commit adds only this notes update.
 
 ## Proof cost
 
@@ -103,4 +113,16 @@ None. Every goal of the new and changed functions is proved.
 
 ## Time
 
-- Started 12:58 UTC. Finished: see the last commit.
+- Started 12:58 UTC, finished 13:41 UTC: about 45 minutes of wall-clock time.
+- About 36 proof runs (see above).
+
+## What the next run should do first
+
+- Measure again. The coordinator's "before" numbers:
+  - sparse 10M IDs: 398 s;
+  - dense 256 bitsets: 71 s;
+  - real data: 2–40 s.
+- Then, if still slow:
+  - make `BitsetStore::run_count` count per word;
+  - write a counting merge for `and_len` on run × run;
+  - make `BitsetStore::from_sorted` set the bits a word at a time.
