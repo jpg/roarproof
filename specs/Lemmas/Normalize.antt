@@ -1,0 +1,259 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `normalize` does to a bitmap: it keeps its keys, its values and
+-- `BitmapOk`, it leaves a bitmap in `WriterForm` alone, and what it gives is in
+-- `WriterForm`. On the way, the bitset builder `to_bitset` is proved to give
+-- back the values that it was built from.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, refl, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌,
+    ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, array, bitmap_values, bitset, interval,
+    keys, run, runs_values, shift, values, word_values, words_values
+from Rattle.roarproof.specs.Format use
+    ContainerWriterForm, EncodeIsExact, EncodeIsValid, WriterForm, decode, encode, max_runs,
+    normalize, normalize_container, normalize_runs, pack_word, pack_words, to_bitset, write
+from Rattle.roarproof.specs.Lemmas.Containers use interval_ascending, runs_wf
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_contains, ascending_filter, by_cond, contains_filter, ext, or_true_left, or_true_right
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed, contains, filter
+from native.Bool use eqb-eq-true_iff, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-true_iff
+from native.Nat use pow-suc, pow-zero
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Intervals and filters
+
+pub interval_append : (start a b : ℕ) → interval start (a + b) ≡ interval start a ++ interval (start + a) b
+interval_append start zero b =
+    let e1 : zero + b ≡ b = omega in
+    let e2 : start ≡ start + zero = omega in
+    ap (λ k. interval start k) e1 ∙ ap (λ s. interval s b) e2
+interval_append start (suc a) b =
+    let e1 : suc a + b ≡ suc (a + b) = omega in
+    let e2 : suc start + a ≡ start + suc a = omega in
+    ap (λ k. interval start k) e1
+    ∙ ap (λ l. start ∷ l)
+        (interval_append (suc start) a b ∙ ap (λ s. interval (suc start) a ++ interval s b) e2)
+
+pub contains_interval : (start n y : ℕ) → start ≤ y → y < start + n → contains (interval start n) y ≡ true
+contains_interval start zero y ge lt = absurd (omega)
+contains_interval start (suc n) y ge lt =
+    let cases : (y ≤ start) ⊎ (start < y) = omega in
+    elim cases [
+      inl le ↦ or_true_left (eqb y start) (contains (interval (suc start) n) y)
+          ((eqb-eq-true_iff y start).1 (omega))
+    | inr gt ↦ or_true_right (eqb y start) (contains (interval (suc start) n) y)
+          (contains_interval (suc start) n y (omega) (omega))
+    ]
+
+filter_append_step : (b : Bool) (x : ℕ) (l r t : List ℕ) → l ≡ r ++ t → cond b (x ∷ l) l ≡ cond b (x ∷ r) r ++ t
+filter_append_step true x l r t h = ap (λ z. x ∷ z) h
+filter_append_step false x l r t h = h
+
+pub filter_append : (keep : ℕ → Bool) (s t : List ℕ) → filter keep (s ++ t) ≡ filter keep s ++ filter keep t
+filter_append keep [] t = refl
+filter_append keep (x ∷ rest) t =
+    filter_append_step (keep x) x (filter keep (rest ++ t)) (filter keep rest) (filter keep t)
+      (filter_append keep rest t)
+
+-- Two tests that agree on an interval keep the same part of it.
+pub filter_ext_interval : (p q : ℕ → Bool) (start n : ℕ)
+    → ((x : ℕ) → start ≤ x → x < start + n → p x ≡ q x)
+    → filter p (interval start n) ≡ filter q (interval start n)
+filter_ext_interval p q start zero h = refl
+filter_ext_interval p q start (suc n) h =
+    let rest = filter_ext_interval p q (suc start) n (λ x ge lt. h x (omega) (omega)) in
+    ap (λ b. cond b (start ∷ filter p (interval (suc start) n)) (filter p (interval (suc start) n)))
+      (h start (omega) (omega))
+    ∙ ap (λ l. cond (q start) (start ∷ l) l) rest
+
+and_when : (a b : Bool) → (a ≡ true → b ≡ true) → (a && b) ≡ a
+and_when true b f = f refl
+and_when false b f = refl
+
+-- A well-formed set is the part of `0, 1, ..., bound - 1` that it contains.
+pub filter_interval_wf : (bound : ℕ) (vs : List ℕ) → WellFormed bound vs
+    → filter (contains vs) (interval 0 bound) ≡ vs
+filter_interval_wf bound vs h =
+    ext (filter (contains vs) (interval 0 bound)) vs
+      (ascending_filter (contains vs) (interval 0 bound) (interval_ascending 0 bound)) h.0
+      (λ y. contains_filter (contains vs) (interval 0 bound) y
+        ∙ and_when (contains vs y) (contains (interval 0 bound) y) (λ c.
+            let lt = all_contains (λ z. z < bound) vs y h.1 c in
+            contains_interval 0 bound y (omega) (omega)))
+
+-- Words
+
+-- One step of `word_values`, for a word `c + 2 * p` whose bit 0 is `c`.
+pub word_step : (base c p n : ℕ) → c ≤ 1
+    → word_values base (c + 2 * p) (suc n) ≡ cond (eqb c 1) [ base ] [] ++ word_values (suc base) p n
+word_step base c p n le =
+    let m : (c + 2 * p) % 2 ≡ c = omega in
+    let d : (c + 2 * p) / 2 ≡ p = omega in
+    ap (λ x. cond (eqb x 1) [ base ] [] ++ word_values (suc base) ((c + 2 * p) / 2) n) m
+    ∙ ap (λ y. cond (eqb c 1) [ base ] [] ++ word_values (suc base) y n) d
+
+pack_word_cases : (base n p : ℕ) (rest : List ℕ) → word_values (suc base) p n ≡ rest → (b : Bool)
+    → word_values base (cond b 1 0 + 2 * p) (suc n) ≡ cond b (base ∷ rest) rest
+pack_word_cases base n p rest ih true = word_step base 1 p n (omega) ∙ ap (λ l. base ∷ l) ih
+pack_word_cases base n p rest ih false = word_step base 0 p n (omega) ∙ ih
+
+pub pack_word_values : (base n : ℕ) (vs : List ℕ)
+    → word_values base (pack_word base n vs) n ≡ filter (contains vs) (interval base n)
+pack_word_values base zero vs = refl
+pack_word_values base (suc n) vs =
+    pack_word_cases base n (pack_word (suc base) n vs) (filter (contains vs) (interval (suc base) n))
+      (pack_word_values (suc base) n vs) (contains vs base)
+
+pub pack_word_below : (base n : ℕ) (vs : List ℕ) → pack_word base n vs < 2 ^ n
+pack_word_below base zero vs = let p = pow-zero 2 in omega
+pack_word_below base (suc n) vs =
+    let ih = pack_word_below (suc base) n vs in
+    let p = pow-suc 2 n in
+    by_cond (λ c. c + 2 * pack_word (suc base) n vs < 2 ^ suc n) (contains vs base) 1 0
+      (λ _. omega) (λ _. omega)
+
+pub pack_words_values : (base n : ℕ) (vs : List ℕ)
+    → words_values base (pack_words base n vs) ≡ filter (contains vs) (interval base (64 * n))
+pack_words_values base zero vs =
+    let e : zero ≡ 64 * zero = omega in
+    ap (λ k. filter (contains vs) (interval base k)) e
+pack_words_values base (suc n) vs =
+    let lo = filter (λ v. ltb v (base + 64)) vs in
+    let hi = filter (λ v. leb (base + 64) v) vs in
+    let e : 64 + 64 * n ≡ 64 * suc n = omega in
+    ap (λ l. l ++ words_values (base + 64) (pack_words (base + 64) n hi)) (pack_word_values base 64 lo)
+    ∙ ap (λ l. filter (contains lo) (interval base 64) ++ l) (pack_words_values (base + 64) n hi)
+    ∙ ap (λ l. l ++ filter (contains hi) (interval (base + 64) (64 * n)))
+        (filter_ext_interval (contains lo) (contains vs) base 64 (λ x ge lt.
+            contains_filter (λ v. ltb v (base + 64)) vs x
+            ∙ ap (λ b. b && contains vs x) ((ltb-eq-true_iff x (base + 64)).1 lt)))
+    ∙ ap (λ l. filter (contains vs) (interval base 64) ++ l)
+        (filter_ext_interval (contains hi) (contains vs) (base + 64) (64 * n) (λ x ge lt.
+            contains_filter (λ v. leb (base + 64) v) vs x
+            ∙ ap (λ b. b && contains vs x) ((leb-eq-true_iff (base + 64) x).1 ge)))
+    ∙ sym (filter_append (contains vs) (interval base 64) (interval (base + 64) (64 * n)))
+    ∙ ap (λ l. filter (contains vs) l) (sym (interval_append base 64 (64 * n)))
+    ∙ ap (λ k. filter (contains vs) (interval base k)) e
+
+pub pack_words_length : (base n : ℕ) (vs : List ℕ) → length (pack_words base n vs) ≡ n
+pack_words_length base zero vs = refl
+pack_words_length base (suc n) vs =
+    let ih = pack_words_length (base + 64) n (filter (λ v. leb (base + 64) v) vs) in
+    ap suc ih
+
+pub pack_words_all : (base n : ℕ) (vs : List ℕ) → All (λ w. w < 2 ^ 64) (pack_words base n vs)
+pack_words_all base zero vs = tt
+pack_words_all base (suc n) vs =
+    ( pack_word_below base 64 (filter (λ v. ltb v (base + 64)) vs)
+    , pack_words_all (base + 64) n (filter (λ v. leb (base + 64) v) vs) )
+
+-- The bitset builder gives back the values that it was built from.
+pub to_bitset_values : (vs : List ℕ) → WellFormed 65536 vs → words_values 0 (to_bitset vs) ≡ vs
+to_bitset_values vs h = pack_words_values 0 1024 vs ∙ filter_interval_wf 65536 vs h
+
+-- Normalizing a container
+
+-- The container that `normalize_runs` gives for more than 2047 runs.
+abbrev pub converted : List (ℕ × ℕ) → Container
+converted rs =
+    cond (leb (length (runs_values rs)) 4096) (array (runs_values rs))
+      (bitset (to_bitset (runs_values rs)))
+
+pub normalize_container_values : (c : Container) → ContainerOk c → values (normalize_container c) ≡ values c
+normalize_container_values (array vs) h = refl
+normalize_container_values (bitset ws) h = refl
+normalize_container_values (run rs) h =
+    by_cond (λ c. values c ≡ runs_values rs) (leb (length rs) max_runs) (run rs) (converted rs)
+      (λ _. refl)
+      (λ _. by_cond (λ c. values c ≡ runs_values rs) (leb (length (runs_values rs)) 4096)
+          (array (runs_values rs)) (bitset (to_bitset (runs_values rs)))
+          (λ _. refl)
+          (λ _. to_bitset_values (runs_values rs) (runs_wf rs h)))
+
+pub normalize_container_ok : (c : Container) → ContainerOk c → ContainerOk (normalize_container c)
+normalize_container_ok (array vs) h = h
+normalize_container_ok (bitset ws) h = h
+normalize_container_ok (run rs) h =
+    let vs = runs_values rs in
+    let wf = runs_wf rs h in
+    by_cond ContainerOk (leb (length rs) max_runs) (run rs) (converted rs)
+      (λ _. h)
+      (λ _. by_cond ContainerOk (leb (length vs) 4096) (array vs) (bitset (to_bitset vs))
+          (λ le. (wf, (leb-eq-true_iff (length vs) 4096).0 le))
+          (λ gt.
+              ( pack_words_length 0 1024 vs
+              , pack_words_all 0 1024 vs
+              , subst (λ l. 4096 < length l) (sym (to_bitset_values vs wf))
+                  ((leb-eq-false_iff (length vs) 4096).0 gt) )))
+
+pub normalize_container_id : (c : Container) → ContainerWriterForm c → normalize_container c ≡ c
+normalize_container_id (array vs) h = refl
+normalize_container_id (bitset ws) h = refl
+normalize_container_id (run rs) h =
+    ap (λ b. cond b (run rs) (converted rs)) ((leb-eq-true_iff (length rs) max_runs).1 h)
+
+pub normalize_container_writer : (c : Container) → ContainerWriterForm (normalize_container c)
+normalize_container_writer (array vs) = tt
+normalize_container_writer (bitset ws) = tt
+normalize_container_writer (run rs) =
+    by_cond ContainerWriterForm (leb (length rs) max_runs) (run rs) (converted rs)
+      (λ le. (leb-eq-true_iff (length rs) max_runs).0 le)
+      (λ _. by_cond ContainerWriterForm (leb (length (runs_values rs)) 4096)
+          (array (runs_values rs)) (bitset (to_bitset (runs_values rs)))
+          (λ _. tt) (λ _. tt))
+
+-- Normalizing a bitmap
+
+pub normalize_keys : (bm : Bitmap) → keys (normalize bm) ≡ keys bm
+normalize_keys [] = refl
+normalize_keys (e ∷ rest) = ap (λ l. e.0 ∷ l) (normalize_keys rest)
+
+pub normalize_containers_values : (bm : Bitmap) → ContainersOk bm
+    → bitmap_values (normalize bm) ≡ bitmap_values bm
+normalize_containers_values [] h = refl
+normalize_containers_values (e ∷ rest) h =
+    ap (λ l. shift e.0 l ++ bitmap_values (normalize rest)) (normalize_container_values e.1 h.0)
+    ∙ ap (λ l. shift e.0 (values e.1) ++ l) (normalize_containers_values rest h.2)
+
+-- `normalize` keeps the set.
+pub normalize_values : (bm : Bitmap) → BitmapOk bm → bitmap_values (normalize bm) ≡ bitmap_values bm
+normalize_values bm h = normalize_containers_values bm h.2
+
+pub normalize_containers_ok : (bm : Bitmap) → ContainersOk bm → ContainersOk (normalize bm)
+normalize_containers_ok [] h = tt
+normalize_containers_ok (e ∷ rest) h =
+    ( normalize_container_ok e.1 h.0
+    , subst (λ l. 0 < length l) (sym (normalize_container_values e.1 h.0)) h.1
+    , normalize_containers_ok rest h.2 )
+
+-- `normalize` keeps `BitmapOk`.
+pub normalize_ok : (bm : Bitmap) → BitmapOk bm → BitmapOk (normalize bm)
+normalize_ok bm h =
+    let k = sym (normalize_keys bm) in
+    (subst Ascending k h.0, subst (All (λ x. x < 65536)) k h.1, normalize_containers_ok bm h.2)
+
+-- A bitmap in `WriterForm` is left as it is.
+pub normalize_id : (bm : Bitmap) → WriterForm bm → normalize bm ≡ bm
+normalize_id [] h = refl
+normalize_id (e ∷ rest) h =
+    ap (λ c. (e.0, c) ∷ normalize rest) (normalize_container_id e.1 h.0)
+    ∙ ap (λ l. (e.0, e.1) ∷ l) (normalize_id rest h.1)
+
+-- What `normalize` gives is in `WriterForm`.
+pub normalize_writer : (bm : Bitmap) → WriterForm (normalize bm)
+normalize_writer [] = tt
+normalize_writer (e ∷ rest) = (normalize_container_writer e.1, normalize_writer rest)
+
+-- The statements of milestone 5 fit together: `EncodeIsValid` follows from
+-- `EncodeIsExact`, applied to `normalize bm`, which `encode` writes as it is.
+-- Neither statement is proved here.
+pub exact_gives_valid : EncodeIsExact → EncodeIsValid
+exact_gives_valid exact bm h =
+    let nb = normalize bm in
+    let same : encode nb ≡ encode bm = ap write (normalize_id nb (normalize_writer bm)) in
+    let d : decode (encode bm) ≡ Some nb =
+        ap decode (sym same) ∙ exact nb (normalize_ok bm h) (normalize_writer bm) in
+    ((nb, d), normalize_values bm h)
