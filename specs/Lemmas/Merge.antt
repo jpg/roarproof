@@ -1,0 +1,226 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Merging two ascending lists. `Precedes s t` says that every member of `s`
+-- is below every member of `t`. If the two arguments of an operation split
+-- into a front and a back, and both fronts precede both backs, the operation
+-- splits the same way (`merge_block`). The step lemmas of a two-pointer merge
+-- (`and_lt`, `or_eq` and the rest) are its cases for one value.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, inl, inr, length, ltb, not, refl, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.specs.Model use
+    All, Ascending, add, and, andnot, contains, filter, or, xor, xorb
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_contains, all_mono, all_of_contains, ascending_append, ascending_filter, ascending_or,
+    contains_and, contains_andnot, contains_append, contains_or, contains_xor, ext, not_contains_below
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop
+from std.Bool use false≢true
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub Precedes : List ℕ → List ℕ → Type 0
+Precedes s t = All (λ x. All (λ y. x < y) t) s
+
+pub precedes_of : (s t : List ℕ) → ((x y : ℕ) → contains s x ≡ true → contains t y ≡ true → x < y)
+    → Precedes s t
+precedes_of s t f =
+    all_of_contains (λ x. All (λ y. x < y) t) s
+      (λ x hx. all_of_contains (λ y. x < y) t (λ y hy. f x y hx hy))
+
+pub precedes_at : (s t : List ℕ) (x y : ℕ) → Precedes s t → contains s x ≡ true → contains t y ≡ true
+    → x < y
+precedes_at s t x y p hx hy = all_contains (λ z. x < z) t y (all_contains (λ a. All (λ z. a < z) t) s x p hx) hy
+
+pub precedes_out : (s t : List ℕ) (y : ℕ) → Precedes s t → contains s y ≡ true → contains t y ≡ false
+precedes_out s t y p hy = not_contains_below y t (all_contains (λ a. All (λ z. a < z) t) s y p hy)
+
+pub precedes_out_left : (s t : List ℕ) (y : ℕ) → Precedes s t → contains t y ≡ true → contains s y ≡ false
+precedes_out_left s t y p hy = by_bool (contains s y) (λ e. absurd (let lt = precedes_at s t y y p e hy in omega))
+  where
+    by_bool : (b : Bool) → (b ≡ true → b ≡ false) → b ≡ false
+    by_bool true f = f refl
+    by_bool false _ = refl
+
+or_false : (a : Bool) → (a || false) ≡ a
+or_false true = refl
+or_false false = refl
+
+some_true : (f : Bool → Bool → Bool) → f false false ≡ false → (a b : Bool) → f a b ≡ true
+    → (a ≡ true) ⊎ (b ≡ true)
+some_true f ff true b _ = inl refl
+some_true f ff false true _ = inr refl
+some_true f ff false false h = absurd (false≢true (sym ff ∙ h))
+
+bool_block : (f : Bool → Bool → Bool) → f false false ≡ false → (a a' b b' : Bool)
+    → (a ≡ true → a' ≡ false) → (a ≡ true → b' ≡ false) → (b ≡ true → a' ≡ false) → (b ≡ true → b' ≡ false)
+    → f (a || a') (b || b') ≡ (f a b || f a' b')
+bool_block f ff true a' b b' h1 h2 h3 h4 =
+    let e1 : a' ≡ false = h1 refl in
+    let e2 : b' ≡ false = h2 refl in
+    rw (e1, e2, ff, or_false b, or_false (f true b)) refl
+bool_block f ff false a' true b' h1 h2 h3 h4 =
+    let e1 : a' ≡ false = h3 refl in
+    let e2 : b' ≡ false = h4 refl in
+    rw (e1, e2, ff, or_false (f false true)) refl
+bool_block f ff false a' false b' h1 h2 h3 h4 = rw ff refl
+
+-- An operation whose members are given by `f` of the members of its
+-- arguments, which keeps lists ascending, splits at a point where both fronts
+-- precede both backs.
+pub merge_block : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool)
+    → ((s t : List ℕ) (y : ℕ) → contains (F s t) y ≡ f (contains s y) (contains t y))
+    → f false false ≡ false
+    → ((s t : List ℕ) → Ascending s → Ascending t → Ascending (F s t))
+    → (s s' t t' : List ℕ) → Ascending s → Ascending s' → Ascending t → Ascending t'
+    → Precedes s s' → Precedes s t' → Precedes t s' → Precedes t t'
+    → F (s ++ s') (t ++ t') ≡ F s t ++ F s' t'
+merge_block F f mem ff asc s s' t t' hs hs' ht ht' p1 p2 p3 p4 =
+    let left = asc (s ++ s') (t ++ t') (ascending_append s s' hs hs' p1) (ascending_append t t' ht ht' p4) in
+    let before : Precedes (F s t) (F s' t') =
+          precedes_of (F s t) (F s' t') (λ x y hx hy.
+            let wx = some_true f ff (contains s x) (contains t x) (sym (mem s t x) ∙ hx) in
+            let wy = some_true f ff (contains s' y) (contains t' y) (sym (mem s' t' y) ∙ hy) in
+            elim wx [
+              inl ex ↦ elim wy [
+                  inl ey ↦ precedes_at s s' x y p1 ex ey
+                | inr ey ↦ precedes_at s t' x y p2 ex ey ]
+            | inr ex ↦ elim wy [
+                  inl ey ↦ precedes_at t s' x y p3 ex ey
+                | inr ey ↦ precedes_at t t' x y p4 ex ey ]
+            ]) in
+    let right = ascending_append (F s t) (F s' t') (asc s t hs ht) (asc s' t' hs' ht') before in
+    ext (F (s ++ s') (t ++ t')) (F s t ++ F s' t') left right (λ y.
+      mem (s ++ s') (t ++ t') y
+      ∙ ap (λ c. f c (contains (t ++ t') y)) (contains_append s s' y)
+      ∙ ap (λ c. f (contains s y || contains s' y) c) (contains_append t t' y)
+      ∙ bool_block f ff (contains s y) (contains s' y) (contains t y) (contains t' y)
+          (precedes_out s s' y p1) (precedes_out s t' y p2) (precedes_out t s' y p3) (precedes_out t t' y p4)
+      ∙ sym (contains_append (F s t) (F s' t') y
+          ∙ ap (λ c. c || contains (F s' t') y) (mem s t y)
+          ∙ ap (λ c. f (contains s y) (contains t y) || c) (mem s' t' y)))
+
+-- The block lemma with one value in front, on the left, the right or both.
+
+head_left : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool)
+    → ((s t : List ℕ) (y : ℕ) → contains (F s t) y ≡ f (contains s y) (contains t y))
+    → f false false ≡ false
+    → ((s t : List ℕ) → Ascending s → Ascending t → Ascending (F s t))
+    → (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending t → All (λ z. x < z) t
+    → F (x ∷ s) t ≡ F [ x ] [] ++ F s t
+head_left F f mem ff asc x s t hs ht below =
+    merge_block F f mem ff asc [ x ] s [] t (tt, tt) hs.1 tt ht (hs.0, tt) (below, tt) tt tt
+
+head_right : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool)
+    → ((s t : List ℕ) (y : ℕ) → contains (F s t) y ≡ f (contains s y) (contains t y))
+    → f false false ≡ false
+    → ((s t : List ℕ) → Ascending s → Ascending t → Ascending (F s t))
+    → (y : ℕ) (s t : List ℕ) → Ascending s → Ascending (y ∷ t) → All (λ z. y < z) s
+    → F s (y ∷ t) ≡ F [] [ y ] ++ F s t
+head_right F f mem ff asc y s t hs ht below =
+    merge_block F f mem ff asc [] s [ y ] t tt hs (tt, tt) ht.1 tt tt (below, tt) (ht.0, tt)
+
+head_both : (F : List ℕ → List ℕ → List ℕ) (f : Bool → Bool → Bool)
+    → ((s t : List ℕ) (y : ℕ) → contains (F s t) y ≡ f (contains s y) (contains t y))
+    → f false false ≡ false
+    → ((s t : List ℕ) → Ascending s → Ascending t → Ascending (F s t))
+    → (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending (x ∷ t)
+    → F (x ∷ s) (x ∷ t) ≡ F [ x ] [ x ] ++ F s t
+head_both F f mem ff asc x s t hs ht =
+    merge_block F f mem ff asc [ x ] s [ x ] t (tt, tt) hs.1 (tt, tt) ht.1 (hs.0, tt) (ht.0, tt) (hs.0, tt) (ht.0, tt)
+
+asc_and : (s t : List ℕ) → Ascending s → Ascending t → Ascending (and s t)
+asc_and s t hs ht = ascending_filter (λ z. contains t z) s hs
+
+asc_andnot : (s t : List ℕ) → Ascending s → Ascending t → Ascending (andnot s t)
+asc_andnot s t hs ht = ascending_filter (λ z. not (contains t z)) s hs
+
+asc_or : (s t : List ℕ) → Ascending s → Ascending t → Ascending (or s t)
+asc_or s t hs ht = ascending_or s t ht
+
+asc_xor : (s t : List ℕ) → Ascending s → Ascending t → Ascending (xor s t)
+asc_xor s t hs ht = ascending_or (andnot s t) (andnot t s) (ascending_filter (λ z. not (contains s z)) t ht)
+
+eqb_refl : (x : ℕ) → eqb x x ≡ true
+eqb_refl x = (eqb-eq-true_iff x x).1 refl
+
+ltb_irrefl : (x : ℕ) → ltb x x ≡ false
+ltb_irrefl x = (ltb-eq-false_iff x x).1 omega
+
+pub and_left : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending t → All (λ z. x < z) t
+    → and (x ∷ s) t ≡ and s t
+and_left x s t hs ht b = head_left and (λ a c. a && c) contains_and refl asc_and x s t hs ht b
+
+pub and_right : (y : ℕ) (s t : List ℕ) → Ascending s → Ascending (y ∷ t) → All (λ z. y < z) s
+    → and s (y ∷ t) ≡ and s t
+and_right y s t hs ht b = head_right and (λ a c. a && c) contains_and refl asc_and y s t hs ht b
+
+pub and_both : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending (x ∷ t)
+    → and (x ∷ s) (x ∷ t) ≡ x ∷ and s t
+and_both x s t hs ht =
+    head_both and (λ a c. a && c) contains_and refl asc_and x s t hs ht
+    ∙ rw (eqb_refl x) refl
+
+pub andnot_left : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending t → All (λ z. x < z) t
+    → andnot (x ∷ s) t ≡ x ∷ andnot s t
+andnot_left x s t hs ht b = head_left andnot (λ a c. a && not c) contains_andnot refl asc_andnot x s t hs ht b
+
+pub andnot_right : (y : ℕ) (s t : List ℕ) → Ascending s → Ascending (y ∷ t) → All (λ z. y < z) s
+    → andnot s (y ∷ t) ≡ andnot s t
+andnot_right y s t hs ht b = head_right andnot (λ a c. a && not c) contains_andnot refl asc_andnot y s t hs ht b
+
+pub andnot_both : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending (x ∷ t)
+    → andnot (x ∷ s) (x ∷ t) ≡ andnot s t
+andnot_both x s t hs ht =
+    head_both andnot (λ a c. a && not c) contains_andnot refl asc_andnot x s t hs ht
+    ∙ rw (eqb_refl x) refl
+
+pub or_left : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending t → All (λ z. x < z) t
+    → or (x ∷ s) t ≡ x ∷ or s t
+or_left x s t hs ht b = head_left or (λ a c. a || c) contains_or refl asc_or x s t hs ht b
+
+pub or_right : (y : ℕ) (s t : List ℕ) → Ascending s → Ascending (y ∷ t) → All (λ z. y < z) s
+    → or s (y ∷ t) ≡ y ∷ or s t
+or_right y s t hs ht b = head_right or (λ a c. a || c) contains_or refl asc_or y s t hs ht b
+
+pub or_both : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending (x ∷ t)
+    → or (x ∷ s) (x ∷ t) ≡ x ∷ or s t
+or_both x s t hs ht =
+    head_both or (λ a c. a || c) contains_or refl asc_or x s t hs ht
+    ∙ rw (ltb_irrefl x, eqb_refl x) refl
+
+pub xor_left : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending t → All (λ z. x < z) t
+    → xor (x ∷ s) t ≡ x ∷ xor s t
+xor_left x s t hs ht b = head_left xor xorb contains_xor refl asc_xor x s t hs ht b
+
+pub xor_right : (y : ℕ) (s t : List ℕ) → Ascending s → Ascending (y ∷ t) → All (λ z. y < z) s
+    → xor s (y ∷ t) ≡ y ∷ xor s t
+xor_right y s t hs ht b = head_right xor xorb contains_xor refl asc_xor y s t hs ht b
+
+pub xor_both : (x : ℕ) (s t : List ℕ) → Ascending (x ∷ s) → Ascending (x ∷ t)
+    → xor (x ∷ s) (x ∷ t) ≡ xor s t
+xor_both x s t hs ht =
+    head_both xor xorb contains_xor refl asc_xor x s t hs ht
+    ∙ rw (eqb_refl x) refl
+
+-- When one side is empty.
+
+pub and_nil : (s : List ℕ) → and s [] ≡ []
+and_nil [] = refl
+and_nil (x ∷ rest) = and_nil rest
+
+pub andnot_nil : (s : List ℕ) → andnot s [] ≡ s
+andnot_nil [] = refl
+andnot_nil (x ∷ rest) = ap (λ l. x ∷ l) (andnot_nil rest)
+
+pub ascending_drop : (i : ℕ) (s : List ℕ) → Ascending s → Ascending (drop i s)
+ascending_drop zero s h = h
+ascending_drop (suc i) [] h = tt
+ascending_drop (suc i) (x ∷ rest) h = ascending_drop i rest h.1
+
+-- The head of an ascending list is below all its later members, and so is
+-- anything below the head.
+pub below_head : (x y : ℕ) (t : List ℕ) → x < y → Ascending (y ∷ t) → All (λ z. x < z) (y ∷ t)
+below_head x y t lt h = (lt, all_mono (λ z. y < z) (λ z. x < z) (λ z q. omega) t h.0)
