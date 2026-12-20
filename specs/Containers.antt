@@ -1,0 +1,118 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Containers and bitmaps, each with its invariant and its abstraction to the
+-- set model (Model). A container holds 16-bit values; a bitmap holds 32-bit
+-- values, as a list of (key, container) entries.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, length, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌,
+    ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Model use All, Ascending, WellFormed
+
+-- Splitting a 32-bit value into its 16-bit key (the high half) and its 16-bit
+-- low part, and putting them back together.
+
+abbrev pub key_of : ℕ → ℕ
+key_of x = x / 65536
+
+abbrev pub low_of : ℕ → ℕ
+low_of x = x % 65536
+
+abbrev pub combine : ℕ → ℕ → ℕ
+combine key low = key * 65536 + low
+
+-- The values `start`, `start + 1`, ..., `count` of them.
+abbrev pub interval : ℕ → ℕ → List ℕ
+interval start zero = []
+interval start (suc n) = start ∷ interval (suc start) n
+
+-- The three kinds of container.
+--
+-- * `array vs`: the values themselves, ascending.
+-- * `bitset ws`: 1,024 64-bit words. Value `j` is present when bit `j % 64`
+--   (counting from the least significant, 0) of word `j / 64` is set.
+-- * `run rs`: runs `(start, length minus one)`, as the format spec stores them;
+--   the run `(s, l)` holds `s`, `s + 1`, ..., `s + l`.
+pub data Container : Type 0 where
+  array : List ℕ → Container
+  bitset : List ℕ → Container
+  run : List (ℕ × ℕ) → Container
+
+-- The values that bits 0, 1, ..., n - 1 of `word` stand for, when bit 0 stands
+-- for `base`.
+abbrev pub word_values : ℕ → ℕ → ℕ → List ℕ
+word_values base word zero = []
+word_values base word (suc n) =
+    cond (eqb (word % 2) 1) [ base ] [] ++ word_values (suc base) (word / 2) n
+
+-- The values of the words, when bit 0 of the first word stands for `base`.
+abbrev pub words_values : ℕ → List ℕ → List ℕ
+words_values base [] = []
+words_values base (word ∷ rest) = word_values base word 64 ++ words_values (base + 64) rest
+
+abbrev pub runs_values : List (ℕ × ℕ) → List ℕ
+runs_values [] = []
+runs_values (r ∷ rest) = interval r.0 (suc r.1) ++ runs_values rest
+
+-- The abstraction of a container: the set of its 16-bit values.
+abbrev pub values : Container → List ℕ
+values (array vs) = vs
+values (bitset ws) = words_values 0 ws
+values (run rs) = runs_values rs
+
+-- Invariants
+
+-- Sorted, distinct, 16-bit, at most 4,096 values.
+abbrev pub ArrayOk : List ℕ → Type 0
+ArrayOk vs = WellFormed 65536 vs × (length vs ≤ 4096)
+
+-- 1,024 64-bit words, holding more than 4,096 values.
+abbrev pub BitsetOk : List ℕ → Type 0
+BitsetOk ws = (length ws ≡ 1024) × All (λ w. w < 2 ^ 64) ws × (4096 < length (words_values 0 ws))
+
+-- The runs that follow start after `end + 1`, so they neither overlap nor touch
+-- the run that ends at `end`.
+abbrev pub StartsAfter : ℕ → List (ℕ × ℕ) → Type 0
+StartsAfter end [] = ⊤
+StartsAfter end (r ∷ _) = suc end < r.0
+
+-- Each run ends below 2 ^ 16, and the runs are sorted, non-overlapping and
+-- non-adjacent.
+abbrev pub RunsOk : List (ℕ × ℕ) → Type 0
+RunsOk [] = ⊤
+RunsOk (r ∷ rest) = (r.0 + r.1 < 65536) × StartsAfter (r.0 + r.1) rest × RunsOk rest
+
+abbrev pub ContainerOk : Container → Type 0
+ContainerOk (array vs) = ArrayOk vs
+ContainerOk (bitset ws) = BitsetOk ws
+ContainerOk (run rs) = RunsOk rs
+
+-- Bitmaps
+
+-- Entries `(key, container)`, by ascending key.
+abbrev pub Bitmap : Type 0
+Bitmap = List (ℕ × Container)
+
+abbrev pub keys : Bitmap → List ℕ
+keys [] = []
+keys (e ∷ rest) = e.0 ∷ keys rest
+
+-- Each container is well formed and not empty.
+abbrev pub ContainersOk : Bitmap → Type 0
+ContainersOk [] = ⊤
+ContainersOk (e ∷ rest) = ContainerOk e.1 × (0 < length (values e.1)) × ContainersOk rest
+
+-- Keys sorted, distinct and 16-bit; no empty container.
+abbrev pub BitmapOk : Bitmap → Type 0
+BitmapOk bm = Ascending (keys bm) × All (λ k. k < 65536) (keys bm) × ContainersOk bm
+
+-- The 32-bit values with key `key` and the given low parts.
+abbrev pub shift : ℕ → List ℕ → List ℕ
+shift key [] = []
+shift key (low ∷ rest) = combine key low ∷ shift key rest
+
+-- The abstraction of a bitmap: the set of its 32-bit values.
+abbrev pub bitmap_values : Bitmap → List ℕ
+bitmap_values [] = []
+bitmap_values (e ∷ rest) = shift e.0 (values e.1) ++ bitmap_values rest
