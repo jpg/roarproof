@@ -287,6 +287,104 @@ fn write_wl(path: &str, reps: usize) {
     report("write", &base_name(path), "serialize", 1, bytes, check, &t);
 }
 
+/// The median of the passes after the first.
+fn median(mut t: Vec<u64>) -> u64 {
+    t.remove(0);
+    t.sort();
+    t[t.len() / 2]
+}
+
+/// Task 06d's profile of writing: per input, the median time (ns per pass
+/// over every bitmap) of `serialized_size` alone, of `serialize` alone, and of
+/// the container bodies alone, each kind on its own: every container of the
+/// input, built by `insert` and `optimize` as `run_optimize` does, written by
+/// `Container::write_to` into one buffer reserved beforehand.
+fn profile(path: &str, reps: usize) {
+    use roarproof::container::Container;
+    let sets = load_sets(path);
+    let b = build_all(&sets);
+    // Every container, by kind: 0 array, 1 bitset, 2 run.
+    let mut kinds: Vec<Vec<Container>> = vec![Vec::new(), Vec::new(), Vec::new()];
+    let mut i = 0;
+    while i < sets.len() {
+        let ids = &sets[i];
+        let mut s = 0;
+        while s < ids.len() {
+            let k = ids[s] >> 16;
+            let mut c = Container::new();
+            let mut j = s;
+            while j < ids.len() && ids[j] >> 16 == k {
+                c.insert((ids[j] & 0xffff) as u16);
+                j += 1;
+            }
+            let c = c.optimize();
+            let kind = if c.is_run() { 2 } else if c.len() > 4096 { 1 } else { 0 };
+            kinds[kind].push(c);
+            s = j;
+        }
+        i += 1;
+    }
+    let mut t_size = Vec::new();
+    let mut t_ser = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            sink += b[i].serialized_size() as u64;
+            i += 1;
+        }
+        t_size.push(nanos(&t0));
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            out.push(b[i].serialize());
+            i += 1;
+        }
+        t_ser.push(nanos(&t0));
+        sink += out.len() as u64;
+        r += 1;
+    }
+    let mut line = format!(
+        "PROFILE {} bitmaps {} serialized_size_ns {} serialize_ns {}",
+        base_name(path),
+        b.len(),
+        median(t_size),
+        median(t_ser)
+    );
+    let names = ["array", "bitset", "run"];
+    let mut k = 0;
+    while k < 3 {
+        let cs = &kinds[k];
+        let mut total = 0;
+        let mut i = 0;
+        while i < cs.len() {
+            total += cs[i].byte_len();
+            i += 1;
+        }
+        let mut t = Vec::new();
+        let mut r = 0;
+        while r <= reps {
+            let mut out: Vec<u8> = Vec::new();
+            out.reserve_exact(total);
+            let t0 = Instant::now();
+            let mut i = 0;
+            while i < cs.len() {
+                cs[i].write_to(&mut out);
+                i += 1;
+            }
+            t.push(nanos(&t0));
+            sink += out.len() as u64;
+            r += 1;
+        }
+        line.push_str(&format!(" {} {} bytes {} write_to_ns {}", names[k], cs.len(), total, median(t)));
+        k += 1;
+    }
+    println!("{} sink {}", line, sink);
+}
+
 fn build(path: &str, reps: usize) {
     let sets = load_sets(path);
     let mut ids: u64 = 0;
@@ -687,6 +785,13 @@ fn main() {
         build(&args[2], reps);
         build_sorted(&args[2], reps);
         build_checked(&args[2], reps);
+    } else if n == 3 && args[1] == "profile" {
+        let mut i = 0;
+        while i < SYNTH.len() + REAL.len() {
+            let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
+            profile(&format!("{}/{}.bin", args[2], input), reps);
+            i += 1;
+        }
     } else if n == 2 && args[1] == "examples" {
         examples(1001);
     } else if n == 4 && args[1] == "run" {
