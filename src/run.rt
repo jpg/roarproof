@@ -550,16 +550,12 @@ impl RunStore {
         }
     }
 
-    /// The same store: the runs copied one by one.
+    /// The same store: the runs copied in one block (task 06g).
     pub(crate) fn copy(&self) -> RunStore
         ensures { result ≡ self.now }
     {
         let mut runs = Vec::new();
-        let mut i = 0;
-        while i < self.runs.len() {
-            runs.push(self.runs[i]);
-            i += 1;
-        }
+        runs.extend_from_copies(&self.runs[..]);
         RunStore { runs }
     }
 

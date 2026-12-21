@@ -13,7 +13,6 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.roarproof.crate.needs use
     container-impl-Container-copy-from_sorted-requires-goal,
     array-impl-ArrayStore-from_sorted-invariant_of-result-goal,
-    array-impl-ArrayStore-to_vec-loop-i-preserved-goal, array-impl-ArrayStore-to_vec-returns-goal,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal, bitset-impl-BitsetStore-from_sorted-returns-goal,
     container-impl-Container-and-and-2-requires-goal, container-impl-Container-andnot-andnot-2-requires-goal,
     container-impl-Container-or-or-2-requires-goal, container-impl-Container-xor-xor-2-requires-goal
@@ -34,22 +33,6 @@ array-impl-ArrayStore-from_sorted-invariant_of-result known =
     record {
       sorted = (known.requires, all_of_at (λ y. y < 65536) vals (λ i x e. let lt = facts.1 i x e in omega));
     }
-
-pub array-impl-ArrayStore-to_vec-loop-i-preserved {𝓁} : array-impl-ArrayStore-to_vec-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-to_vec-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let i = known.loop-i.i in
-    let v = known.element-value.value in
-    let found : get_elem? vals i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
-    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
-     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next vals i found)
-     ∙ ap (λ k. take k vals) (sym known.i.is))
-
-pub array-impl-ArrayStore-to_vec-returns {𝓁} : array-impl-ArrayStore-to_vec-returns-goal {𝓁}
-array-impl-ArrayStore-to_vec-returns known =
-    let vals = known.fields_of-self.vals in
-    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len.ensures.value) in
-    known.loop-i.invariant.1 ∙ take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is)
 
 pub bitset-impl-BitsetStore-from_sorted-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-from_sorted-loop-i-preserved-goal {𝓁}
 bitset-impl-BitsetStore-from_sorted-loop-i-preserved known =

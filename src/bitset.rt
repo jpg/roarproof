@@ -169,17 +169,13 @@ impl BitsetStore {
         self.count += 64;
     }
 
-    /// The same store: the words copied one by one, and the count.
+    /// The same store: the words copied in one block (task 06g), and the
+    /// count.
     pub(crate) fn copy(&self) -> BitsetStore
         ensures { result ≡ self.now }
     {
         let mut words = Vec::new();
-        words.reserve_exact(1024);
-        let mut i = 0;
-        while i < self.words.len() {
-            words.push(self.words[i]);
-            i += 1;
-        }
+        words.extend_from_copies(&self.words[..]);
         BitsetStore { words, count: self.count }
     }
 

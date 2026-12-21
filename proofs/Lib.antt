@@ -57,7 +57,6 @@ pub from Rattle.roarproof.crate.proofs.Merge use
 pub mod Values
 pub from Rattle.roarproof.crate.proofs.Values use
     array-impl-ArrayStore-from_sorted-invariant_of-result,
-    array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
     container-impl-Container-and-and-2-requires, container-impl-Container-andnot-andnot-2-requires,
     container-impl-Container-or-or-2-requires, container-impl-Container-xor-xor-2-requires,
@@ -257,11 +256,7 @@ pub mod Expand
 pub from Rattle.roarproof.crate.proofs.Expand use
     run-impl-RunStore-to_vec-loop-k-init, run-impl-RunStore-to_vec-cast-s-2,
     run-impl-RunStore-to_vec-loop-k-preserved, run-impl-RunStore-to_vec-loop-i-preserved,
-    run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted,
-    bitset-impl-BitsetStore-copy-loop-i-preserved, bitset-impl-BitsetStore-copy-invariant_of-result,
-    bitset-impl-BitsetStore-copy-returns,
-    run-impl-RunStore-copy-loop-i-preserved, run-impl-RunStore-copy-invariant_of-result,
-    run-impl-RunStore-copy-returns
+    run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted
 
 pub mod RunMerge
 pub from Rattle.roarproof.crate.proofs.RunMerge use
