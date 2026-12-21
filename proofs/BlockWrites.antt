@@ -8,10 +8,18 @@ mod BlockWrites ⦃this_target : ThisTarget⦄ where
 
 from Rattle.roarproof.crate.needs use
     serial-put_words-loop-i-init-goal, serial-put_words-loop-i-preserved-goal,
-    serial-put_words-loop-i-2-preserved-goal, serial-put_words-returns-goal
-from Rattle.roarproof.specs.Lemmas.Blocks use all_le_append, block_step, bytes_all, little_le
+    serial-put_words-loop-i-2-preserved-goal, serial-put_words-returns-goal,
+    serial-put_values-loop-i-init-goal, serial-put_values-loop-i-preserved-goal,
+    serial-put_values-loop-i-2-preserved-goal, serial-put_values-returns-goal,
+    serial-put_pairs-loop-n-init-goal, serial-put_pairs-loop-j-init-goal,
+    serial-put_pairs-loop-j-preserved-goal, serial-put_pairs-loop-n-preserved-goal,
+    serial-put_pairs-loop-i-preserved-goal, serial-put_pairs-returns-goal,
+    run-impl-RunStore-write_to-returns-goal
+from Rattle.roarproof.specs.Lemmas.Blocks use
+    all_le_append, block_step, bytes_all, flat, flat_append, little_le, pairs_step, runs_flat
+from native.List use length-set, set
 from Rattle.roarproof.specs.Lemmas.Writers use all_le_end, all_le_snoc, all_le_step
-from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes
+from Rattle.roarproof.specs.Format use all_le_bytes, container_bytes, le_bytes, runs_bytes
 from Rattle.core.specs.Numbers.Simd use HasBytes
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -59,3 +67,139 @@ serial-put_words-returns known =
     known.end-out
     ∙ all_le_end 8 known.args.out.old known.args.words.now known.loop-i-2.out known.loop-i-2.i
         (omega only (known.loop-i-2-test.is, inv.1, known.len-n.ensures.value)) inv.2
+
+pub serial-put_values-loop-i-init {𝓁} : serial-put_values-loop-i-init-goal {𝓁}
+serial-put_values-loop-i-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
+
+pub serial-put_values-loop-i-preserved {𝓁} : serial-put_values-loop-i-preserved-goal {𝓁}
+serial-put_values-loop-i-preserved known =
+    let ws = known.args.vals.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lanes = known.from_slice_unchecked-v.result in
+    let bytes = known.as_slice.result.now in
+    let drop_is : known.index.result.now ≡ drop i ws = known.index.ensures.value in
+    let lanes_is : lanes ≡ take 32 (drop i ws) = known.from_slice_unchecked-v.ensures.value ∙ ap (take 32) drop_is in
+    let lanes_len : length lanes ≡ 32 = known.from_slice_unchecked-v.range-length in
+    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
+    let bytes_len : length bytes ≡ 2 * 32 = ap length be ∙ known.to_le_bytes-b.range-length in
+    let has : HasBytes 2 32 lanes bytes = subst (λ b. HasBytes 2 32 lanes b) (sym be) known.to_le_bytes-b.ensures.value in
+    let step = block_step 2 32 i known.args.out.old ws lanes bytes lanes_is lanes_len bytes_len has in
+    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.2 ∙ step
+      ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (take k ws)) (sym known.i.is) )
+
+pub serial-put_values-loop-i-2-preserved {𝓁} : serial-put_values-loop-i-2-preserved-goal {𝓁}
+serial-put_values-loop-i-2-preserved known =
+    let ws = known.args.vals.now in
+    let inv = known.loop-i-2.invariant in
+    let eq = known.put_u16.ensures.value
+        ∙ all_le_step 2 known.args.out.old ws known.loop-i-2.out known.loop-i-2.i known.element-vals.value
+            known.element-vals.is inv.2 in
+    ( omega only (known.i.is, known.loop-i-2-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (take k ws)) (sym known.i.is) )
+
+pub serial-put_values-returns {𝓁} : serial-put_values-returns-goal {𝓁}
+serial-put_values-returns known =
+    let inv = known.loop-i-2.invariant in
+    known.end-out
+    ∙ all_le_end 2 known.args.out.old known.args.vals.now known.loop-i-2.out known.loop-i-2.i
+        (omega only (known.loop-i-2-test.is, inv.1, known.len-n.ensures.value)) inv.2
+
+-- Runs: 16 pairs at a time, gathered into 32 lanes.
+
+pub serial-put_pairs-loop-n-init {𝓁} : serial-put_pairs-loop-n-init-goal {𝓁}
+serial-put_pairs-loop-n-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
+
+pub serial-put_pairs-loop-j-init {𝓁} : serial-put_pairs-loop-j-init-goal {𝓁}
+serial-put_pairs-loop-j-init known =
+    let ps = known.args.pairs.now in
+    let i = known.loop-n.i in
+    let inv = known.loop-n.invariant in
+    ( omega, omega only (known.loop-n-test.is, inv.0, inv.1), inv.1, grind (lengths)
+    , ap (λ k. flat (take k ps)) (let e : i + 0 ≡ i = omega in e) ∙ sym (append-nil (flat (take i ps)))
+    , inv.2 )
+
+pub serial-put_pairs-loop-j-preserved {𝓁} : serial-put_pairs-loop-j-preserved-goal {𝓁}
+serial-put_pairs-loop-j-preserved known =
+    let ps = known.args.pairs.now in
+    let i = known.loop-n.i in
+    let j = known.loop-j.j in
+    let inv = known.loop-j.invariant in
+    let p = known.element-pairs.value in
+    let step = pairs_step ps i j known.loop-j.buf p known.element-pairs.is
+        (omega only (known.loop-j-test.is, known.ranges-loop-j.buf-length)) inv.4 in
+    ( omega only (known.j.is, known.loop-j-test.is), inv.1, inv.2
+    , length-set (set known.loop-j.buf (2 * j) p.0) (2 * j + 1) p.1 ∙ length-set known.loop-j.buf (2 * j) p.0
+      ∙ known.ranges-loop-j.buf-length
+    , rw (known.j.is) step
+    , inv.5 )
+
+pub serial-put_pairs-loop-n-preserved {𝓁} : serial-put_pairs-loop-n-preserved-goal {𝓁}
+serial-put_pairs-loop-n-preserved known =
+    let ps = known.args.pairs.now in
+    let i = known.loop-n.i in
+    let inv = known.loop-j.invariant in
+    let buf = known.loop-j.buf in
+    let bytes = known.as_slice.result.now in
+    let j16 : known.loop-j.j ≡ 16 = omega only (known.loop-j-test.is, inv.0) in
+    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
+    let lanes : known.from_array.result ≡ buf = known.from_array.ensures.value in
+    let has : HasBytes 2 32 buf bytes =
+        subst (λ b. HasBytes 2 32 buf b) (sym be)
+          (subst (λ l. HasBytes 2 32 l known.to_le_bytes-b.result) lanes known.to_le_bytes-b.ensures.value) in
+    let blen : length buf ≡ 32 = known.ranges-loop-j.buf-length in
+    let bytes_is : bytes ≡ all_le_bytes 2 buf =
+        bytes_all 2 buf bytes (ap length be ∙ known.to_le_bytes-b.range-length ∙ ap (λ n. 2 * n) (sym blen))
+          (subst (λ n. HasBytes 2 n buf bytes) (sym blen) has) in
+    let gathered : flat (take (i + 16) ps) ≡ flat (take i ps) ++ buf =
+        ap (λ k. flat (take (i + k) ps)) (sym j16) ∙ inv.4
+        ∙ ap (λ l. flat (take i ps) ++ l)
+            (ap (λ k. take k buf) (let e : 2 * known.loop-j.j ≡ 32 = omega only (j16) in e)
+             ∙ take_of_length-le buf {i = 32} (omega only (blen))) in
+    ( omega only (known.i.is, inv.1, known.len-n.ensures.value, inv.2), inv.2
+    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.5
+      ∙ append_assoc known.args.out.old (all_le_bytes 2 (flat (take i ps))) bytes
+      ∙ ap (λ l. known.args.out.old ++ (all_le_bytes 2 (flat (take i ps)) ++ l)) bytes_is
+      ∙ ap (λ l. known.args.out.old ++ l) (sym (all_le_append 2 (flat (take i ps)) buf) ∙ ap (all_le_bytes 2) (sym gathered))
+      ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (flat (take k ps))) (sym known.i.is) )
+
+pub serial-put_pairs-loop-i-preserved {𝓁} : serial-put_pairs-loop-i-preserved-goal {𝓁}
+serial-put_pairs-loop-i-preserved known =
+    let ps = known.args.pairs.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let p = known.element-pairs.value in
+    let more : flat (take (i + 1) ps) ≡ flat (take i ps) ++ (p.0 ∷ p.1 ∷ []) =
+        ap flat (take_next ps i known.element-pairs.is) ∙ flat_append (take i ps) [ p ] in
+    let eq : known.borrow-put_u16-2.new ≡ known.args.out.old ++ all_le_bytes 2 (flat (take (i + 1) ps)) =
+        known.put_u16-2.ensures.value
+        ∙ ap (λ o. o ++ le_bytes 2 p.1) (known.put_u16.ensures.value ∙ ap (λ o. o ++ le_bytes 2 p.0) inv.2)
+        ∙ append_assoc (known.args.out.old ++ all_le_bytes 2 (flat (take i ps))) (le_bytes 2 p.0) (le_bytes 2 p.1)
+        ∙ append_assoc known.args.out.old (all_le_bytes 2 (flat (take i ps))) (le_bytes 2 p.0 ++ le_bytes 2 p.1)
+        ∙ ap (λ l. known.args.out.old ++ l)
+            (sym (all_le_append 2 (flat (take i ps)) (p.0 ∷ p.1 ∷ [])) ∙ ap (all_le_bytes 2) (sym more)) in
+    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (flat (take k ps))) (sym known.i.is) )
+
+pub serial-put_pairs-returns {𝓁} : serial-put_pairs-returns-goal {𝓁}
+serial-put_pairs-returns known =
+    let ps = known.args.pairs.now in
+    let inv = known.loop-i.invariant in
+    known.end-out ∙ inv.2
+    ∙ ap (λ l. known.args.out.old ++ all_le_bytes 2 (flat l))
+        (take_of_length-le ps (omega only (known.loop-i-test.is, inv.1, known.len-n.ensures.value)))
+    ∙ ap (λ l. known.args.out.old ++ l) (sym (runs_flat ps))
+
+-- The run store's writer: the count, then the pairs in blocks.
+pub run-impl-RunStore-write_to-returns {𝓁} : run-impl-RunStore-write_to-returns-goal {𝓁}
+run-impl-RunStore-write_to-returns known =
+    let rs = known.fields_of-self.runs in
+    let old = known.args.out.old in
+    let d : known.deref.result.now ≡ rs = known.deref.ensures.value in
+    known.put_pairs.ensures.value
+    ∙ ap (λ o. o ++ runs_bytes known.deref.result.now)
+        (known.put_u16.ensures.value ∙ ap (λ n. old ++ le_bytes 2 n) known.len.ensures.value)
+    ∙ ap (λ l. (old ++ le_bytes 2 (length rs)) ++ runs_bytes l) d
+    ∙ append_assoc old (le_bytes 2 (length rs)) (runs_bytes rs)
+    ∙ ap (λ c. old ++ container_bytes c) (sym known.fields_of-self.is)

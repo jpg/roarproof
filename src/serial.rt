@@ -57,6 +57,52 @@ pub fn put_words(out: &mut Vec<u8>, words: &[u64])
     }
 }
 
+/// Appends each value in two bytes.
+pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 2 vals.now }
+{
+    let n = vals.len();
+    let mut i = 0;
+    while i + 32 <= n {
+        let v: Simd<u16, 32> = unsafe { Simd::from_slice_unchecked(&vals[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 32;
+    }
+    while i < n {
+        put_u16(out, vals[i]);
+        i += 1;
+    }
+}
+
+/// Appends each pair's two values, two bytes each: 16 pairs at a time are
+/// gathered into 32 lanes.
+pub fn put_pairs(out: &mut Vec<u8>, pairs: &[(u16, u16)])
+    ensures { out.new ≡ out.old ++ specs.runs_bytes pairs.now }
+{
+    let n = pairs.len();
+    let mut i = 0;
+    while n - i >= 16 {
+        let mut buf = [0u16; 32];
+        let mut j = 0;
+        while j < 16 {
+            let (s, l) = pairs[i + j];
+            buf[2 * j] = s;
+            buf[2 * j + 1] = l;
+            j += 1;
+        }
+        let b = Simd::from_array(buf).to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 16;
+    }
+    while i < n {
+        let (s, l) = pairs[i];
+        put_u16(out, s);
+        put_u16(out, l);
+        i += 1;
+    }
+}
+
 // Readers. Each reads at position `p` of `bytes` what the spec's reader of
 // the same name reads from `drop p bytes`, and returns the value and the
 // position after it.

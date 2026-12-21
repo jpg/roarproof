@@ -11,8 +11,9 @@ from RattleGenerated.Prelude use
     true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Numbers.Simd use HasBytes
-from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes
-from native.List use drop-drop, get_or, lengths, elements, take-add, take-append-drop
+from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes, runs_bytes
+from native.List use drop-drop, get_elem?, get_or, length-set, lengths, elements, set, take-add, take-append-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -70,3 +71,49 @@ block_step size k i old xs lanes bytes is len blen h =
     ∙ ap (λ l. old ++ (all_le_bytes size (take i xs) ++ l)) (b ∙ ap (all_le_bytes size) is)
     ∙ ap (λ l. old ++ l) (sym (all_le_append size (take i xs) (take k (drop i xs)))
         ∙ ap (all_le_bytes size) (sym (take-add i k xs)))
+
+-- A run container's pairs, each as its two values.
+abbrev pub flat : List (ℕ × ℕ) → List ℕ
+flat [] = []
+flat (r ∷ rest) = r.0 ∷ r.1 ∷ flat rest
+
+pub flat_append : (xs ys : List (ℕ × ℕ)) → flat (xs ++ ys) ≡ flat xs ++ flat ys
+flat_append [] ys = refl
+flat_append (r ∷ xs) ys = ap (λ l. r.0 ∷ r.1 ∷ l) (flat_append xs ys)
+
+pub runs_flat : (rs : List (ℕ × ℕ)) → runs_bytes rs ≡ all_le_bytes 2 (flat rs)
+runs_flat [] = refl
+runs_flat (r ∷ rest) = ap (λ l. le_bytes 2 r.0 ++ (le_bytes 2 r.1 ++ l)) (runs_flat rest)
+
+-- Writing position `p` of a list gives its first `p + 1` elements.
+pub take_set_next : (l : List ℕ) (p v : ℕ) → p < length l → take (suc p) (set l p v) ≡ take p l ++ [ v ]
+take_set_next [] p v h = absurd (omega h)
+take_set_next (x ∷ xs) zero v h = refl
+take_set_next (x ∷ xs) (suc p) v h = ap (λ r. x ∷ r) (take_set_next xs p v (omega h))
+
+-- One more pair gathered into lanes `2 j` and `2 j + 1`.
+pub pairs_step : (ps : List (ℕ × ℕ)) (i j : ℕ) (buf : List ℕ) (p : ℕ × ℕ)
+    → get_elem? ps (i + j) ≡ Some p
+    → 2 * j + 1 < length buf
+    → flat (take (i + j) ps) ≡ flat (take i ps) ++ take (2 * j) buf
+    → flat (take (i + (j + 1)) ps)
+      ≡ flat (take i ps) ++ take (2 * (j + 1)) (set (set buf (2 * j) p.0) (2 * j + 1) p.1)
+pairs_step ps i j buf p found room h =
+    let b1 = set buf (2 * j) p.0 in
+    let left : flat (take (i + (j + 1)) ps) ≡ (flat (take i ps) ++ take (2 * j) buf) ++ (p.0 ∷ p.1 ∷ []) =
+        ap (λ k. flat (take k ps)) (let e : i + (j + 1) ≡ (i + j) + 1 = omega in e)
+        ∙ ap flat (take_next ps (i + j) found)
+        ∙ flat_append (take (i + j) ps) [ p ]
+        ∙ ap (λ l. l ++ (p.0 ∷ p.1 ∷ [])) h in
+    let first : take (suc (2 * j)) b1 ≡ take (2 * j) buf ++ [ p.0 ] =
+        take_set_next buf (2 * j) p.0 (omega room) in
+    let second : take (suc (2 * j + 1)) (set b1 (2 * j + 1) p.1) ≡ take (2 * j + 1) b1 ++ [ p.1 ] =
+        take_set_next b1 (2 * j + 1) p.1 (omega (room, length-set buf (2 * j) p.0)) in
+    let right : take (2 * (j + 1)) (set b1 (2 * j + 1) p.1) ≡ (take (2 * j) buf ++ [ p.0 ]) ++ [ p.1 ] =
+        ap (λ k. take k (set b1 (2 * j + 1) p.1)) (let e : 2 * (j + 1) ≡ suc (2 * j + 1) = omega in e)
+        ∙ second
+        ∙ ap (λ l. l ++ [ p.1 ]) (ap (λ k. take k b1) (let e : 2 * j + 1 ≡ suc (2 * j) = omega in e) ∙ first) in
+    left
+    ∙ append_assoc (flat (take i ps)) (take (2 * j) buf) (p.0 ∷ p.1 ∷ [])
+    ∙ ap (λ l. flat (take i ps) ++ l)
+        (sym (append_assoc (take (2 * j) buf) [ p.0 ] [ p.1 ]) ∙ sym right)

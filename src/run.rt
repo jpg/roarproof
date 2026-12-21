@@ -425,13 +425,7 @@ impl RunStore {
         ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
     {
         crate::serial::put_u16(out, self.runs.len() as u16);
-        let mut i = 0;
-        while i < self.runs.len() {
-            let (s, l) = self.runs[i];
-            crate::serial::put_u16(out, s);
-            crate::serial::put_u16(out, l);
-            i += 1;
-        }
+        crate::serial::put_pairs(out, &self.runs);
     }
 
     /// Whether run `i - 1` ends just before `x`.
