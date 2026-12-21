@@ -362,9 +362,60 @@ static int blobs_compare(const char *pa, const char *pb) {
   return 0;
 }
 
+// `report --ratios WORKLOAD OURS FILE...` (task 06d): for each of the 15
+// inputs of workload 2 or 3, the median time of implementation OURS (µs per
+// pass for write, ns per ID for build), the fastest library build's, and their
+// ratio; then the geometric mean of the ratios, as the protocol's overall
+// number counts them (times, not GB/s). For build, also against the C port.
+static void ratio_row(const char *w, const char *ours, const char *input, const char *against,
+                      double *logsum, int *n) {
+  row *o = find(ours, w, input, 0);
+  if (!o) return;
+  double scale = !strcmp(w, "write") ? 1000 : o->per;
+  double best = INFINITY;
+  const char *bi = "—";
+  for (int i = 0; IMPLS[i]; i++) {
+    if (against ? strcmp(IMPLS[i], against) : !is_library(IMPLS[i])) continue;
+    row *r = find(IMPLS[i], w, input, 0);
+    if (r && r->med / scale < best) {
+      best = r->med / scale;
+      bi = IMPLS[i];
+    }
+  }
+  printf("| %s |", input);
+  cell(o->med / scale, o->min / scale, o->max / scale);
+  if (isinf(best)) {
+    printf(" — | — | — |\n");
+    return;
+  }
+  double ratio = o->med / scale / best;
+  printf(" %s | %.4g | %.3f |\n", bi, best, ratio);
+  *logsum += log(ratio);
+  (*n)++;
+}
+
+static int ratios(const char *w, const char *ours, const char *against) {
+  printf("\n%s against %s, workload %s (%s)\n\n", ours, against ? against : "the fastest library build", w,
+         !strcmp(w, "write") ? "µs per pass" : "ns per ID");
+  printf("| Input | %s | fastest | its time | ratio |\n|---|---|---|---|---|\n", ours);
+  double logsum = 0;
+  int n = 0;
+  for (int k = 0; k < 2; k++)
+    for (int d = 0; INPUTS_W[k][d]; d++) ratio_row(w, ours, INPUTS_W[k][d], against, &logsum, &n);
+  if (n) printf("\nGeometric mean of the ratio over %d inputs: %.3f\n", n, exp(logsum / n));
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc == 3 && !strcmp(argv[1], "--values")) return values_summary(argv[2]);
   if (argc == 4 && !strcmp(argv[1], "--blobs")) return blobs_compare(argv[2], argv[3]);
+  if (argc >= 4 && !strcmp(argv[1], "--ratios")) {
+    for (int i = 4; i < argc; i++) parse(argv[i]);
+    checks();
+    ratios(argv[2], argv[3], 0);
+    if (!strcmp(argv[2], "build") && find("c-encoder", "build", "dense1", 0)) ratios(argv[2], argv[3], "c-encoder");
+    return 0;
+  }
   for (int i = 1; i < argc; i++) parse(argv[i]);
   checks();
   printf("Medians, with [min–max] over the timed passes.\n");
