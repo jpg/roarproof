@@ -104,6 +104,9 @@ copying them into a bitmap first. The bytes are the
 [standard Roaring format][format], so CRoaring, roaring-rs and Go can read them.
 The whole program is in [`experiments/readme`](experiments/readme/src/main.rt).
 
+**[Using roarproof](docs/using-roarproof.md)** covers every function, which one to
+pick, and how to add the library to a project.
+
 ## What's proved
 
 With three container types on each side, an intersection has nine possible
@@ -119,6 +122,9 @@ The values of the result are the intersection of the two inputs' values.
 that treats a set as a sorted list of numbers and knows nothing about
 containers, words or SIMD. The proofs, written in Rattle's proof assistant
 [AnTT][antt], connect that definition to the code.
+
+**[How the proofs work](docs/how-the-proofs-work.md)** follows `and` from that file
+down to a SIMD loop, then breaks the loop to show what the build says.
 
 - **Set operations.** `insert`, `remove`, `contains`, `len`, `and`, `or`,
   `andnot`, `xor`, `and_len` and listing the values do exactly what they do on a
@@ -282,13 +288,15 @@ can bootstrap it yourself and compare.
 
 | Path | Contents |
 |---|---|
+| [`docs/using-roarproof.md`](docs/using-roarproof.md) | Every function, with examples |
+| [`docs/how-the-proofs-work.md`](docs/how-the-proofs-work.md) | One proof from start to finish, for people new to Rattle |
 | [`src/`](src/) | The library and its contracts |
 | [`specs/`](specs/) | The specification: sets, containers and the file format |
 | [`proofs/`](proofs/) | The proofs |
 | [`docs/reports/`](docs/reports/) | What each step of the work proved, and how to check it |
 | [`docs/tasks/`](docs/tasks/) | The briefs for those steps, one per agent run |
 | [`docs/bench/`](docs/bench/) | Benchmark results, raw data and protocol |
-| [`experiments/`](experiments/) | Benchmark harnesses, checks against the other libraries, and outside code under its own licence |
+| [`experiments/`](experiments/) | Example programs, benchmark harnesses, checks against the other libraries, and outside code under its own licence |
 | [`infra/`](infra/) | The AWS machine and the agent runner |
 
 ## License

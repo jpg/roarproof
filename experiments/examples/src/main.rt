@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The examples in docs/using-roarproof.md.
+
+use roarproof::bitmap::RoaringBitmap;
+use roarproof::encoder::{encode_sorted, encode_sorted_checked, increasing};
+use roarproof::view::View;
+use std::vec::Vec;
+
+#[unconfined]
+fn sets() {
+    let mut paris = RoaringBitmap::new();
+    println!("{}", paris.insert(42)); // true: it's new
+    println!("{}", paris.insert(42)); // false: it was there already
+    paris.insert(12);
+    paris.insert(65543);
+    println!("{}", paris.remove(12)); // true: it was there
+
+    println!("{} {}", paris.len(), paris.contains(12)); // 2 false
+    match paris.max() {
+        Some(id) => println!("{}", id), // 65543
+        None => println!("empty"),
+    }
+    let ids = paris.to_vec(); // [42, 65543], always in order
+    let mut i = 0;
+    while i < ids.len() {
+        println!("{}", ids[i]);
+        i += 1;
+    }
+}
+
+#[unconfined]
+fn combine() {
+    let design = RoaringBitmap::from_slice(&[7, 42, 65543]);
+    let paris = RoaringBitmap::from_slice(&[12, 42, 65543]);
+
+    let both = design.and(&paris); // {42, 65543}
+    let either = design.or(&paris); // {7, 12, 42, 65543}
+    let one = design.xor(&paris); // {7, 12}
+    let elsewhere = design.andnot(&paris); // {7}
+    println!("{} {} {} {}", both.len(), either.len(), one.len(), elsewhere.len());
+
+    // The size of the intersection, without building it.
+    println!("{}", design.and_len(&paris)); // 2
+}
+
+#[unconfined]
+fn save() {
+    let mut b = RoaringBitmap::new();
+    let mut id: u32 = 0;
+    while id < 50000 {
+        b.insert(id);
+        id += 1;
+    }
+    println!("{}", b.serialized_size()); // 8208: one bitset
+    b.run_optimize();
+    println!("{}", b.serialized_size()); // 15: one run
+
+    let mut file: Vec<u8> = Vec::new();
+    b.serialize_into(&mut file);
+    println!("{}", file.len()); // 15
+}
+
+#[unconfined]
+fn open(file: &[u8]) {
+    match View::new(file) {
+        None => println!("not a Roaring bitmap"),
+        Some(view) => {
+            println!("{} {}", view.len(), view.contains(42));
+            let mut b = view.to_bitmap(); // now you can change it
+            b.insert(43);
+            println!("{}", b.len());
+        }
+    }
+}
+
+/// The file for these IDs, if they are in order.
+fn encode(ids: &[u32]) -> Option<Vec<u8>> {
+    if increasing(ids) {
+        Some(encode_sorted(ids))
+    } else {
+        None
+    }
+}
+
+#[unconfined]
+fn main() {
+    sets();
+    combine();
+    save();
+    open(&RoaringBitmap::from_slice(&[7, 42, 65543]).serialize());
+    open(&[1, 2, 3]);
+    println!("{}", encode_sorted(&[7, 42, 65543]).len()); // 23
+    println!("{}", RoaringBitmap::from_slice(&[7, 42, 65543]).serialized_size()); // 30
+    match encode_sorted_checked(&[42, 7]) {
+        Some(file) => println!("{} bytes", file.len()),
+        None => println!("not in order"),
+    }
+    match encode(&[7, 42, 65543]) {
+        Some(file) => println!("{} bytes", file.len()),
+        None => println!("not in order"),
+    }
+}
