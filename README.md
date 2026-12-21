@@ -5,9 +5,10 @@ right. It also builds indexes 6 times faster than the C, Rust and Go libraries,
 and is the fastest of the four overall.**
 
 Search engines and databases use Roaring bitmaps to answer questions like
-"which design jobs in Paris are still open?" without reading every row. The
-answer comes out of intricate, heavily tuned code, and a single wrong bit puts
-a wrong row in the results. Tests can only try some of the possible inputs.
+"[which boutique manager jobs in Paris are still open?][boutique]" without
+reading every row. The answer comes out of intricate, heavily tuned code, and a
+single wrong bit puts a wrong row in the results. Tests can only try some of the
+possible inputs.
 
 roarproof is written in [Rattle](https://github.com/anthropics/rattle), a
 Rust-like language that checks proofs when it builds. Every operation comes with
@@ -284,6 +285,22 @@ Independent bootstraps of that commit report the same hash in
 [anthropics/rattle#13](https://github.com/anthropics/rattle/issues/13), and you
 can bootstrap it yourself and compare.
 
+## Why I built this
+
+I run [Cerulean](https://ceruleanjobs.com), a job search site for the luxury
+industry, and Roaring bitmaps are the foundation of its search. The index keeps a
+set of matching jobs for each word, brand, city and department, and a search
+combines those sets to find the jobs you asked for. Today that's Roaring for Go,
+inside the search library that Cerulean uses.
+
+So both halves of this project matter to me. Faster bitmaps mean faster searches,
+and a wrong bit means that somebody sees a job that isn't there, or misses one
+that is.
+
+I hope to move Cerulean to roarproof once Rattle and the tools around it have
+matured. Rattle is still a research preview, and it needs to support ARM too,
+since Cerulean's search runs on AWS Graviton.
+
 ## Around the repository
 
 | Path | Contents |
@@ -303,6 +320,7 @@ can bootstrap it yourself and compare.
 
 Apache-2.0, matching Rattle.
 
+[boutique]: https://ceruleanjobs.com/search/?department=retail-operations&location=paris&query=boutique+manager
 [test]: docs/reports/03-containers.md#how-to-check-it
 [format]: https://github.com/RoaringBitmap/RoaringFormatSpec#general-layout
 [antt]: https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt
