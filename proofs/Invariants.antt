@@ -85,6 +85,8 @@ from native.List use get_or
 -- Task 06g: what the other libraries do.
 from Rattle.roarproof.crate.given use bitmap-impl-RoaringBitmap-advance-given
 from Rattle.roarproof.crate.given use serial-put_u32s-given, serial-put_u64s-given
+from Rattle.roarproof.crate.given use view-impl-View-a-len-given
+from Rattle.roarproof.specs.Format use runs_cardinality
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -977,6 +979,18 @@ serial-put_u32s = record {
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
   loop-i-2 = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
+}
+
+-- Task 06g: a view's number of values, from its descriptive header: the
+-- cardinalities so far, plus those left, are all of them.
+abbrev pub view-impl-View-a-len {𝓁} : view-impl-View-a-len-given {𝓁, _}
+view-impl-View-a-len = record {
+  loop-i = λ now. (now.i ≤ now.fields_of-self.count) × (now.total ≤ 65536 * now.i)
+      × (now.total
+         + runs_cardinality (drop now.i (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4
+             now.fields_of-self.count))
+         ≡ runs_cardinality (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4
+             now.fields_of-self.count));
 }
 
 abbrev pub serial-put_u64s {𝓁} : serial-put_u64s-given {𝓁, _}

@@ -1,0 +1,144 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g part 5: what a `View` answers without decoding. `len` adds up the
+-- descriptive header's cardinalities: each container that `containers` reads
+-- holds as many values as its cardinality says (`container_card`), so the
+-- bitmap holds their sum (`containers_card`).
+
+from RattleGenerated.Prelude use ThisTarget
+mod ViewMore ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, refl, take, true, ℕ, ⊤, ◌*◌, ◌++◌,
+    ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌-◌, ◌&&◌
+from Rattle.roarproof.specs.Containers use Bitmap, Container, array, bitmap_values, bitset, run, runs_values, values,
+    words_values
+from Rattle.roarproof.specs.Format use
+    array_container, bitset_container, container, containers, decode, entries, many, pair16, run_container,
+    runs_cardinality, runs_ok_b, u16, u64
+from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj, then_some, cond_some
+from Rattle.roarproof.specs.Lemmas.Reading use card_step, many_length
+from Rattle.roarproof.specs.Lemmas.Checks use runs_cardinality_values
+from Rattle.roarproof.specs.Lemmas.Model use and_true
+from Rattle.roarproof.specs.Lemmas.Containers use length_shift
+from Rattle.roarproof.specs.Lemmas.InPlace use flag_bits, pairv, u16v, vals_at, vals_get, vals_length
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
+from Rattle.roarproof.specs.Format use ascending_b, first_flag, then
+from Rattle.roarproof.specs.Containers use shift
+from Rattle.roarproof.specs.Lemmas.View use or_empty
+from native.Bool use eqb-eq-true_iff
+from native.List use drop_of_length-le, get_elem?, length-append
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.roarproof.crate.needs use view-impl-View-a-len-loop-i-preserved-goal, view-impl-View-a-len-returns-goal
+
+array_card : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ)
+    → array_container card bytes ≡ Some p → length (values p.0) ≡ card
+array_card card bytes p h =
+    let t = then_some (many card u16 bytes)
+        (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None) p h in
+    let vs = t.0 in
+    let c = cond_some (ascending_b vs.0) (Some (array vs.0, vs.1)) p t.2 in
+    let len : length vs.0 ≡ card = many_length u16 card bytes vs.1 vs.0 t.1 in
+    subst (λ q. length (values q.0) ≡ card) (some_inj (array vs.0, vs.1) p c.1) len
+
+bitset_card : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ)
+    → bitset_container card bytes ≡ Some p → length (values p.0) ≡ card
+bitset_card card bytes p h =
+    let t = then_some (many 1024 u64 bytes)
+        (λ ws. cond (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) None) p h in
+    let ws = t.0 in
+    let c = cond_some (eqb (length (words_values 0 ws.0)) card) (Some (bitset ws.0, ws.1)) p t.2 in
+    let card_is : length (words_values 0 ws.0) ≡ card = (eqb-eq-true_iff (length (words_values 0 ws.0)) card).0 c.0 in
+    subst (λ q. length (values q.0) ≡ card) (some_inj (bitset ws.0, ws.1) p c.1) card_is
+
+run_card : (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ)
+    → run_container card bytes ≡ Some p → length (values p.0) ≡ card
+run_card card bytes p h =
+    let t1 = then_some (u16 bytes) (λ n. then (many n.0 pair16 n.1) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)) p h in
+    let n = t1.0 in
+    let t2 = then_some (many n.0 pair16 n.1) (λ rs.
+        cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None) p t1.2 in
+    let rs = t2.0 in
+    let c = cond_some (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) p t2.2 in
+    let both = and_true (runs_ok_b rs.0) (eqb (runs_cardinality rs.0) card) c.0 in
+    let card_is : runs_cardinality rs.0 ≡ card = (eqb-eq-true_iff (runs_cardinality rs.0) card).0 both.1 in
+    let len = runs_cardinality_values rs.0 in
+    subst (λ q. length (values q.0) ≡ card) (some_inj (run rs.0, rs.1) p c.1) (sym len ∙ card_is)
+
+card_false : (b : Bool) (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ)
+    → cond b (array_container card bytes) (bitset_container card bytes) ≡ Some p → length (values p.0) ≡ card
+card_false true card bytes p h = array_card card bytes p h
+card_false false card bytes p h = bitset_card card bytes p h
+
+pub container_card : (flag : Bool) (card : ℕ) (bytes : List ℕ) (p : Container × List ℕ)
+    → container flag card bytes ≡ Some p → length (values p.0) ≡ card
+container_card true card bytes p h = run_card card bytes p h
+container_card false card bytes p h = card_false (leb card 4096) card bytes p h
+
+length_values_cons : (e : ℕ × Container) (rest : Bitmap)
+    → length (bitmap_values (e ∷ rest)) ≡ length (values e.1) + length (bitmap_values rest)
+length_values_cons e rest =
+    length-append (shift e.0 (values e.1)) (bitmap_values rest)
+    ∙ ap (λ n. n + length (bitmap_values rest)) (length_shift e.0 (values e.1))
+
+pub containers_card : (total : ℕ) (ds : List (ℕ × ℕ)) (flags : List Bool) (bytes : List ℕ)
+    (p : List ((ℕ × Container) × ℕ) × List ℕ) → containers total ds flags bytes ≡ Some p
+    → length (bitmap_values (entries p.0)) ≡ runs_cardinality ds
+containers_card total [] flags bytes p h =
+    subst (λ q. length (bitmap_values (entries q.0)) ≡ 0) (some_inj ([], bytes) p h) refl
+containers_card total (d ∷ ds) flags bytes p h =
+    let t1 = then_some (container (first_flag flags) (suc d.1) bytes) (λ c.
+        then (containers total ds (drop 1 flags) c.1) (λ r.
+        Some (((d.0, c.0), total - length bytes) ∷ r.0, r.1))) p h in
+    let c = t1.0 in
+    let t2 = then_some (containers total ds (drop 1 flags) c.1) (λ r.
+        Some (((d.0, c.0), total - length bytes) ∷ r.0, r.1)) p t1.2 in
+    let r = t2.0 in
+    let k = container_card (first_flag flags) (suc d.1) bytes c t1.1 in
+    let ih = containers_card total ds (drop 1 flags) c.1 r t2.1 in
+    let here : length (bitmap_values ((d.0, c.0) ∷ entries r.0)) ≡ suc d.1 + runs_cardinality ds =
+        length_values_cons (d.0, c.0) (entries r.0) ∙ ap (λ n. n + length (bitmap_values (entries r.0))) k
+        ∙ ap (λ n. suc d.1 + n) ih in
+    subst (λ q. length (bitmap_values (entries q.0)) ≡ suc d.1 + runs_cardinality ds)
+      (some_inj (((d.0, c.0), total - length bytes) ∷ r.0, r.1) p t2.2) here
+
+pub view-impl-View-a-len-loop-i-preserved {𝓁} : view-impl-View-a-len-loop-i-preserved-goal {𝓁}
+view-impl-View-a-len-loop-i-preserved known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let p1 = F.p1 in
+    let count = F.count in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let g : get_elem? ds i ≡ Some (pairv bs (p1 + 4 * i)) = vals_get (pairv bs) p1 4 count i known.loop-i-test.is in
+    let st : runs_cardinality (drop i ds) ≡ suc (u16v bs (p1 + 4 * i + 2)) + runs_cardinality (drop (i + 1) ds) =
+        card_step ds i (pairv bs (p1 + 4 * i)) g in
+    let u = known.u16_at.ensures.value in
+    rw (known.i.is, known.total.is)
+      (omega only (known.loop-i-test.is), omega only (inv.1, known.u16_at.range),
+       omega only (inv.2, st, u))
+
+pub view-impl-View-a-len-returns {𝓁} : view-impl-View-a-len-returns-goal {𝓁}
+view-impl-View-a-len-returns known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let p1 = F.p1 in
+    let count = F.count in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let ok = known.invariant_of-self.ok in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let ld = vals_length (pairv bs) p1 4 count in
+    let gone : drop i ds ≡ [] = drop_of_length-le ds (omega only (ld, inv.0, known.loop-i-test.is)) in
+    let rest : runs_cardinality (drop i ds) ≡ 0 = ap runs_cardinality gone in
+    let fl = hdr_runs count (flag_bits bs F.flags_at count) F.has_runs in
+    let whole : length (bitmap_values (entries ok.0)) ≡ runs_cardinality ds =
+        containers_card (length bs) ds fl (drop F.p3 bs) (ok.0, drop (length bs) bs) ok.1 in
+    let dec : bitmap_values (or_empty (decode bs)) ≡ bitmap_values (entries ok.0) =
+        ap (λ o. bitmap_values (or_empty o)) ok.2 in
+    let a : known.loop-i.total ≡ length (bitmap_values (or_empty (decode bs))) =
+        omega only (inv.2, rest, whole, ap length dec) in
+    a ∙ ap (λ v. length (bitmap_values v)) (sym F.is)

@@ -423,6 +423,8 @@ pub mod Max
 pub from Rattle.roarproof.crate.proofs.Max use
     run-impl-RunStore-max_value-overflow_add-result, run-impl-RunStore-max_value-returns,
     bitmap-impl-RoaringBitmap-max-max_value-m-requires, bitmap-impl-RoaringBitmap-max-returns
+pub mod ViewMore
+pub from Rattle.roarproof.crate.proofs.ViewMore use view-impl-View-a-len-loop-i-preserved, view-impl-View-a-len-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

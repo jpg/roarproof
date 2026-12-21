@@ -191,6 +191,21 @@ impl<'a> View<'a> {
         }
     }
 
+    /// The number of values, from the descriptive header's cardinalities,
+    /// without decoding (task 06g).
+    pub fn len(&self) -> u64
+        ensures { result ≡ length (specs.bitmap_values self.now) }
+    {
+        let bytes = self.bytes;
+        let mut total: u64 = 0;
+        let mut i = 0;
+        while i < self.count {
+            total += (u16_at(bytes, self.p1 + 4 * i + 2) as u64) + 1;
+            i += 1;
+        }
+        total
+    }
+
     /// The bitmap that `RoaringBitmap::deserialize` gives on these bytes, with
     /// no `Option`: the view was made by a validation that succeeded (task
     /// 06g).
