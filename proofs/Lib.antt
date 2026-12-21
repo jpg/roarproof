@@ -281,9 +281,6 @@ pub mod Fill
 pub from Rattle.roarproof.crate.proofs.Fill use
     bitset-impl-BitsetStore-fill_word-overflow_add-count, bitset-impl-BitsetStore-fill_word-invariant_of-self,
     bitset-impl-BitsetStore-fill_word-returns-clause-values,
-    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-fill_word-requires,
-    run-impl-RunStore-to_bitset-cast-x-else-x-eq0, run-impl-RunStore-to_bitset-loop-x-preserved,
-    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns,
     bitset-impl-BitsetStore-word_count-returns-clause-values,
     run-impl-RunStore-count_in_bits-loop-x-init, run-impl-RunStore-count_in_bits-word_count-requires,
     run-impl-RunStore-count_in_bits-overflow_add-count, run-impl-RunStore-count_in_bits-cast-x-else-x-eq0,
@@ -380,6 +377,10 @@ pub mod RunXor
 pub from Rattle.roarproof.crate.proofs.RunXor use
     run-impl-RunStore-xor_runs-loop-i-init, run-impl-RunStore-xor_runs-loop-i-preserved,
     run-impl-RunStore-xor_runs-returns
+pub mod RunBits
+pub from Rattle.roarproof.crate.proofs.RunBits use
+    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-loop-x-preserved,
+    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

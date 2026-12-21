@@ -434,13 +434,16 @@ run-impl-RunStore-and_len_runs = record {
       × (now.total ≤ length (runs_values (take now.i now.fields_of-self.runs)));
 }
 
--- A bitset from runs: the runs before `i`, then the values of run `i` below `x`.
+-- A bitset from runs (task 06f): the words hold the runs before `i`, then
+-- the values of run `i` below `x`, and `count` counts the runs before `i`.
 abbrev pub run-impl-RunStore-to_bitset {𝓁} : run-impl-RunStore-to_bitset-given {𝓁, _}
 run-impl-RunStore-to_bitset = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
-      × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs));
-  loop-x = λ now. (now.s ≤ now.x) × (now.x ≤ now.s + now.l + 1)
-      × (values now.out ≡ runs_values (take now.i now.fields_of-self.runs) ++ interval now.s (now.x - now.s));
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (length now.words ≡ 1024)
+      × (words_values 0 now.words ≡ runs_values (take now.i now.fields_of-self.runs))
+      × (now.count ≡ length (runs_values (take now.i now.fields_of-self.runs)));
+  loop-x = λ now. (now.a ≤ now.x) × (now.x ≤ now.end) × (length now.words ≡ 1024)
+      × (words_values 0 now.words ≡ runs_values (take now.i now.fields_of-self.runs) ++ interval now.a (now.x - now.a))
+      × (now.count ≡ length (runs_values (take now.i now.fields_of-self.runs))) × (now.end ≤ 65536);
 }
 
 abbrev pub run-impl-RunStore-count_in_bits {𝓁} : run-impl-RunStore-count_in_bits-given {𝓁, _}

@@ -654,28 +654,47 @@ impl RunStore {
         ArrayStore::from_sorted(self.to_vec())
     }
 
-    /// The same values as a bitset store, run by run: a whole word at a time
-    /// where a run covers one, else a bit at a time.
+    /// The same values as a bitset store, run by run: each word a run meets
+    /// gets the run's bits in it set at once, by a mask.
     pub fn to_bitset(&self) -> BitsetStore
         ensures { specs.values result ≡ specs.values self.now }
     {
-        let mut out = BitsetStore::new();
+        let mut words: Vec<u64> = vec![0u64; 1024];
+        let mut count: u32 = 0;
         let mut i = 0;
         while i < self.runs.len() {
             let (s, l) = self.runs[i];
-            let end = s as u32 + l as u32 + 1;
-            let mut x = s as u32;
+            let a = s as u32;
+            let end = a + l as u32 + 1;
+            let mut x = a;
             while x < end {
-                if x % 64 == 0 && x + 64 <= end {
-                    out.fill_word((x / 64) as usize);
-                    x += 64;
-                } else {
-                    out.insert(x as u16);
-                    x += 1;
+                let k = x / 64;
+                let lo = x % 64;
+                let mut hi: u32 = 64;
+                if end - 64 * k < 64 {
+                    hi = end - 64 * k;
                 }
+                let w = words[k as usize];
+                words[k as usize] = w | range_mask(lo, hi);
+                x = 64 * k + hi;
             }
+            count += end - a;
             i += 1;
         }
-        out
+        BitsetStore::from_words(words, count)
     }
+}
+
+/// The mask of bits `lo` to `hi - 1` of a word.
+#[total]
+fn range_mask(lo: u32, hi: u32) -> u64
+    requires { lo < 64 }
+    requires { hi ≤ 64 }
+    ensures { result ≡ bit_xor (2 ^ hi - 1) (2 ^ lo - 1) }
+{
+    let low = crate::bitset::bit(lo as u16) - 1;
+    if hi == 64 {
+        return 18446744073709551615u64 ^ low;
+    }
+    (crate::bitset::bit(hi as u16) - 1) ^ low
 }
