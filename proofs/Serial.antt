@@ -10,8 +10,6 @@ from Rattle.roarproof.crate.needs use
     serial-put_u16-returns-goal, serial-put_u32-returns-goal, serial-put_u64-returns-goal,
     array-impl-ArrayStore-write_to-loop-i-init-goal, array-impl-ArrayStore-write_to-loop-i-preserved-goal,
     array-impl-ArrayStore-write_to-returns-goal,
-    bitset-impl-BitsetStore-write_to-loop-i-init-goal, bitset-impl-BitsetStore-write_to-loop-i-preserved-goal,
-    bitset-impl-BitsetStore-write_to-returns-goal,
     run-impl-RunStore-write_to-loop-i-init-goal, run-impl-RunStore-write_to-loop-i-preserved-goal,
     run-impl-RunStore-write_to-returns-goal, container-impl-Container-byte_len-returns-goal,
     bitmap-impl-RoaringBitmap-count-returns-clause-bound-goal,
@@ -113,27 +111,6 @@ array-impl-ArrayStore-write_to-returns known =
     let vals = known.fields_of-self.vals in
     known.end-out
     ∙ all_le_end 2 known.args.out.old vals known.loop-i.out known.loop-i.i
-        (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
-    ∙ ap (λ c. known.args.out.old ++ container_bytes c) (sym known.fields_of-self.is)
-
-pub bitset-impl-BitsetStore-write_to-loop-i-init {𝓁} : bitset-impl-BitsetStore-write_to-loop-i-init-goal {𝓁}
-bitset-impl-BitsetStore-write_to-loop-i-init known = (omega, sym (append-nil known.args.out.old))
-
-pub bitset-impl-BitsetStore-write_to-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-write_to-loop-i-preserved-goal {𝓁}
-bitset-impl-BitsetStore-write_to-loop-i-preserved known =
-    let ws = known.fields_of-self.words in
-    let v = known.element-value.value in
-    let found : get_elem? ws known.loop-i.i ≡ Some v =
-        grind only (known.element-value.is, known.deref.ensures.value) in
-    let eq = known.put_u64.ensures.value
-        ∙ all_le_step 8 known.args.out.old ws known.loop-i.out known.loop-i.i v found known.loop-i.invariant.1 in
-    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
-
-pub bitset-impl-BitsetStore-write_to-returns {𝓁} : bitset-impl-BitsetStore-write_to-returns-goal {𝓁}
-bitset-impl-BitsetStore-write_to-returns known =
-    let ws = known.fields_of-self.words in
-    known.end-out
-    ∙ all_le_end 8 known.args.out.old ws known.loop-i.out known.loop-i.i
         (omega only (known.loop-i-test.is, known.len.ensures.value)) known.loop-i.invariant.1
     ∙ ap (λ c. known.args.out.old ++ container_bytes c) (sym known.fields_of-self.is)
 

@@ -3,6 +3,8 @@
 //! Words in the portable format: little endian, as `specs.le_bytes` writes
 //! them.
 
+use core::simd::ToBytes;
+use core::simd::prelude::*;
 use std::vec::Vec;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_runs };
@@ -32,6 +34,27 @@ pub fn put_u64(out: &mut Vec<u8>, v: u64)
 {
     put_u32(out, (v % 4294967296) as u32);
     put_u32(out, (v / 4294967296) as u32);
+}
+
+// Block writers (task 06d): eight words or 32 values at a time, as one
+// vector's little-endian bytes, appended in one copy; the rest one by one.
+
+/// Appends each word in eight bytes.
+pub fn put_words(out: &mut Vec<u8>, words: &[u64])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 8 words.now }
+{
+    let n = words.len();
+    let mut i = 0;
+    while i + 8 <= n {
+        let v: Simd<u64, 8> = unsafe { Simd::from_slice_unchecked(&words[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 8;
+    }
+    while i < n {
+        put_u64(out, words[i]);
+        i += 1;
+    }
 }
 
 // Readers. Each reads at position `p` of `bytes` what the spec's reader of

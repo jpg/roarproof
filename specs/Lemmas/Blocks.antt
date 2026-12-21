@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Block writes (task 06d): a vector's little-endian bytes, as
+-- `Simd::to_le_bytes` gives them (`HasBytes`), are the format's
+-- `all_le_bytes` of its lanes, so appending them writes a block of words or
+-- values at once.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes
+from native.List use drop-drop, get_or, lengths, elements, take-add, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub little_le : (n v : ℕ) → little_endian n v ≡ le_bytes n v
+little_le zero v = refl
+little_le (suc n) v = ap (λ r. v % 256 ∷ r) (little_le n (v / 256))
+
+pub all_le_append : (w : ℕ) (xs ys : List ℕ)
+    → all_le_bytes w (xs ++ ys) ≡ all_le_bytes w xs ++ all_le_bytes w ys
+all_le_append w [] ys = refl
+all_le_append w (x ∷ xs) ys =
+    ap (λ r. le_bytes w x ++ r) (all_le_append w xs ys)
+    ∙ sym (append_assoc (le_bytes w x) (all_le_bytes w xs) (all_le_bytes w ys))
+
+-- No lanes, no bytes.
+nil_bytes : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
+nil_bytes [] _ = refl
+nil_bytes (b ∷ bs) h = absurd (omega h)
+
+-- The bytes of the lanes after the first are the bytes after the first lane's.
+has_bytes_tail : (size : ℕ) (x : ℕ) (xs bytes : List ℕ)
+    → HasBytes size (suc (length xs)) (x ∷ xs) bytes
+    → HasBytes size (length xs) xs (drop size bytes)
+has_bytes_tail size x xs bytes h i lt =
+    let at : size + size * i ≡ size * suc i = omega in
+    ap (take size) (drop-drop (size * i) size bytes ∙ ap (λ k. drop k bytes) at)
+    ∙ h (suc i) (omega lt)
+
+pub bytes_all : (size : ℕ) (lanes bytes : List ℕ)
+    → length bytes ≡ size * length lanes
+    → HasBytes size (length lanes) lanes bytes
+    → bytes ≡ all_le_bytes size lanes
+bytes_all size [] bytes len h = nil_bytes bytes (omega len)
+bytes_all size (x ∷ xs) bytes len h =
+    let first : take size bytes ≡ le_bytes size x =
+        ap (λ k. take size (drop k bytes)) (let z : 0 ≡ size * 0 = omega in z)
+        ∙ h 0 (omega) ∙ little_le size x in
+    let rest : drop size bytes ≡ all_le_bytes size xs =
+        bytes_all size xs (drop size bytes) (grind (lengths, len)) (has_bytes_tail size x xs bytes h) in
+    sym (take-append-drop size bytes) ∙ ap (λ l. l ++ drop size bytes) first ∙ ap (λ l. le_bytes size x ++ l) rest
+
+-- One block of `k` words or values, the `k` after the first `i`, appended to
+-- what the first `i` gave.
+pub block_step : (size k i : ℕ) (old xs lanes bytes : List ℕ)
+    → lanes ≡ take k (drop i xs)
+    → length lanes ≡ k
+    → length bytes ≡ size * k
+    → HasBytes size k lanes bytes
+    → (old ++ all_le_bytes size (take i xs)) ++ bytes ≡ old ++ all_le_bytes size (take (i + k) xs)
+block_step size k i old xs lanes bytes is len blen h =
+    let b : bytes ≡ all_le_bytes size lanes =
+        bytes_all size lanes bytes (blen ∙ ap (λ n. size * n) (sym len))
+          (subst (λ n. HasBytes size n lanes bytes) (sym len) h) in
+    append_assoc old (all_le_bytes size (take i xs)) bytes
+    ∙ ap (λ l. old ++ (all_le_bytes size (take i xs) ++ l)) (b ∙ ap (all_le_bytes size) is)
+    ∙ ap (λ l. old ++ l) (sym (all_le_append size (take i xs) (take k (drop i xs)))
+        ∙ ap (all_le_bytes size) (sym (take-add i k xs)))
