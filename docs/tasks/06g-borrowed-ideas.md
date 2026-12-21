@@ -156,6 +156,22 @@ that `serialize` wrote for the fifteen inputs of the writing workload:
   Open all of them, then use one: decode everything first, or view everything
   and decode one.
 
+## Part 6: what tasks 06d and 06e found, if there is time
+
+- **Writing runs** still takes 1.9 times CRoaring's time on run-heavy bitmaps.
+  CRoaring keeps its runs in memory as the format's bytes and copies them. Of
+  our time, about a third is `RunStore::len`, which adds up the runs for the
+  header, and the rest is converting the pairs. Two ways out: keep the
+  cardinality in `RunStore` (its model must stay the same), or prove that a
+  `&[(u16, u16)]` is its own little-endian bytes. `src/run.rt` is task 06f's
+  while that runs, so take this last.
+- **`array_kernels::and_len` tests a block's eight lanes one by one.** The mask
+  has a bit per match, so `count_ones` gives the count. `and` can walk the
+  mask's set bits as Part 3 does a word's.
+- **`encode_sorted` takes twice the C port's time on dimension_003 and
+  dimension_008,** sets of thousands of tiny bitmaps. It isn't the plan's
+  allocation (06d tried). Profile the passes before changing anything.
+
 ## Not in this task
 
 - **New set operations:** in-place, lazy or many-way ones, or operations on

@@ -36,7 +36,7 @@ from Rattle.roarproof.crate.needs use
     encoder-write_block-loop-t-init-goal, encoder-write_block-loop-e-init-goal,
     encoder-write_block-loop-e-preserved-goal, encoder-write_block-cast-e-goal,
     encoder-write_block-loop-t-preserved-goal, encoder-write_block-loop-t-then-c-le4096-init-goal,
-    encoder-write_block-loop-t-then-c-le4096-preserved-goal, encoder-write_block-loop-t-else-c-le4096-preserved-goal,
+    encoder-write_block-loop-t-then-c-le4096-preserved-goal,
     encoder-write_block-returns-goal
 from Rattle.roarproof.specs.Containers use array, bitset, interval, run
 from Rattle.roarproof.specs.Format use all_le_bytes, runs_bytes, to_bitset
@@ -736,20 +736,6 @@ encoder-write_block-loop-t-then-c-le4096-preserved known =
             (low_at B t v known.element-block.is) inv.2 in
     rw known.t.is (omega only (known.loop-t-then-c-le4096-test.is), inv.1, eq)
 
-pub encoder-write_block-loop-t-else-c-le4096-preserved {𝓁}
-    : encoder-write_block-loop-t-else-c-le4096-preserved-goal {𝓁}
-encoder-write_block-loop-t-else-c-le4096-preserved known =
-    let B = known.args.block.now in
-    let L = low_parts B in
-    let t = known.loop-t-else-c-le4096.t in
-    let inv = known.loop-t-else-c-le4096.invariant in
-    let v = known.element-block.value in
-    let eq = known.insert.ensures.values
-        ∙ ap (add (v % 65536)) inv.2
-        ∙ take_add L t (v % 65536) known.requires.unnamed-1.0 (low_at B t v known.element-block.is)
-        ∙ ap (λ k. take k L) (let q : suc t ≡ t + 1 = omega in q) in
-    rw known.t.is (omega only (known.loop-t-else-c-le4096-test.is), inv.1, eq)
-
 pub encoder-write_block-returns {𝓁} : encoder-write_block-returns-goal {𝓁}
 encoder-write_block-returns known =
     let B = known.args.block.now in
@@ -777,15 +763,12 @@ encoder-write_block-returns known =
                 (take_all L w2.loop-t-then-c-le4096.t (omega only (w2.loop-t-then-c-le4096-test.is, c, ll)))
             ∙ ap (λ d. old ++ container_bytes d) (sym pc) ∙ ap K (sym way.if-kind.is)
         | inr w2 ↦
-            let inv = w2.loop-t-else-c-le4096.invariant in
-            let st = w2.loop-t-else-c-le4096.st in
-            let vs = inv.2
-                ∙ take_all L w2.loop-t-else-c-le4096.t (omega only (w2.loop-t-else-c-le4096-test.is, c, ll)) in
-            let bw = bitset_words st L w2.check.ensures.value vs known.requires.unnamed-1 in
             let pc : plain_container L ≡ bitset (to_bitset L) =
                 ap (λ b. cond b (array L) (bitset (to_bitset L)))
                   ((leb-eq-false_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
-            w2.write_to.ensures.value ∙ ap (λ d. old ++ container_bytes d) (bw ∙ sym pc) ∙ ap K (sym way.if-kind.is)
+            w2.put_words.ensures.value
+            ∙ ap (λ ws. old ++ container_bytes (bitset ws)) w2.block_words-words.ensures.value
+            ∙ ap (λ d. old ++ container_bytes d) (sym pc) ∙ ap K (sym way.if-kind.is)
         ]
     ]
 

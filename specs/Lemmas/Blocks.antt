@@ -1,0 +1,213 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Block writes (task 06d): a vector's little-endian bytes, as
+-- `Simd::to_le_bytes` gives them (`HasBytes`), are the format's
+-- `all_le_bytes` of its lanes, so appending them writes a block of words or
+-- values at once.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes, runs_bytes
+from native.List use drop-drop, get_elem?, get_or, length-set, lengths, elements, set, take-add, take-append-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop-replicate, drop_left, length-append, length-replicate, replicate, take_left
+from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_snoc, le4_split, runs_bytes_snoc
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub little_le : (n v : ℕ) → little_endian n v ≡ le_bytes n v
+little_le zero v = refl
+little_le (suc n) v = ap (λ r. v % 256 ∷ r) (little_le n (v / 256))
+
+pub all_le_append : (w : ℕ) (xs ys : List ℕ)
+    → all_le_bytes w (xs ++ ys) ≡ all_le_bytes w xs ++ all_le_bytes w ys
+all_le_append w [] ys = refl
+all_le_append w (x ∷ xs) ys =
+    ap (λ r. le_bytes w x ++ r) (all_le_append w xs ys)
+    ∙ sym (append_assoc (le_bytes w x) (all_le_bytes w xs) (all_le_bytes w ys))
+
+-- No lanes, no bytes.
+nil_bytes : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
+nil_bytes [] _ = refl
+nil_bytes (b ∷ bs) h = absurd (omega h)
+
+-- The bytes of the lanes after the first are the bytes after the first lane's.
+has_bytes_tail : (size : ℕ) (x : ℕ) (xs bytes : List ℕ)
+    → HasBytes size (suc (length xs)) (x ∷ xs) bytes
+    → HasBytes size (length xs) xs (drop size bytes)
+has_bytes_tail size x xs bytes h i lt =
+    let at : size + size * i ≡ size * suc i = omega in
+    ap (take size) (drop-drop (size * i) size bytes ∙ ap (λ k. drop k bytes) at)
+    ∙ h (suc i) (omega lt)
+
+pub bytes_all : (size : ℕ) (lanes bytes : List ℕ)
+    → length bytes ≡ size * length lanes
+    → HasBytes size (length lanes) lanes bytes
+    → bytes ≡ all_le_bytes size lanes
+bytes_all size [] bytes len h = nil_bytes bytes (omega len)
+bytes_all size (x ∷ xs) bytes len h =
+    let first : take size bytes ≡ le_bytes size x =
+        ap (λ k. take size (drop k bytes)) (let z : 0 ≡ size * 0 = omega in z)
+        ∙ h 0 (omega) ∙ little_le size x in
+    let rest : drop size bytes ≡ all_le_bytes size xs =
+        bytes_all size xs (drop size bytes) (grind (lengths, len)) (has_bytes_tail size x xs bytes h) in
+    sym (take-append-drop size bytes) ∙ ap (λ l. l ++ drop size bytes) first ∙ ap (λ l. le_bytes size x ++ l) rest
+
+-- One block of `k` words or values, the `k` after the first `i`, appended to
+-- what the first `i` gave.
+pub block_step : (size k i : ℕ) (old xs lanes bytes : List ℕ)
+    → lanes ≡ take k (drop i xs)
+    → length lanes ≡ k
+    → length bytes ≡ size * k
+    → HasBytes size k lanes bytes
+    → (old ++ all_le_bytes size (take i xs)) ++ bytes ≡ old ++ all_le_bytes size (take (i + k) xs)
+block_step size k i old xs lanes bytes is len blen h =
+    let b : bytes ≡ all_le_bytes size lanes =
+        bytes_all size lanes bytes (blen ∙ ap (λ n. size * n) (sym len))
+          (subst (λ n. HasBytes size n lanes bytes) (sym len) h) in
+    append_assoc old (all_le_bytes size (take i xs)) bytes
+    ∙ ap (λ l. old ++ (all_le_bytes size (take i xs) ++ l)) (b ∙ ap (all_le_bytes size) is)
+    ∙ ap (λ l. old ++ l) (sym (all_le_append size (take i xs) (take k (drop i xs)))
+        ∙ ap (all_le_bytes size) (sym (take-add i k xs)))
+
+-- A run container's pairs, each as its two values.
+abbrev pub flat : List (ℕ × ℕ) → List ℕ
+flat [] = []
+flat (r ∷ rest) = r.0 ∷ r.1 ∷ flat rest
+
+pub flat_append : (xs ys : List (ℕ × ℕ)) → flat (xs ++ ys) ≡ flat xs ++ flat ys
+flat_append [] ys = refl
+flat_append (r ∷ xs) ys = ap (λ l. r.0 ∷ r.1 ∷ l) (flat_append xs ys)
+
+pub runs_flat : (rs : List (ℕ × ℕ)) → runs_bytes rs ≡ all_le_bytes 2 (flat rs)
+runs_flat [] = refl
+runs_flat (r ∷ rest) = ap (λ l. le_bytes 2 r.0 ++ (le_bytes 2 r.1 ++ l)) (runs_flat rest)
+
+-- Writing position `p` of a list gives its first `p + 1` elements.
+pub take_set_next : (l : List ℕ) (p v : ℕ) → p < length l → take (suc p) (set l p v) ≡ take p l ++ [ v ]
+take_set_next [] p v h = absurd (omega h)
+take_set_next (x ∷ xs) zero v h = refl
+take_set_next (x ∷ xs) (suc p) v h = ap (λ r. x ∷ r) (take_set_next xs p v (omega h))
+
+-- One more pair gathered into lanes `2 j` and `2 j + 1`.
+pub pairs_step : (ps : List (ℕ × ℕ)) (i j : ℕ) (buf : List ℕ) (p : ℕ × ℕ)
+    → get_elem? ps (i + j) ≡ Some p
+    → 2 * j + 1 < length buf
+    → flat (take (i + j) ps) ≡ flat (take i ps) ++ take (2 * j) buf
+    → flat (take (i + (j + 1)) ps)
+      ≡ flat (take i ps) ++ take (2 * (j + 1)) (set (set buf (2 * j) p.0) (2 * j + 1) p.1)
+pairs_step ps i j buf p found room h =
+    let b1 = set buf (2 * j) p.0 in
+    let left : flat (take (i + (j + 1)) ps) ≡ (flat (take i ps) ++ take (2 * j) buf) ++ (p.0 ∷ p.1 ∷ []) =
+        ap (λ k. flat (take k ps)) (let e : i + (j + 1) ≡ (i + j) + 1 = omega in e)
+        ∙ ap flat (take_next ps (i + j) found)
+        ∙ flat_append (take (i + j) ps) [ p ]
+        ∙ ap (λ l. l ++ (p.0 ∷ p.1 ∷ [])) h in
+    let first : take (suc (2 * j)) b1 ≡ take (2 * j) buf ++ [ p.0 ] =
+        take_set_next buf (2 * j) p.0 (omega room) in
+    let second : take (suc (2 * j + 1)) (set b1 (2 * j + 1) p.1) ≡ take (2 * j + 1) b1 ++ [ p.1 ] =
+        take_set_next b1 (2 * j + 1) p.1 (omega (room, length-set buf (2 * j) p.0)) in
+    let right : take (2 * (j + 1)) (set b1 (2 * j + 1) p.1) ≡ (take (2 * j) buf ++ [ p.0 ]) ++ [ p.1 ] =
+        ap (λ k. take k (set b1 (2 * j + 1) p.1)) (let e : 2 * (j + 1) ≡ suc (2 * j + 1) = omega in e)
+        ∙ second
+        ∙ ap (λ l. l ++ [ p.1 ]) (ap (λ k. take k b1) (let e : 2 * j + 1 ≡ suc (2 * j) = omega in e) ∙ first) in
+    left
+    ∙ append_assoc (flat (take i ps)) (take (2 * j) buf) (p.0 ∷ p.1 ∷ [])
+    ∙ ap (λ l. flat (take i ps) ++ l)
+        (sym (append_assoc (take (2 * j) buf) [ p.0 ] [ p.1 ]) ∙ sym right)
+
+-- Bitsets in place (`put_words`): a block of bytes stored over the first 64
+-- of the zeros that follow what is written.
+pub in_place : (old a bytes : List ℕ) (z p : ℕ) (w part : List ℕ)
+    → w ≡ old ++ (a ++ replicate z 0)
+    → p ≡ length old + length a
+    → part ≡ bytes ++ drop 64 (drop p w)
+    → take p w ++ part ≡ old ++ ((a ++ bytes) ++ replicate (z - 64) 0)
+in_place old a bytes z p w part wis pis nis =
+    let w2 : w ≡ (old ++ a) ++ replicate z 0 = wis ∙ sym (append_assoc old a (replicate z 0)) in
+    let p2 : p ≡ length (old ++ a) = pis ∙ sym (length-append old a) in
+    let t : take p w ≡ old ++ a =
+        ap (λ k. take k w) p2 ∙ ap (take (length (old ++ a))) w2 ∙ take_left (old ++ a) (replicate z 0) in
+    let d : drop p w ≡ replicate z 0 =
+        ap (λ k. drop k w) p2 ∙ ap (drop (length (old ++ a))) w2 ∙ drop_left (old ++ a) (replicate z 0) in
+    ap (λ l. l ++ part) t
+    ∙ ap (λ l. (old ++ a) ++ l)
+        (nis ∙ ap (λ l. bytes ++ drop 64 l) d ∙ ap (λ l. bytes ++ l) (drop-replicate 64 z 0))
+    ∙ append_assoc old a (bytes ++ replicate (z - 64) 0)
+    ∙ ap (λ l. old ++ l) (sym (append_assoc a bytes (replicate (z - 64) 0)))
+
+-- How long the output is while a bitset is stored in place.
+pub in_place_length : (old ws : List ℕ) (i z : ℕ) → i ≤ length ws
+    → length (old ++ (all_le_bytes 8 (take i ws) ++ replicate z 0)) ≡ length old + 8 * i + z
+in_place_length old ws i z le =
+    let a = length-append old (all_le_bytes 8 (take i ws) ++ replicate z 0) in
+    let b = length-append (all_le_bytes 8 (take i ws)) (replicate z 0) in
+    let c = length_all_le_bytes 8 (take i ws) in
+    let d = length-replicate {A = ℕ} z 0 in
+    let e : length (take i ws) ≡ i = grind (lengths, le) in
+    omega (a, b, c, d, e)
+
+-- Runs, a pair to a lane (`gather_pairs`): lane `s + 65536 l` has the bytes
+-- of `s` and then of `l`.
+pub runs_append : (xs ys : List (ℕ × ℕ)) → runs_bytes (xs ++ ys) ≡ runs_bytes xs ++ runs_bytes ys
+runs_append xs ys =
+    runs_flat (xs ++ ys) ∙ ap (all_le_bytes 2) (flat_append xs ys) ∙ all_le_append 2 (flat xs) (flat ys)
+    ∙ ap (λ l. l ++ all_le_bytes 2 (flat ys)) (sym (runs_flat xs)) ∙ ap (λ l. runs_bytes xs ++ l) (sym (runs_flat ys))
+
+pub pack_step : (ps : List (ℕ × ℕ)) (i j : ℕ) (buf : List ℕ) (p : ℕ × ℕ)
+    → get_elem? ps (i + j) ≡ Some p
+    → p.0 < 65536
+    → j < length buf
+    → runs_bytes (take (i + j) ps) ≡ runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)
+    → runs_bytes (take (i + (j + 1)) ps)
+      ≡ runs_bytes (take i ps) ++ all_le_bytes 4 (take (j + 1) (set buf j (p.0 + 65536 * p.1)))
+pack_step ps i j buf p found small room h =
+    let v = p.0 + 65536 * p.1 in
+    let split : le_bytes 4 v ≡ le_bytes 2 p.0 ++ le_bytes 2 p.1 =
+        le4_split v
+        ∙ ap (λ x. le_bytes 2 x ++ le_bytes 2 (v / 65536)) (let e : v % 65536 ≡ p.0 = omega (small) in e)
+        ∙ ap (λ x. le_bytes 2 p.0 ++ le_bytes 2 x) (let e : v / 65536 ≡ p.1 = omega (small) in e) in
+    let left : runs_bytes (take (i + (j + 1)) ps)
+            ≡ (runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)) ++ le_bytes 4 v =
+        ap (λ k. runs_bytes (take k ps)) (let e : i + (j + 1) ≡ (i + j) + 1 = omega in e)
+        ∙ ap runs_bytes (take_next ps (i + j) found)
+        ∙ runs_bytes_snoc (take (i + j) ps) p
+        ∙ ap (λ l. l ++ (le_bytes 2 p.0 ++ le_bytes 2 p.1)) h
+        ∙ ap (λ l. (runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)) ++ l) (sym split) in
+    let right : all_le_bytes 4 (take (j + 1) (set buf j v)) ≡ all_le_bytes 4 (take j buf) ++ le_bytes 4 v =
+        ap (λ k. all_le_bytes 4 (take k (set buf j v))) (let e : j + 1 ≡ suc j = omega in e)
+        ∙ ap (all_le_bytes 4) (take_set_next buf j v room)
+        ∙ all_le_snoc 4 (take j buf) v in
+    left ∙ append_assoc (runs_bytes (take i ps)) (all_le_bytes 4 (take j buf)) (le_bytes 4 v)
+    ∙ ap (λ l. runs_bytes (take i ps) ++ l) (sym right)
+
+-- The first `r` lanes' bytes of a block.
+pub take_all_le : (w r : ℕ) (xs : List ℕ) → r ≤ length xs
+    → take (w * r) (all_le_bytes w xs) ≡ all_le_bytes w (take r xs)
+take_all_le w r xs le =
+    let first = all_le_bytes w (take r xs) in
+    let flen : w * r ≡ length first =
+        sym (length_all_le_bytes w (take r xs) ∙ ap (λ n. w * n) (grind (lengths, le))) in
+    ap (λ l. take (w * r) (all_le_bytes w l)) (sym (take-append-drop r xs))
+    ∙ ap (take (w * r)) (all_le_append w (take r xs) (drop r xs))
+    ∙ ap (λ k. take k (first ++ all_le_bytes w (drop r xs))) flen
+    ∙ take_left first (all_le_bytes w (drop r xs))
+
+-- Values copied one by one into a block's lanes (`gather_values`).
+pub copy_step : (xs : List ℕ) (i j : ℕ) (buf : List ℕ) (x : ℕ)
+    → get_elem? xs (i + j) ≡ Some x
+    → j < length buf
+    → take (i + j) xs ≡ take i xs ++ take j buf
+    → take (i + (j + 1)) xs ≡ take i xs ++ take (j + 1) (set buf j x)
+copy_step xs i j buf x found room h =
+    ap (λ k. take k xs) (let e : i + (j + 1) ≡ (i + j) + 1 = omega in e)
+    ∙ take_next xs (i + j) found
+    ∙ ap (λ l. l ++ [ x ]) h
+    ∙ append_assoc (take i xs) (take j buf) [ x ]
+    ∙ ap (λ l. take i xs ++ l)
+        (sym (take_set_next buf j x room) ∙ ap (λ k. take k (set buf j x)) (let e : suc j ≡ j + 1 = omega in e))

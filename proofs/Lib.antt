@@ -118,12 +118,7 @@ pub from Rattle.roarproof.crate.proofs.BitmapOps use
 pub mod Serial
 pub from Rattle.roarproof.crate.proofs.Serial use
     serial-put_u16-returns, serial-put_u32-returns, serial-put_u64-returns,
-    array-impl-ArrayStore-write_to-loop-i-init, array-impl-ArrayStore-write_to-loop-i-preserved,
-    array-impl-ArrayStore-write_to-returns,
-    bitset-impl-BitsetStore-write_to-loop-i-init, bitset-impl-BitsetStore-write_to-loop-i-preserved,
-    bitset-impl-BitsetStore-write_to-returns,
-    run-impl-RunStore-write_to-loop-i-init, run-impl-RunStore-write_to-loop-i-preserved,
-    run-impl-RunStore-write_to-returns, container-impl-Container-byte_len-returns,
+    container-impl-Container-byte_len-returns,
     bitmap-impl-RoaringBitmap-count-returns-clause-bound,
     bitmap-impl-RoaringBitmap-has_runs-returns-then-is_run,
     bitmap-impl-RoaringBitmap-has_runs-loop-i-preserved, bitmap-impl-RoaringBitmap-has_runs-returns,
@@ -338,7 +333,7 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_block-loop-t-init, encoder-write_block-loop-e-init,
     encoder-write_block-loop-e-preserved, encoder-write_block-cast-e,
     encoder-write_block-loop-t-preserved, encoder-write_block-loop-t-then-c-le4096-init,
-    encoder-write_block-loop-t-then-c-le4096-preserved, encoder-write_block-loop-t-else-c-le4096-preserved,
+    encoder-write_block-loop-t-then-c-le4096-preserved,
     encoder-write_block-returns,
     encoder-write_containers-loop-i-init, encoder-write_containers-kind_of-kind-requires,
     encoder-write_containers-overflow_add-s, encoder-write_containers-overflow_add-s-2,
@@ -363,6 +358,21 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_plan-write_descriptive-else-runs-requires, encoder-write_plan-write_offsets-requires,
     encoder-write_plan-write_offsets-else-runs-requires, encoder-write_plan-write_containers-requires,
     encoder-write_plan-write_containers-else-runs-requires, encoder-write_plan-returns
+
+-- Task 06d: block writes
+pub mod BlockWrites
+pub from Rattle.roarproof.crate.proofs.BlockWrites use
+    serial-put_words-loop-i-init, serial-put_words-loop-i-preserved, serial-put_words-index-2-requires,
+    serial-put_words-copy_to_slice_unchecked-requires, serial-put_words-returns,
+    serial-put_values-loop-i-init, serial-put_values-loop-i-preserved,
+    serial-put_values-returns, serial-put_values-loop-i-then-r-lt8-preserved,
+    serial-gather_values-loop-j-init, serial-gather_values-loop-j-preserved, serial-gather_values-returns,
+    serial-gather_pairs-loop-j-init, serial-gather_pairs-loop-j-preserved, serial-gather_pairs-returns,
+    serial-put_pairs-loop-n-init, serial-put_pairs-loop-n-preserved,
+    serial-put_pairs-returns, run-impl-RunStore-write_to-returns
+pub mod BlockWords
+pub from Rattle.roarproof.crate.proofs.BlockWords use
+    encoder-block_words-loop-t-init, encoder-block_words-loop-t-preserved, encoder-block_words-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

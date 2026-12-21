@@ -15,8 +15,6 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
     bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given,
     container-impl-Container-keep_in-given, container-impl-Container-keep_out-given,
-    array-impl-ArrayStore-write_to-given, bitset-impl-BitsetStore-write_to-given,
-    run-impl-RunStore-write_to-given,
     bitmap-impl-RoaringBitmap-has_runs-given, bitmap-impl-RoaringBitmap-flags_byte_at-given,
     bitmap-impl-RoaringBitmap-write_flags-given, bitmap-impl-RoaringBitmap-write_descriptive-given,
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
@@ -71,6 +69,11 @@ from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, ian
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
 from Rattle.roarproof.specs.Containers use run
+-- Task 06d
+from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given,
+    serial-gather_pairs-given, serial-gather_values-given, encoder-block_words-given
+from Rattle.roarproof.specs.Format use all_le_bytes
+from native.List use replicate
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -476,24 +479,6 @@ run-impl-RunStore-len = record {
   loop-i-measure = λ now. length now.fields_of-self.runs - now.i;
 }
 
-abbrev pub array-impl-ArrayStore-write_to {𝓁} : array-impl-ArrayStore-write_to-given {𝓁, _}
-array-impl-ArrayStore-write_to = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.fields_of-self.vals));
-}
-
-abbrev pub bitset-impl-BitsetStore-write_to {𝓁} : bitset-impl-BitsetStore-write_to-given {𝓁, _}
-bitset-impl-BitsetStore-write_to = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.words)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.fields_of-self.words));
-}
-
-abbrev pub run-impl-RunStore-write_to {𝓁} : run-impl-RunStore-write_to-given {𝓁, _}
-run-impl-RunStore-write_to = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs)
-      × (now.out.old ≡ (now.args.out.old ++ le_bytes 2 (length now.fields_of-self.runs))
-          ++ runs_bytes (take now.i now.fields_of-self.runs));
-}
 
 abbrev pub serial-read_u8s {𝓁} : serial-read_u8s-given {𝓁, _}
 serial-read_u8s = record {
@@ -785,8 +770,6 @@ encoder-write_block = record {
       × (take (now.e - now.t) (drop now.t (low_parts now.args.block.now)) ≡ interval now.lo (now.e - now.t));
   loop-t-then-c-le4096 = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.t (low_parts now.args.block.now)));
-  loop-t-else-c-le4096 = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
-      × (values now.st ≡ take now.t (low_parts now.args.block.now));
 }
 
 -- Pass 2's containers: the blocks from `i` on are the blocks of the IDs from
@@ -803,4 +786,56 @@ abbrev pub encoder-increasing {𝓁} : encoder-increasing-given {𝓁, _}
 encoder-increasing = record {
   loop-j = λ now. (now.j ≤ length now.args.ids.now)
       × (now.ok ≡ ascending_b (drop (now.j - 1) now.args.ids.now));
+}
+
+-- Task 06d: the block writers. What is written so far is the bytes of the
+-- first `i` words or values; a bitset's are followed by the zeros still to
+-- overwrite.
+abbrev pub serial-put_words {𝓁} : serial-put_words-given {𝓁, _}
+serial-put_words = record {
+  loop-i = λ now. (now.i ≤ 1024) × (now.i % 8 ≡ 0) × (now.start ≡ length now.args.out.old)
+      × (now.out.old ≡ now.args.out.old
+          ++ (all_le_bytes 8 (take now.i now.words.now) ++ replicate (8192 - 8 * now.i) 0));
+}
+
+abbrev pub serial-put_values {𝓁} : serial-put_values-given {𝓁, _}
+serial-put_values = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
+  loop-i-then-r-lt8 = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
+}
+
+-- The encoder's bitset, a word at a time: the words hold the IDs so far,
+-- `acc` is word `cur`, the words after it are 0, and the next ID is in word
+-- `cur` or later.
+abbrev pub encoder-block_words {𝓁} : encoder-block_words-given {𝓁, _}
+encoder-block_words = record {
+  loop-t = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now) × (length now.words ≡ 1024)
+      × (words_values 0 now.words ≡ take now.t (low_parts now.args.block.now))
+      × (get_elem? now.words now.cur ≡ Some now.acc)
+      × ((q : ℕ) → now.cur < q → q < 1024 → get_elem? now.words q ≡ Some 0)
+      × ((v : ℕ) → get_elem? (low_parts now.args.block.now) now.t ≡ Some v → now.cur ≤ v / 64);
+}
+
+-- The values copied so far are the first j lanes.
+abbrev pub serial-gather_values {𝓁} : serial-gather_values-given {𝓁, _}
+serial-gather_values = record {
+  loop-j = λ now. (now.j ≤ now.r)
+      × (take (now.args.i + now.j) now.vals.now ≡ take now.args.i now.vals.now ++ take now.j now.buf);
+}
+
+-- The pairs gathered so far are the first j lanes.
+abbrev pub serial-gather_pairs {𝓁} : serial-gather_pairs-given {𝓁, _}
+serial-gather_pairs = record {
+  loop-j = λ now. (now.j ≤ now.r)
+      × (runs_bytes (take (now.i + now.j) now.pairs.now)
+         ≡ runs_bytes (take now.i now.pairs.now) ++ all_le_bytes 4 (take now.j now.buf));
+}
+
+-- The pairs written so far are those of the blocks before.
+abbrev pub serial-put_pairs {𝓁} : serial-put_pairs-given {𝓁, _}
+serial-put_pairs = record {
+  loop-n = λ now. (now.i ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
+      × (now.out.old ≡ now.args.out.old ++ runs_bytes (take now.i now.pairs.now));
 }
