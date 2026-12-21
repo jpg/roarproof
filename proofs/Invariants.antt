@@ -70,7 +70,7 @@ from Rattle.roarproof.specs.Format use container_bytes
 from Rattle.roarproof.specs.Containers use run
 -- Task 06d
 from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given,
-    serial-gather_pairs-given
+    serial-gather_pairs-given, serial-gather_values-given
 from Rattle.roarproof.specs.Format use all_le_bytes
 from native.List use replicate
 
@@ -811,8 +811,13 @@ abbrev pub serial-put_values {𝓁} : serial-put_values-given {𝓁, _}
 serial-put_values = record {
   loop-i = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
-  loop-i-2 = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
+}
+
+-- The values copied so far are the first j lanes.
+abbrev pub serial-gather_values {𝓁} : serial-gather_values-given {𝓁, _}
+serial-gather_values = record {
+  loop-j = λ now. (now.j ≤ now.r)
+      × (take (now.args.i + now.j) now.vals.now ≡ take now.args.i now.vals.now ++ take now.j now.buf);
 }
 
 -- The pairs gathered so far are the first j lanes.

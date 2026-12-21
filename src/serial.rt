@@ -14,8 +14,7 @@ ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_
 pub fn put_u16(out: &mut Vec<u8>, v: u16)
     ensures { out.new ≡ out.old ++ specs.le_bytes 2 v }
 {
-    out.push((v % 256) as u8);
-    out.push(((v / 256) % 256) as u8);
+    out.extend_from_bytes(v.to_le_bytes().as_slice());
 }
 
 /// Appends `v` in four bytes.
@@ -23,8 +22,7 @@ pub fn put_u16(out: &mut Vec<u8>, v: u16)
 pub fn put_u32(out: &mut Vec<u8>, v: u32)
     ensures { out.new ≡ out.old ++ specs.le_bytes 4 v }
 {
-    put_u16(out, (v % 65536) as u16);
-    put_u16(out, (v / 65536) as u16);
+    out.extend_from_bytes(v.to_le_bytes().as_slice());
 }
 
 /// Appends `v` in eight bytes.
@@ -56,7 +54,24 @@ pub fn put_words(out: &mut Vec<u8>, words: &[u64])
     }
 }
 
-/// Appends each value in two bytes.
+/// Values `i` to `i + r` of `vals` in the first `r` lanes; the lanes after
+/// are 0.
+fn gather_values(vals: &[u16], i: usize, r: usize) -> [u16; 32]
+    requires { r ≤ 32 }
+    requires { i + r ≤ length vals.now }
+    ensures { take (i + r) vals.now ≡ take i vals.now ++ take r result }
+{
+    let mut buf = [0u16; 32];
+    let mut j = 0;
+    while j < r {
+        buf[j] = vals[i + j];
+        j += 1;
+    }
+    buf
+}
+
+/// Appends each value in two bytes: 32 at a time, and the rest as one
+/// partial block.
 pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
     ensures { out.new ≡ out.old ++ specs.all_le_bytes 2 vals.now }
 {
@@ -68,10 +83,9 @@ pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
         out.extend_from_bytes(b.as_array().as_slice());
         i += 32;
     }
-    while i < n {
-        put_u16(out, vals[i]);
-        i += 1;
-    }
+    let r = n - i;
+    let b = Simd::from_array(gather_values(vals, i, r)).to_le_bytes();
+    out.extend_from_bytes(&b.as_array().as_slice()[..2 * r]);
 }
 
 /// Pairs `i` to `i + r` of `pairs`, each as one lane `s + 65536 l`, whose

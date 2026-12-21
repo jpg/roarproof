@@ -352,8 +352,9 @@ pub mod BlockWrites
 pub from Rattle.roarproof.crate.proofs.BlockWrites use
     serial-put_words-loop-i-init, serial-put_words-loop-i-preserved, serial-put_words-index-2-requires,
     serial-put_words-copy_to_slice_unchecked-requires, serial-put_words-returns,
-    serial-put_values-loop-i-init, serial-put_values-loop-i-preserved, serial-put_values-loop-i-2-preserved,
+    serial-put_values-loop-i-init, serial-put_values-loop-i-preserved,
     serial-put_values-returns,
+    serial-gather_values-loop-j-init, serial-gather_values-loop-j-preserved, serial-gather_values-returns,
     serial-gather_pairs-loop-j-init, serial-gather_pairs-loop-j-preserved, serial-gather_pairs-returns,
     serial-put_pairs-loop-n-init, serial-put_pairs-loop-n-preserved,
     serial-put_pairs-returns, run-impl-RunStore-write_to-returns
