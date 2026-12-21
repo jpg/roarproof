@@ -1,0 +1,1747 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The direct encoder (src/encoder.rt): pass 1's triples are the blocks', pass
+-- 2 writes `specs.write (specs.planned ids)`, and so `encode_sorted` writes
+-- the smallest file of any well-formed bitmap with these values.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Encoder ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    encoder-increasing-loop-j-init-goal, encoder-increasing-loop-j-preserved-goal,
+    encoder-encode_sorted-returns-clause-exact-goal, encoder-encode_sorted-returns-clause-smallest-goal,
+    encoder-encode_sorted_checked-encode_sorted-requires-goal
+from Rattle.roarproof.crate.needs use
+    encoder-flags_byte_at-loop-t-init-goal, encoder-flags_byte_at-kind_of-requires-goal,
+    encoder-flags_byte_at-overflow_mul-acc-goal, encoder-flags_byte_at-overflow_add-acc-goal,
+    encoder-flags_byte_at-loop-t-preserved-goal, encoder-flags_byte_at-cast-result-goal,
+    encoder-flags_byte_at-returns-goal, encoder-write_flags-loop-b-init-goal, encoder-write_flags-loop-b-preserved-goal,
+    encoder-write_descriptive-loop-i-init-goal, encoder-write_descriptive-cast-k-goal,
+    encoder-write_descriptive-overflow_sub-c-goal, encoder-write_descriptive-cast-c-goal,
+    encoder-write_descriptive-loop-i-preserved-goal, encoder-write_descriptive-returns-goal,
+    encoder-write_offsets-loop-i-init-goal, encoder-write_offsets-cast-pos-goal,
+    encoder-write_offsets-kind_of-requires-goal, encoder-write_offsets-size_of-requires-goal,
+    encoder-write_offsets-overflow_add-pos-goal, encoder-write_offsets-loop-i-preserved-goal,
+    encoder-write_offsets-returns-goal
+from Rattle.roarproof.crate.needs use
+    encoder-totals-picks-pick-requires-goal, encoder-totals-overflow_add-plain-goal,
+    encoder-totals-overflow_add-best-2-goal, encoder-totals-loop-i-preserved-goal
+from Rattle.roarproof.specs.Plan use better, plain_size, runs_size
+from Rattle.roarproof.specs.Encoder use iany_pick, ibest_sum, icandidate, icheapest, iplain_sum, picks_cr
+from Rattle.roarproof.specs.EncoderFacts use best_le, plain_le, sums_le
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from native.List use length-drop
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from Rattle.roarproof.crate.needs use
+    encoder-write_block-loop-t-init-goal, encoder-write_block-loop-e-init-goal,
+    encoder-write_block-loop-e-preserved-goal, encoder-write_block-cast-e-goal,
+    encoder-write_block-loop-t-preserved-goal, encoder-write_block-loop-t-then-c-le4096-init-goal,
+    encoder-write_block-loop-t-then-c-le4096-preserved-goal, encoder-write_block-loop-t-else-c-le4096-preserved-goal,
+    encoder-write_block-returns-goal
+from Rattle.roarproof.specs.Containers use array, bitset, interval, run
+from Rattle.roarproof.specs.Format use all_le_bytes, runs_bytes, to_bitset
+from Rattle.roarproof.specs.Model use add
+from Rattle.roarproof.specs.Lemmas.Model use cardinality_below
+from Rattle.roarproof.specs.Lemmas.Optimize use starts_with
+from Rattle.roarproof.specs.Lemmas.Convert use take_add
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_step
+from Rattle.roarproof.specs.Plan use low_parts, maximal_runs, plain_container
+from Rattle.roarproof.specs.PlanLemmas use mr_length
+from Rattle.roarproof.specs.EncoderFacts use at_drop_at, low_at, low_length
+from Rattle.roarproof.specs.EncoderRuns use bitset_words, interval_snoc_at, le2_mod, mr_interval, run_last
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop-drop, drop_of_length-le, take-append-drop
+from native.Bool use eqb-eq-false_iff
+from Rattle.roarproof.crate.needs use
+    encoder-write_containers-loop-i-init-goal, encoder-write_containers-kind_of-kind-requires-goal,
+    encoder-write_containers-overflow_add-s-goal, encoder-write_containers-overflow_add-s-2-goal,
+    encoder-write_containers-index-requires-goal, encoder-write_containers-write_block-requires-goal,
+    encoder-write_containers-loop-i-preserved-goal, encoder-write_containers-returns-goal
+from Rattle.roarproof.specs.Model use WellFormed
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count
+from Rattle.roarproof.specs.Lemmas.Serialize use conts_step
+from Rattle.roarproof.specs.Plan use block_kind
+from Rattle.roarproof.specs.Encoder use kind_cr
+from Rattle.roarproof.specs.EncoderFacts use block_slice, blocks_ok_at
+from Rattle.roarproof.crate.needs use
+    encoder-plan-loop-s-preserved-goal, encoder-plan-returns-goal,
+    encoder-block_end-loop-lo-init-goal, encoder-block_end-loop-lo-preserved-goal,
+    encoder-block_end-returns-clause-keys-goal, encoder-block_end-returns-clause-apart-goal,
+    encoder-count_runs-loop-t-preserved-goal, encoder-long_block-overflow_sub-ids-goal,
+    encoder-long_block-returns-clause-runs-goal, encoder-scan_block-loop-j-init-goal,
+    encoder-scan_block-loop-j-preserved-goal, encoder-scan_block-returns-clause-apart-goal
+from Rattle.roarproof.specs.Containers use low_of
+from Rattle.roarproof.specs.Model use All
+from Rattle.roarproof.specs.Lemmas.Model use all_append
+from Rattle.roarproof.specs.PlanLemmas use starts_key
+from Rattle.roarproof.specs.Encoder use info
+from Rattle.roarproof.specs.EncoderFacts use all_at, blocks_run, low_take, rc_snoc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from native.List use length-take_of_le
+from native.Bool use eqb-eq-true_iff
+from Rattle.roarproof.crate.needs use
+    encoder-choose-totals-plain-requires-goal, encoder-choose-overflow_mul-t0-goal, encoder-choose-overflow_add-t0-goal,
+    encoder-choose-overflow_add-t0-2-goal, encoder-choose-overflow_add-h1-4-goal,
+    encoder-choose-overflow_add-h1-in-Some-goal, encoder-choose-overflow_add-h1-in-Some-2-goal,
+    encoder-choose-returns-clause-single-goal, encoder-choose-returns-clause-index-goal,
+    encoder-choose-returns-clause-runs-goal
+from Rattle.roarproof.crate.needs use
+    encoder-write_plan-overflow_mul-n-goal, encoder-write_plan-overflow_add-n-goal, encoder-write_plan-cast-n-goal,
+    encoder-write_plan-overflow_add-n-then-n-goal, encoder-write_plan-overflow_mul-n-then-n-goal,
+    encoder-write_plan-overflow_add-n-then-n-3-goal, encoder-write_plan-cast-n-else-runs-goal,
+    encoder-write_plan-overflow_mul-n-else-runs-goal, encoder-write_plan-overflow_add-n-else-runs-goal,
+    encoder-write_plan-write_flags-requires-goal, encoder-write_plan-write_descriptive-requires-goal,
+    encoder-write_plan-write_descriptive-else-runs-requires-goal, encoder-write_plan-write_offsets-requires-goal,
+    encoder-write_plan-write_offsets-else-runs-requires-goal, encoder-write_plan-write_containers-requires-goal,
+    encoder-write_plan-write_containers-else-runs-requires-goal, encoder-write_plan-returns-goal
+from Rattle.roarproof.specs.PlanLemmas use BlocksOk, blocks_ok
+from Rattle.roarproof.specs.EncoderShortcuts use
+    BlockAt, apart_of, asc_gap, asc_take, block_at, elem_at, no_gap_runs, one_run_runs, range_all, some_lt_n,
+    split_lt
+from Rattle.roarproof.specs.EncoderFacts use some_inj_n
+from Rattle.roarproof.crate.needs use encoder-write_block-cast-c-goal, encoder-write_block-returns-then-r-eq1-goal
+from Rattle.roarproof.specs.Lemmas.Merge use ascending_drop
+from Rattle.roarproof.specs.Format use WriterForm, any, write
+from Rattle.roarproof.specs.Lemmas.Encode use norun_bytes, run_bytes
+from Rattle.roarproof.specs.Plan use forced, use_runs
+from Rattle.roarproof.specs.EncoderFacts use layout_length, plan_flags
+from Rattle.roarproof.specs.Lemmas.Serialize use norun_bytes_parts, run_bytes_parts, write_no_runs, write_runs
+from Rattle.roarproof.specs.Model use Ascending
+from Rattle.roarproof.specs.Plan use
+    any_pick, best_sum, cheapest, gap_part, index_part, plain_sum, plain_total, run_extra, runs_total, smaller_with
+from Rattle.roarproof.specs.Encoder use PlanOk
+from Rattle.roarproof.specs.EncoderFacts use
+    extra_le, info_any, info_best, info_cheapest, info_length, info_plain, plan_ok
+from Rattle.roarproof.specs.Lemmas.Serialize use cond_leb_no, cond_leb_yes
+from native.Bool use ltb-eq-false_iff, ltb-eq-true_iff
+from Rattle.roarproof.specs.Containers use values
+from Rattle.roarproof.specs.Format use
+    container_bytes, containers_bytes, descriptive_bytes, flag_bytes, flags_byte, is_run, le_bytes, offset_bytes,
+    run_flags
+from Rattle.roarproof.specs.Lemmas.Encode use length_run_flags
+from Rattle.roarproof.specs.Lemmas.Serialize use
+    conts_length_step, conts_take_size, desc_step, fb_below, fb_end, fb_step, offs_step, run_flags_at, take_all
+from Rattle.roarproof.specs.Lemmas.Writers use flag_bytes_snoc
+from Rattle.roarproof.specs.Plan use block_entry, blocks
+from Rattle.roarproof.specs.PlanTheorems use entries_ok
+from Rattle.roarproof.specs.Encoder use layout, size_cr
+from Rattle.roarproof.specs.EncoderFacts use entry_card, entry_view, layout_length, plan_at, size_le, some_inj_b
+from std.List use append-nil, append_assoc
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌
+from Rattle.roarproof.specs.Format use ascending_b, encode
+from Rattle.roarproof.specs.Lemmas.Checks use ascending_b_true
+from Rattle.roarproof.specs.Lemmas.Reading use asc_short, asc_step
+from Rattle.roarproof.specs.Lemmas.Serialize use encode_write
+from Rattle.roarproof.specs.Plan use planned
+from Rattle.roarproof.specs.PlanTheorems use planned_ok, planned_smallest, planned_values, planned_writer
+from Rattle.roarproof.specs.EncoderFacts use items_all
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Checking the input
+
+pub encoder-increasing-loop-j-init {𝓁} : encoder-increasing-loop-j-init-goal {𝓁}
+encoder-increasing-loop-j-init known =
+    let l = known.len-j.ensures.value in
+    (omega, sym (asc_short known.args.ids.now (known.len-j.result - 1) (omega)))
+
+pub encoder-increasing-loop-j-preserved {𝓁} : encoder-increasing-loop-j-preserved-goal {𝓁}
+encoder-increasing-loop-j-preserved known =
+    let vs = known.args.ids.now in
+    let jr = known.j.result in
+    let i = jr - 1 in
+    let a = known.element-ids.value in
+    let b = known.element-ids-2.value in
+    let inv = known.loop-j.invariant in
+    let ji = known.j.is in
+    let t = known.loop-j-test.is in
+    let fb : get_elem? vs (i + 1) ≡ Some b =
+        subst (λ k. get_elem? vs k ≡ Some b) (let q : jr ≡ i + 1 = omega only (ji, t) in q) known.element-ids-2.is in
+    let step = asc_step vs i a b known.element-ids.is fb in
+    let back : ascending_b (drop (i + 1) vs) ≡ known.loop-j.ok =
+        ap (λ k. ascending_b (drop k vs)) (let q : i + 1 ≡ known.loop-j.j - 1 = omega only (ji, t) in q) ∙ sym inv.1 in
+    ( omega only (ji, inv.0)
+    , known.both-ok.ensures.value ∙ ap (λ x. ltb a b && x) (sym back) ∙ sym step )
+
+pub encoder-encode_sorted_checked-encode_sorted-requires {𝓁}
+    : encoder-encode_sorted_checked-encode_sorted-requires-goal {𝓁}
+encoder-encode_sorted_checked-encode_sorted-requires known =
+    ascending_b_true known.args.ids.now (sym known.increasing.ensures.value ∙ known.if-increasing.is)
+
+-- The encoder's theorems, from the plan's
+
+pub encoder-encode_sorted-returns-clause-exact {𝓁} : encoder-encode_sorted-returns-clause-exact-goal {𝓁}
+encoder-encode_sorted-returns-clause-exact known =
+    let ids = known.args.ids.now in
+    let asc = known.requires in
+    let lt = items_all (λ y. y < 2 ^ 32) ids known.ranges.ids-items in
+    ( planned ids, planned_ok ids asc lt, planned_writer ids, planned_values ids asc lt
+    , known.write_plan.ensures.value ∙ sym (encode_write (planned ids) (planned_writer ids)) )
+
+pub encoder-encode_sorted-returns-clause-smallest {𝓁} : encoder-encode_sorted-returns-clause-smallest-goal {𝓁}
+encoder-encode_sorted-returns-clause-smallest known bm ok vals =
+    subst (λ r. length r ≤ length (encode bm)) (sym known.write_plan.ensures.value)
+      (planned_smallest known.args.ids.now bm ok vals)
+
+-- Pass 2's header: each writer reads block `i`'s triple, and `entry_view`
+-- says what that is in the planned bitmap.
+
+pub encoder-flags_byte_at-loop-t-init {𝓁} : encoder-flags_byte_at-loop-t-init-goal {𝓁}
+encoder-flags_byte_at-loop-t-init known =
+    let L = layout known.args.runs known.args.single known.args.j known.args.ids.now in
+    let fl = run_flags L in
+    let start = known.args.start in
+    let end = known.if-start-n.end in
+    let lf = length_run_flags L in
+    let ll = layout_length known.args.runs known.args.single known.args.j known.args.ids.now known.args.plan.now
+        known.requires.unnamed-1 in
+    let cn = known.len-n.ensures.value in
+    let req = known.requires.unnamed-3 in
+    let H : (start ≤ end) × (end ≤ start + 8)
+        × ((end ≡ start + 8) ⊎ ((end ≡ length fl) × (length fl ≤ start + 8))) =
+        elim known.if-start-n.branch [
+          inl way ↦
+            let a = way.end-is in
+            let b = way.end.is in
+            (omega, omega, inl (omega))
+        | inr way ↦
+            let a = way.end-is in
+            let c = way.if-start-n.is in
+            (omega, omega, inr (omega, omega))
+        ] in
+    ( H.0, omega, H.1, H.2
+    , sym (ap (λ k. flags_byte (take k (drop end fl))) (let q : end - end ≡ 0 = omega in q)) )
+
+pub encoder-flags_byte_at-kind_of-requires {𝓁} : encoder-flags_byte_at-kind_of-requires-goal {𝓁}
+encoder-flags_byte_at-kind_of-requires known =
+    let p = plan_at known.args.plan.now known.t.result known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-flags_byte_at-overflow_mul-acc {𝓁} : encoder-flags_byte_at-overflow_mul-acc-goal {𝓁}
+encoder-flags_byte_at-overflow_mul-acc known =
+    let fl = run_flags (layout known.args.runs known.args.single known.args.j known.args.ids.now) in
+    let inv = known.loop-t.invariant in
+    let end = known.if-start-n.end in
+    let t = known.loop-t.t in
+    let below = fb_below fl (end - t) (drop t fl) (omega only (inv.0, inv.2)) in
+    let a = inv.4 in
+    omega
+
+pub encoder-flags_byte_at-overflow_add-acc {𝓁} : encoder-flags_byte_at-overflow_add-acc-goal {𝓁}
+encoder-flags_byte_at-overflow_add-acc known =
+    let fl = run_flags (layout known.args.runs known.args.single known.args.j known.args.ids.now) in
+    let inv = known.loop-t.invariant in
+    let end = known.if-start-n.end in
+    let t = known.loop-t.t in
+    let below = fb_below fl (end - t) (drop t fl) (omega only (inv.0, inv.2)) in
+    let a = inv.4 in
+    let bb : known.if-kind_of.bit ≤ 1 =
+        elim known.if-kind_of.branch [
+          inl way ↦ let q = way.bit-is in omega
+        | inr way ↦ let q = way.bit-is in omega
+        ] in
+    omega
+
+pub encoder-flags_byte_at-loop-t-preserved {𝓁} : encoder-flags_byte_at-loop-t-preserved-goal {𝓁}
+encoder-flags_byte_at-loop-t-preserved known =
+    let r = known.args.runs in
+    let s = known.args.single in
+    let j = known.args.j in
+    let L = layout r s j known.args.ids.now in
+    let fl = run_flags L in
+    let inv = known.loop-t.invariant in
+    let end = known.if-start-n.end in
+    let t = known.loop-t.t in
+    let tr = known.t.result in
+    let ti = known.t.is in
+    let tt0 = known.loop-t-test.is in
+    let V = entry_view r s j known.args.ids.now known.args.plan.now tr known.element-plan.value
+        known.requires.unnamed-1 known.element-plan.is in
+    let e = block_entry r s j tr V.0 in
+    let found = run_flags_at L tr e V.2 in
+    let step = fb_step fl tr end (is_run e.1) found (omega only (ti, tt0, inv.1)) in
+    let back : tr + 1 ≡ t = omega only (ti, tt0) in
+    let shifted = ap (λ k. flags_byte (take (end - k) (drop k fl))) back in
+    let kr : is_run e.1 ≡ known.kind_of.result = V.4 ∙ sym known.kind_of.ensures.value in
+    let bitc : known.if-kind_of.bit ≡ cond (is_run e.1) 1 0 =
+        elim known.if-kind_of.branch [
+          inl way ↦ way.bit-is ∙ ap (λ c. cond c 1 0) (sym (kr ∙ way.if-kind_of.is))
+        | inr way ↦ way.bit-is ∙ ap (λ c. cond c 1 0) (sym (kr ∙ way.if-kind_of.is))
+        ] in
+    let ai = known.acc.is in
+    let a = inv.4 in
+    (omega only (ti, tt0), omega only (ti, tt0, inv.1), inv.2, inv.3, omega)
+
+pub encoder-flags_byte_at-cast-result {𝓁} : encoder-flags_byte_at-cast-result-goal {𝓁}
+encoder-flags_byte_at-cast-result known =
+    let fl = run_flags (layout known.args.runs known.args.single known.args.j known.args.ids.now) in
+    let inv = known.loop-t.invariant in
+    let end = known.if-start-n.end in
+    let t = known.loop-t.t in
+    let below = fb_below fl (end - t) (drop t fl) (omega only (inv.0, inv.2)) in
+    let a = inv.4 in
+    omega
+
+pub encoder-flags_byte_at-returns {𝓁} : encoder-flags_byte_at-returns-goal {𝓁}
+encoder-flags_byte_at-returns known =
+    let fl = run_flags (layout known.args.runs known.args.single known.args.j known.args.ids.now) in
+    let inv = known.loop-t.invariant in
+    let start = known.args.start in
+    let end = known.if-start-n.end in
+    let ts : known.loop-t.t ≡ start = omega only (inv.0, known.loop-t-test.is) in
+    inv.4 ∙ ap (λ k. flags_byte (take (end - k) (drop k fl))) ts ∙ ap flags_byte (fb_end fl start end inv.3)
+
+pub encoder-write_flags-loop-b-init {𝓁} : encoder-write_flags-loop-b-init-goal {𝓁}
+encoder-write_flags-loop-b-init known = (omega, sym (append-nil known.args.out.old))
+
+pub encoder-write_flags-loop-b-preserved {𝓁} : encoder-write_flags-loop-b-preserved-goal {𝓁}
+encoder-write_flags-loop-b-preserved known =
+    let fl = run_flags (layout known.args.runs known.args.single known.args.j known.args.ids.now) in
+    let old = known.args.out.old in
+    let b = known.loop-b.b in
+    let byte = known.flags_byte_at-byte.result in
+    let eq = known.push.ensures.value
+        ∙ ap (λ l. l ++ [ byte ]) known.loop-b.invariant.1
+        ∙ append_assoc old (flag_bytes b fl) [ byte ]
+        ∙ ap (λ x. old ++ (flag_bytes b fl ++ [ x ])) known.flags_byte_at-byte.ensures.value
+        ∙ ap (λ l. old ++ l) (sym (flag_bytes_snoc b fl))
+        ∙ ap (λ k. old ++ flag_bytes k fl) (let q : suc b ≡ b + 1 = omega in q) in
+    rw known.b.is (omega only (known.loop-b-test.is), eq)
+
+pub encoder-write_descriptive-loop-i-init {𝓁} : encoder-write_descriptive-loop-i-init-goal {𝓁}
+encoder-write_descriptive-loop-i-init known = (omega, sym (append-nil known.args.out.old))
+
+pub encoder-write_descriptive-cast-k {𝓁} : encoder-write_descriptive-cast-k-goal {𝓁}
+encoder-write_descriptive-cast-k known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_descriptive-overflow_sub-c {𝓁} : encoder-write_descriptive-overflow_sub-c-goal {𝓁}
+encoder-write_descriptive-overflow_sub-c known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_descriptive-cast-c {𝓁} : encoder-write_descriptive-cast-c-goal {𝓁}
+encoder-write_descriptive-cast-c known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_descriptive-loop-i-preserved {𝓁} : encoder-write_descriptive-loop-i-preserved-goal {𝓁}
+encoder-write_descriptive-loop-i-preserved known =
+    let r = known.args.runs in
+    let s = known.args.single in
+    let j = known.args.j in
+    let ids = known.args.ids.now in
+    let L = layout r s j ids in
+    let i = known.loop-i.i in
+    let cur = known.loop-i.out in
+    let t = known.element-plan.value in
+    let V = entry_view r s j ids known.args.plan.now i t known.requires.unnamed-1 known.element-plan.is in
+    let C = entry_card r s j ids known.args.plan.now i t known.requires.unnamed-1 known.element-plan.is
+        known.requires.unnamed-3 in
+    let e = block_entry r s j i V.0 in
+    let same_b : C.0 ≡ V.0 = some_inj_b C.0 V.0 (sym C.1 ∙ V.1) in
+    let card : length (values e.1) ≡ t.1 = ap (λ d. length (values (block_entry r s j i d).1)) (sym same_b) ∙ C.2 in
+    let eq = known.put_u16-2.ensures.value
+        ∙ ap (λ l. l ++ le_bytes 2 (t.1 - 1)) known.put_u16.ensures.value
+        ∙ ap (λ k. (cur ++ le_bytes 2 k) ++ le_bytes 2 (t.1 - 1)) (sym V.3)
+        ∙ ap (λ m. (cur ++ le_bytes 2 e.0) ++ le_bytes 2 (m - 1)) (sym card)
+        ∙ desc_step known.args.out.old cur L i e V.2 known.loop-i.invariant.1 in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq)
+
+pub encoder-write_descriptive-returns {𝓁} : encoder-write_descriptive-returns-goal {𝓁}
+encoder-write_descriptive-returns known =
+    let L = layout known.args.runs known.args.single known.args.j known.args.ids.now in
+    let old = known.args.out.old in
+    let ll = layout_length known.args.runs known.args.single known.args.j known.args.ids.now known.args.plan.now
+        known.requires.unnamed-1 in
+    known.end-out ∙ known.loop-i.invariant.1
+    ∙ ap (λ l. old ++ descriptive_bytes l)
+        (take_all L known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value, ll)))
+
+pub encoder-write_offsets-loop-i-init {𝓁} : encoder-write_offsets-loop-i-init-goal {𝓁}
+encoder-write_offsets-loop-i-init known =
+    (omega, sym (append-nil known.args.out.old), let q : known.args.start ≡ known.args.start + 0 = omega in q)
+
+pub encoder-write_offsets-cast-pos {𝓁} : encoder-write_offsets-cast-pos-goal {𝓁}
+encoder-write_offsets-cast-pos known =
+    let r = known.args.runs in
+    let s = known.args.single in
+    let j = known.args.j in
+    let ids = known.args.ids.now in
+    let L = layout r s j ids in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let sz = conts_take_size L i (entries_ok r s j 0 (blocks ids) known.requires.unnamed-3) known.requires.unnamed-4 in
+    let n = known.requires.unnamed-2.0 in
+    let l = known.len.ensures.value in
+    let t = known.loop-i-test.is in
+    let st = known.requires.unnamed-5 in
+    let p = inv.2 in
+    omega
+
+pub encoder-write_offsets-kind_of-requires {𝓁} : encoder-write_offsets-kind_of-requires-goal {𝓁}
+encoder-write_offsets-kind_of-requires known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_offsets-size_of-requires {𝓁} : encoder-write_offsets-size_of-requires-goal {𝓁}
+encoder-write_offsets-size_of-requires known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_offsets-overflow_add-pos {𝓁} : encoder-write_offsets-overflow_add-pos-goal {𝓁}
+encoder-write_offsets-overflow_add-pos known =
+    let r = known.args.runs in
+    let s = known.args.single in
+    let j = known.args.j in
+    let ids = known.args.ids.now in
+    let L = layout r s j ids in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let t = known.element-plan.value in
+    let p = plan_at known.args.plan.now i t known.requires.unnamed-2.1 known.element-plan.is in
+    let sz = conts_take_size L i (entries_ok r s j 0 (blocks ids) known.requires.unnamed-3) known.requires.unnamed-4 in
+    let n = known.requires.unnamed-2.0 in
+    let l = known.len.ensures.value in
+    let tt0 = known.loop-i-test.is in
+    let st = known.requires.unnamed-5 in
+    let q = inv.2 in
+    let b = size_le known.kind_of.result t.1 t.2 (omega) in
+    let se = known.size_of.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_offsets-loop-i-preserved {𝓁} : encoder-write_offsets-loop-i-preserved-goal {𝓁}
+encoder-write_offsets-loop-i-preserved known =
+    let r = known.args.runs in
+    let s = known.args.single in
+    let j = known.args.j in
+    let ids = known.args.ids.now in
+    let L = layout r s j ids in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let start = known.args.start in
+    let t = known.element-plan.value in
+    let V = entry_view r s j ids known.args.plan.now i t known.requires.unnamed-1 known.element-plan.is in
+    let e = block_entry r s j i V.0 in
+    let eq = known.put_u32.ensures.value
+        ∙ offs_step known.args.out.old known.loop-i.out start known.loop-i.pos L i e V.2 inv.1 inv.2 in
+    let total = length (containers_bytes (take i L)) in
+    let cl = conts_length_step L i e total V.2 refl in
+    let size : known.size_of.result ≡ length (container_bytes e.1) =
+        known.size_of.ensures.value
+        ∙ ap (λ k. size_cr k t.1 t.2) known.kind_of.ensures.value
+        ∙ sym V.5 in
+    let pi = known.pos.is in
+    let pos_eq : known.pos.result ≡ start + length (containers_bytes (take (i + 1) L)) =
+        let a = inv.2 in omega in
+    rw known.i.is (omega only (known.loop-i-test.is, known.len.ensures.value), eq, pos_eq)
+
+pub encoder-write_offsets-returns {𝓁} : encoder-write_offsets-returns-goal {𝓁}
+encoder-write_offsets-returns known =
+    let L = layout known.args.runs known.args.single known.args.j known.args.ids.now in
+    let old = known.args.out.old in
+    let ll = layout_length known.args.runs known.args.single known.args.j known.args.ids.now known.args.plan.now
+        known.requires.unnamed-1 in
+    known.end-out ∙ known.loop-i.invariant.1
+    ∙ ap (λ l. old ++ offset_bytes known.args.start l)
+        (take_all L known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value, ll)))
+
+-- The sums, back to front
+
+pub encoder-totals-picks-pick-requires {𝓁} : encoder-totals-picks-pick-requires-goal {𝓁}
+encoder-totals-picks-pick-requires known =
+    let p = plan_at known.args.plan.now known.i.result known.element-plan.value known.requires.1 known.element-plan.is in
+    omega
+
+-- What `best` adds is the block's best size.
+pick_value : (v p r c : ℕ) (pk : Bool) → pk ≡ picks_cr c r → p ≡ plain_size c
+    → ((pk ≡ true) × (v ≡ 2 + 4 * r)) ⊎ ((pk ≡ false) × (v ≡ p))
+    → v ≡ cond (picks_cr c r) (runs_size r) (plain_size c)
+pick_value v p r c pk pe ps h =
+    elim h [
+      inl a ↦ a.1 ∙ sym (ap (λ b. cond b (runs_size r) (plain_size c)) (sym pe ∙ a.0))
+    | inr a ↦ a.1 ∙ ps ∙ sym (ap (λ b. cond b (runs_size r) (plain_size c)) (sym pe ∙ a.0))
+    ]
+
+-- What `any` becomes.
+any_value : (v a x : Bool) (pk : Bool) → pk ≡ x
+    → ((pk ≡ true) × (v ≡ true)) ⊎ ((pk ≡ false) × (a ≡ true) × (v ≡ true)) ⊎ ((pk ≡ false) × (a ≡ false) × (v ≡ false))
+    → v ≡ (x || a)
+any_value v a x pk pe h =
+    elim h [
+      inl b ↦ b.1 ∙ sym (ap (λ y. y || a) (sym pe ∙ b.0))
+    | inr (inl b) ↦ b.2 ∙ sym b.1 ∙ sym (ap (λ y. y || a) (sym pe ∙ b.0))
+    | inr (inr b) ↦ b.2 ∙ sym b.1 ∙ sym (ap (λ y. y || a) (sym pe ∙ b.0))
+    ]
+
+pub encoder-totals-overflow_add-plain {𝓁} : encoder-totals-overflow_add-plain-goal {𝓁}
+encoder-totals-overflow_add-plain known =
+    let plan = known.args.plan.now in
+    let rest = drop known.loop-i.i plan in
+    let inv = known.loop-i.invariant in
+    let S = sums_le rest in
+    let ld = length-drop known.loop-i.i plan in
+    let n = known.requires.0 in
+    let a = plain_le known.element-plan.value.1 in
+    let pe = known.plain_size-p.ensures.value in
+    let w = known.wide_words.address_space in
+    let q = inv.1 in
+    omega
+
+pub encoder-totals-overflow_add-best-2 {𝓁} : encoder-totals-overflow_add-best-2-goal {𝓁}
+encoder-totals-overflow_add-best-2 known =
+    let plan = known.args.plan.now in
+    let t = known.element-plan.value in
+    let rest = drop known.loop-i.i plan in
+    let inv = known.loop-i.invariant in
+    let S = sums_le rest in
+    let ld = length-drop known.loop-i.i plan in
+    let n = known.requires.0 in
+    let a = plain_le t.1 in
+    let pe = known.plain_size-p.ensures.value in
+    let w = known.wide_words.address_space in
+    let q = inv.1 in
+    let q2 = inv.2 in
+    let V = pick_value known.if-pick.value known.plain_size-p.result t.2 t.1 known.picks-pick.result
+        known.picks-pick.ensures.value pe
+        (elim known.if-pick.branch [
+           inl way ↦ inl (way.if-pick.is, way.value-is)
+         | inr way ↦ inr (way.if-pick.is, way.value-is)
+         ]) in
+    let b = best_le t.1 t.2 in
+    omega
+
+pub encoder-totals-loop-i-preserved {𝓁} : encoder-totals-loop-i-preserved-goal {𝓁}
+encoder-totals-loop-i-preserved known =
+    let plan = known.args.plan.now in
+    let t = known.element-plan.value in
+    let i0 = known.loop-i.i in
+    let i1 = known.i.result in
+    let rest = drop i0 plan in
+    let inv = known.loop-i.invariant in
+    let back : suc i1 ≡ i0 = omega only (known.i.is, known.loop-i-test.is) in
+    let D : drop i1 plan ≡ t ∷ rest =
+        drop_at plan i1 known.element-plan.is ∙ ap (λ k. t ∷ drop k plan) back in
+    let pe = known.plain_size-p.ensures.value in
+    let P : known.plain.result ≡ iplain_sum (drop i1 plan) =
+        let a = known.plain.is in
+        let b = inv.1 in
+        (let q : known.plain.result ≡ plain_size t.1 + iplain_sum rest = omega in q) ∙ ap iplain_sum (sym D) in
+    let V = pick_value known.if-pick.value known.plain_size-p.result t.2 t.1 known.picks-pick.result
+        known.picks-pick.ensures.value pe
+        (elim known.if-pick.branch [
+           inl way ↦ inl (way.if-pick.is, way.value-is)
+         | inr way ↦ inr (way.if-pick.is, way.value-is)
+         ]) in
+    let B : known.best.result ≡ ibest_sum (drop i1 plan) =
+        let a = known.best.is in
+        let b = inv.2 in
+        (let q : known.best.result
+             ≡ cond (picks_cr t.1 t.2) (runs_size t.2) (plain_size t.1) + ibest_sum rest = omega in q)
+        ∙ ap ibest_sum (sym D) in
+    let A : known.after-if-pick.value ≡ iany_pick (drop i1 plan) =
+        any_value known.after-if-pick.value known.loop-i.any (picks_cr t.1 t.2) known.picks-pick.result
+          known.picks-pick.ensures.value
+          (elim known.after-if-pick.branch [
+             inl way ↦
+               elim way.after-if-pick-2.branch [
+                 inl w2 ↦ inl (w2.if-pick-2.is, way.value-is)
+               | inr w2 ↦ inr (inl (w2.if-pick-2.is, w2.if-any.is, way.value-is))
+               ]
+           | inr way ↦ inr (inr (way.if-pick-2.is, way.if-any.is, way.value-is))
+           ])
+        ∙ ap (λ a. picks_cr t.1 t.2 || a) inv.3 ∙ ap iany_pick (sym D) in
+    let C = known.loop-i.cheap in
+    let X = known.if-r-le2047.cheap in
+    let step : X ≡ better (icandidate i1 t) C =
+        elim known.if-r-le2047.branch [
+          inl way ↦
+            let g = way.if-p-q.g in
+            let qi = way.q.is in
+            let gq : g ≡ (2 + 4 * t.2) - plain_size t.1 =
+                elim way.if-p-q.branch [
+                  inl w2 ↦ let a = w2.g-is in let b = w2.g.is in omega
+                | inr w2 ↦ let a = w2.g-is in let b = w2.if-p-q.is in omega
+                ] in
+            let ic : icandidate i1 t ≡ Some (i1, g) =
+                ap (λ b. cond b (Some (i1, runs_size t.2 - plain_size t.1)) None)
+                  ((leb-eq-true_iff t.2 2047).1 way.if-r-le2047.is)
+                ∙ ap (λ x. Some (i1, x)) (sym gq) in
+            let m : way.match-cheap.cheap ≡ better (Some (i1, g)) C =
+                elim way.match-cheap.branch [
+                  inl w2 ↦ w2.cheap-is ∙ ap (λ o. better (Some (i1, g)) o) (sym w2.in-None.is)
+                | inr w2 ↦
+                    let f = w2.in-Some.field-0 in
+                    let inner : w2.if-g-g2.cheap ≡ cond (leb g f.1) (Some (i1, g)) (Some f) =
+                        elim w2.if-g-g2.branch [
+                          inl w3 ↦
+                            w3.cheap-is
+                            ∙ sym (ap (λ b. cond b (Some (i1, g)) (Some f)) ((leb-eq-true_iff g f.1).1 w3.if-g-g2.is))
+                        | inr w3 ↦
+                            w3.cheap-is
+                            ∙ sym (ap (λ b. cond b (Some (i1, g)) (Some f)) ((leb-eq-false_iff g f.1).1 w3.if-g-g2.is))
+                        ] in
+                    w2.cheap-is ∙ inner ∙ ap (λ o. better (Some (i1, g)) o) (sym w2.in-Some.is)
+                ] in
+            way.cheap-is ∙ m ∙ ap (λ o. better o C) (sym ic)
+        | inr way ↦
+            let ic : icandidate i1 t ≡ None =
+                ap (λ b. cond b (Some (i1, runs_size t.2 - plain_size t.1)) None)
+                  ((leb-eq-false_iff t.2 2047).1 way.if-r-le2047.is) in
+            way.cheap-is ∙ ap (λ o. better o C) (sym ic)
+        ] in
+    let K : X ≡ icheapest i1 (drop i1 plan) =
+        step ∙ ap (λ o. better (icandidate i1 t) o) (inv.4 ∙ ap (λ k. icheapest k rest) (sym back))
+        ∙ ap (icheapest i1) (sym D) in
+    (omega only (known.i.is, inv.0), P, B, A, K)
+
+-- One block's container
+
+pub encoder-write_block-loop-t-init {𝓁} : encoder-write_block-loop-t-init-goal {𝓁}
+encoder-write_block-loop-t-init known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let old = known.args.out.old in
+    let RB = runs_bytes (maximal_runs L) in
+    let n : known.args.r ≡ length (maximal_runs L) = known.requires.unnamed-2 ∙ sym (mr_length L) in
+    let eq = ap (λ o. o ++ RB) known.put_u16.ensures.value
+        ∙ append_assoc old (le_bytes 2 (known.args.r % 65536)) RB
+        ∙ ap (λ x. old ++ (x ++ RB)) (le2_mod known.args.r ∙ ap (le_bytes 2) n) in
+    (omega, known.len-c.ensures.value, eq)
+
+pub encoder-write_block-loop-e-init {𝓁} : encoder-write_block-loop-e-init-goal {𝓁}
+encoder-write_block-loop-e-init known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t.t in
+    let v = known.element-block.value in
+    let lt = low_at B t v known.element-block.is in
+    let dl = drop_at L t lt in
+    let et : known.e.result - t ≡ 1 = omega only (known.e.is) in
+    ( omega only (known.e.is), omega only (known.e.is, known.loop-t-test.is)
+    , ap (λ k. take k (drop t L)) et ∙ ap (take 1) dl ∙ ap (λ x. [ x ]) (sym known.lo.is)
+      ∙ ap (λ k. interval known.lo.result k) (sym et) )
+
+pub encoder-write_block-loop-e-preserved {𝓁} : encoder-write_block-loop-e-preserved-goal {𝓁}
+encoder-write_block-loop-e-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t.t in
+    let e = known.loop-e.e in
+    let lo = known.lo.result in
+    let inv = known.loop-e.invariant in
+    let m = e - t in
+    let v2 = known.element-block-2.value in
+    let v1 = known.element-block-3.value in
+    let g2 : get_elem? (drop t L) m ≡ Some (v2 % 65536) =
+        at_drop_at L t m ∙ ap (λ k. get_elem? L k) (let q : t + m ≡ e = omega only (inv.0) in q)
+        ∙ low_at B e v2 known.element-block-2.is in
+    let last : v1 % 65536 ≡ lo + (m - 1) =
+        run_last L t m lo (v1 % 65536) (omega only (inv.0)) inv.2
+          (ap (λ k. get_elem? L k) (let q : t + m - 1 ≡ e - 1 = omega only (inv.0) in q)
+           ∙ low_at B (e - 1) v1 known.element-block-3.is) in
+    let step = known.if-block-block.is in
+    let top : v2 % 65536 ≡ lo + m = omega only (step, last, inv.0) in
+    let eq : take (known.e-2.result - t) (drop t L) ≡ interval lo (known.e-2.result - t) =
+        ap (λ k. take k (drop t L)) (let q : known.e-2.result - t ≡ m + 1 = omega only (known.e-2.is, inv.0) in q)
+        ∙ take_next (drop t L) m g2
+        ∙ ap (λ l. l ++ [ v2 % 65536 ]) inv.2
+        ∙ ap (λ x. interval lo m ++ [ x ]) top
+        ∙ sym (interval_snoc_at lo m)
+        ∙ ap (λ k. interval lo k) (let q : suc m ≡ known.e-2.result - t = omega only (known.e-2.is, inv.0) in q) in
+    (omega only (known.e-2.is, inv.0), omega only (known.e-2.is, known.if-e-c.is), eq)
+
+pub encoder-write_block-cast-e {𝓁} : encoder-write_block-cast-e-goal {𝓁}
+encoder-write_block-cast-e known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let card = cardinality_below 65536 L known.requires.unnamed-1 in
+    let a = known.loop-e.invariant.1 in
+    let c = known.len-c.ensures.value in
+    omega
+
+pub encoder-write_block-loop-t-preserved {𝓁} : encoder-write_block-loop-t-preserved-goal {𝓁}
+encoder-write_block-loop-t-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let t = known.loop-t.t in
+    let e = known.loop-e.e in
+    let lo = known.lo.result in
+    let cur = known.loop-t.out in
+    let invt = known.loop-t.invariant in
+    let inv = known.loop-e.invariant in
+    let m = e - t in
+    let l = m - 1 in
+    let de : drop m (drop t L) ≡ drop e L =
+        drop-drop m t L ∙ ap (λ k. drop k L) (let q : t + m ≡ e = omega only (inv.0) in q) in
+    let split : drop t L ≡ interval lo (suc l) ++ drop e L =
+        sym (take-append-drop m (drop t L)) ∙ ap (λ x. x ++ drop m (drop t L)) inv.2
+        ∙ ap (λ x. interval lo m ++ x) de
+        ∙ ap (λ k. interval lo k ++ drop e L) (let q : m ≡ suc l = omega only (inv.0) in q) in
+    let apart : starts_with (suc (lo + l)) (drop e L) ≡ false =
+        elim known.not-then-e-c.branch [
+          inl way ↦
+            let c = known.len-c.ensures.value in
+            ap (starts_with (suc (lo + l))) (drop_of_length-le L (omega only (way.if-e-c.is, c, ll)))
+        | inr way ↦
+            let v2 = way.element-block-2.value in
+            let v1 = way.element-block-3.value in
+            let last : v1 % 65536 ≡ lo + (m - 1) =
+                run_last L t m lo (v1 % 65536) (omega only (inv.0)) inv.2
+                  (ap (λ k. get_elem? L k) (let q : t + m - 1 ≡ e - 1 = omega only (inv.0) in q)
+                   ∙ low_at B (e - 1) v1 way.element-block-3.is) in
+            let ne = way.if-block-block.is in
+            ap (starts_with (suc (lo + l))) (drop_at L e (low_at B e v2 way.element-block-2.is))
+            ∙ (eqb-eq-false_iff (v2 % 65536) (suc (lo + l))).1 (λ p. ne (omega only (p, last, inv.0)))
+        ] in
+    let M : maximal_runs (drop t L) ≡ (lo, l) ∷ maximal_runs (drop e L) =
+        ap maximal_runs split ∙ mr_interval lo l (drop e L) apart in
+    let RB = runs_bytes (maximal_runs (drop e L)) in
+    let eq = ap (λ o. o ++ RB)
+          (known.put_u16-then-kind-2.ensures.value ∙ ap (λ o. o ++ le_bytes 2 l) known.put_u16-then-kind.ensures.value)
+        ∙ append_assoc (cur ++ le_bytes 2 lo) (le_bytes 2 l) RB
+        ∙ append_assoc cur (le_bytes 2 lo) (le_bytes 2 l ++ RB)
+        ∙ ap (λ rs. cur ++ runs_bytes rs) (sym M)
+        ∙ invt.2 in
+    (inv.1, invt.1, eq)
+
+pub encoder-write_block-loop-t-then-c-le4096-init {𝓁} : encoder-write_block-loop-t-then-c-le4096-init-goal {𝓁}
+encoder-write_block-loop-t-then-c-le4096-init known =
+    (omega, known.len-c.ensures.value, sym (append-nil known.args.out.old))
+
+pub encoder-write_block-loop-t-then-c-le4096-preserved {𝓁}
+    : encoder-write_block-loop-t-then-c-le4096-preserved-goal {𝓁}
+encoder-write_block-loop-t-then-c-le4096-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t-then-c-le4096.t in
+    let inv = known.loop-t-then-c-le4096.invariant in
+    let v = known.element-block.value in
+    let eq = known.put_u16-then-c-le4096.ensures.value
+        ∙ all_le_step 2 known.args.out.old L known.loop-t-then-c-le4096.out t (v % 65536)
+            (low_at B t v known.element-block.is) inv.2 in
+    rw known.t.is (omega only (known.loop-t-then-c-le4096-test.is), inv.1, eq)
+
+pub encoder-write_block-loop-t-else-c-le4096-preserved {𝓁}
+    : encoder-write_block-loop-t-else-c-le4096-preserved-goal {𝓁}
+encoder-write_block-loop-t-else-c-le4096-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t-else-c-le4096.t in
+    let inv = known.loop-t-else-c-le4096.invariant in
+    let v = known.element-block.value in
+    let eq = known.insert.ensures.values
+        ∙ ap (add (v % 65536)) inv.2
+        ∙ take_add L t (v % 65536) known.requires.unnamed-1.0 (low_at B t v known.element-block.is)
+        ∙ ap (λ k. take k L) (let q : suc t ≡ t + 1 = omega in q) in
+    rw known.t.is (omega only (known.loop-t-else-c-le4096-test.is), inv.1, eq)
+
+pub encoder-write_block-returns {𝓁} : encoder-write_block-returns-goal {𝓁}
+encoder-write_block-returns known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ll = low_length B in
+    let old = known.args.out.old in
+    let c = known.len-c.ensures.value in
+    let K = λ (k : Bool). old ++ container_bytes (cond k (run (maximal_runs L)) (plain_container L)) in
+    elim known.if-kind.branch [
+      inl way ↦
+        let inv = way.loop-t.invariant in
+        let out = way.loop-t.out in
+        let dz : drop way.loop-t.t L ≡ [] = drop_of_length-le L (omega only (way.loop-t-test.is, c, ll)) in
+        way.end-out ∙ sym (append-nil out) ∙ ap (λ l. out ++ runs_bytes (maximal_runs l)) (sym dz) ∙ inv.2
+        ∙ ap K (sym way.if-kind.is)
+    | inr way ↦
+        elim way.if-c-le4096.branch [
+          inl w2 ↦
+            let inv = w2.loop-t-then-c-le4096.invariant in
+            let pc : plain_container L ≡ array L =
+                ap (λ b. cond b (array L) (bitset (to_bitset L)))
+                  ((leb-eq-true_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
+            w2.end-out ∙ inv.2
+            ∙ ap (λ l. old ++ all_le_bytes 2 l)
+                (take_all L w2.loop-t-then-c-le4096.t (omega only (w2.loop-t-then-c-le4096-test.is, c, ll)))
+            ∙ ap (λ d. old ++ container_bytes d) (sym pc) ∙ ap K (sym way.if-kind.is)
+        | inr w2 ↦
+            let inv = w2.loop-t-else-c-le4096.invariant in
+            let st = w2.loop-t-else-c-le4096.st in
+            let vs = inv.2
+                ∙ take_all L w2.loop-t-else-c-le4096.t (omega only (w2.loop-t-else-c-le4096-test.is, c, ll)) in
+            let bw = bitset_words st L w2.check.ensures.value vs known.requires.unnamed-1 in
+            let pc : plain_container L ≡ bitset (to_bitset L) =
+                ap (λ b. cond b (array L) (bitset (to_bitset L)))
+                  ((leb-eq-false_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
+            w2.write_to.ensures.value ∙ ap (λ d. old ++ container_bytes d) (bw ∙ sym pc) ∙ ap K (sym way.if-kind.is)
+        ]
+    ]
+
+-- The containers, block by block
+
+pub encoder-write_containers-loop-i-init {𝓁} : encoder-write_containers-loop-i-init-goal {𝓁}
+encoder-write_containers-loop-i-init known = (omega, omega, refl, sym (append-nil known.args.out.old))
+
+pub encoder-write_containers-kind_of-kind-requires {𝓁} : encoder-write_containers-kind_of-kind-requires-goal {𝓁}
+encoder-write_containers-kind_of-kind-requires known =
+    let p = plan_at known.args.plan.now known.loop-i.i known.element-plan.value known.requires.unnamed-2.1
+        known.element-plan.is in
+    omega
+
+pub encoder-write_containers-overflow_add-s {𝓁} : encoder-write_containers-overflow_add-s-goal {𝓁}
+encoder-write_containers-overflow_add-s known =
+    let ids = known.args.ids.now in
+    let i = known.loop-i.i in
+    let t = known.element-plan.value in
+    let inv = known.loop-i.invariant in
+    let V = entry_view known.args.runs known.args.single known.args.j ids known.args.plan.now i t
+        known.requires.unnamed-1 known.element-plan.is in
+    let tc : t.1 ≡ length V.0.1 = ap (λ q. q.1) V.6 in
+    let BS = block_slice ids known.loop-i.s i V.0 inv.1 inv.2 V.1 in
+    let a = BS.0 in
+    let w = known.ranges.ids-length in
+    omega
+
+pub encoder-write_containers-overflow_add-s-2 {𝓁} : encoder-write_containers-overflow_add-s-2-goal {𝓁}
+encoder-write_containers-overflow_add-s-2 known =
+    let ids = known.args.ids.now in
+    let i = known.loop-i.i in
+    let t = known.element-plan.value in
+    let inv = known.loop-i.invariant in
+    let V = entry_view known.args.runs known.args.single known.args.j ids known.args.plan.now i t
+        known.requires.unnamed-1 known.element-plan.is in
+    let tc : t.1 ≡ length V.0.1 = ap (λ q. q.1) V.6 in
+    let BS = block_slice ids known.loop-i.s i V.0 inv.1 inv.2 V.1 in
+    let a = BS.0 in
+    let w = known.ranges.ids-length in
+    omega
+
+pub encoder-write_containers-index-requires {𝓁} : encoder-write_containers-index-requires-goal {𝓁}
+encoder-write_containers-index-requires known =
+    let ids = known.args.ids.now in
+    let i = known.loop-i.i in
+    let t = known.element-plan.value in
+    let inv = known.loop-i.invariant in
+    let V = entry_view known.args.runs known.args.single known.args.j ids known.args.plan.now i t
+        known.requires.unnamed-1 known.element-plan.is in
+    let tc : t.1 ≡ length V.0.1 = ap (λ q. q.1) V.6 in
+    let BS = block_slice ids known.loop-i.s i V.0 inv.1 inv.2 V.1 in
+    let a = BS.0 in
+    (omega, omega)
+
+pub encoder-write_containers-write_block-requires {𝓁} : encoder-write_containers-write_block-requires-goal {𝓁}
+encoder-write_containers-write_block-requires known =
+    let ids = known.args.ids.now in
+    let s = known.loop-i.s in
+    let i = known.loop-i.i in
+    let t = known.element-plan.value in
+    let inv = known.loop-i.invariant in
+    let V = entry_view known.args.runs known.args.single known.args.j ids known.args.plan.now i t
+        known.requires.unnamed-1 known.element-plan.is in
+    let b = V.0 in
+    let tc : t.1 ≡ length b.1 = ap (λ q. q.1) V.6 in
+    let BS = block_slice ids s i b inv.1 inv.2 V.1 in
+    let lp : low_parts known.index.result.now ≡ b.1 =
+        ap low_parts (known.index.ensures.value ∙ ap (λ k. drop s (take (s + k) ids)) tc) ∙ BS.1 in
+    let wf = blocks_ok_at (blocks ids) i b known.requires.unnamed-3 V.1 in
+    record { unnamed-1 = subst (WellFormed 65536) (sym lp) wf.0; unnamed-2 = ap (λ q. q.2) V.6 ∙ ap run_count (sym lp) }
+
+pub encoder-write_containers-loop-i-preserved {𝓁} : encoder-write_containers-loop-i-preserved-goal {𝓁}
+encoder-write_containers-loop-i-preserved known =
+    let r = known.args.runs in
+    let sg = known.args.single in
+    let j = known.args.j in
+    let ids = known.args.ids.now in
+    let L = layout r sg j ids in
+    let s = known.loop-i.s in
+    let i = known.loop-i.i in
+    let cur = known.loop-i.out in
+    let t = known.element-plan.value in
+    let inv = known.loop-i.invariant in
+    let V = entry_view r sg j ids known.args.plan.now i t known.requires.unnamed-1 known.element-plan.is in
+    let b = V.0 in
+    let tc : t.1 ≡ length b.1 = ap (λ q. q.1) V.6 in
+    let BS = block_slice ids s i b inv.1 inv.2 V.1 in
+    let lp : low_parts known.index.result.now ≡ b.1 =
+        ap low_parts (known.index.ensures.value ∙ ap (λ k. drop s (take (s + k) ids)) tc) ∙ BS.1 in
+    let kb : known.kind_of-kind.result ≡ block_kind r sg j i b.1 =
+        known.kind_of-kind.ensures.value ∙ ap (λ q. kind_cr r sg j i q.1 q.2) V.6 in
+    let kind = known.kind_of-kind.result in
+    let eq = known.write_block.ensures.value
+        ∙ ap (λ l. cur ++ container_bytes (cond kind (run (maximal_runs l)) (plain_container l))) lp
+        ∙ ap (λ k. cur ++ container_bytes (cond k (run (maximal_runs b.1)) (plain_container b.1))) kb
+        ∙ conts_step known.args.out.old cur L i (block_entry r sg j i b) V.2 inv.3 in
+    let ii : i + 1 ≡ known.i.result = sym known.i.is in
+    ( omega only (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+    , let a = BS.0 in let c = known.s.is in omega
+    , ap (λ k. blocks (drop k ids)) (known.s.is ∙ ap (λ c. s + c) tc) ∙ BS.2
+      ∙ ap (λ k. drop k (blocks ids)) (let q : suc i ≡ known.i.result = omega only (known.i.is) in q)
+    , eq ∙ ap (λ k. known.args.out.old ++ containers_bytes (take k L)) ii )
+
+pub encoder-write_containers-returns {𝓁} : encoder-write_containers-returns-goal {𝓁}
+encoder-write_containers-returns known =
+    let L = layout known.args.runs known.args.single known.args.j known.args.ids.now in
+    let old = known.args.out.old in
+    let ll = layout_length known.args.runs known.args.single known.args.j known.args.ids.now known.args.plan.now
+        known.requires.unnamed-1 in
+    known.end-out ∙ known.loop-i.invariant.3
+    ∙ ap (λ l. old ++ containers_bytes l)
+        (take_all L known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value, ll)))
+
+-- Pass 1
+
+pub encoder-plan-loop-s-preserved {𝓁} : encoder-plan-loop-s-preserved-goal {𝓁}
+encoder-plan-loop-s-preserved known =
+    let I = known.args.ids.now in
+    let s = known.loop-s.s in
+    let k = known.k.result in
+    let j = known.after-if-long.value-field-0 in
+    let r = known.after-if-long.value-field-1 in
+    let F : BlockAt I s k j r =
+        elim known.after-if-long.branch [
+          inl way ↦
+            let E = way.long_block-j.ensures in
+            block_at I s k j r way.long_block-j.result.0 way.long_block-j.result.1
+              way.value-field-0-is way.value-field-1-is E.range E.keys E.apart E.runs
+        | inr way ↦
+            let E = way.scan_block-j.ensures in
+            block_at I s k j r way.scan_block-j.result.0 way.scan_block-j.result.1
+              way.value-field-0-is way.value-field-1-is E.range E.keys E.apart E.runs
+        ] in
+    let rg = F.0 in
+    let out = known.loop-s.out in
+    let D = drop s I in
+    let invs = known.loop-s.invariant in
+    let m = j - s in
+    let ld = length-drop s I in
+    let nl = known.len-n.ensures.value in
+    let dm : drop m D ≡ drop j I = drop-drop m s I ∙ ap (λ q. drop q I) (let q : s + m ≡ j = omega only (rg.0) in q) in
+    let apart : starts_key k (drop m D) ≡ false = ap (starts_key k) dm ∙ F.2 in
+    let mle : m ≤ length D = omega only (rg.0, rg.1, ld, nl, invs.1) in
+    let BR = blocks_run D m k (omega only (rg.0)) mle F.1 apart in
+    let lp = low_take m D in
+    let lt : length (take m D) ≡ m = length-take_of_le m D mle in
+    let len : length (low_parts (take m D)) ≡ m = low_length (take m D) ∙ lt in
+    let rce : run_count (low_parts (take m D)) ≡ r = ap run_count lp ∙ sym F.3 in
+    let TL : (k, length (low_parts (take m D)), run_count (low_parts (take m D))) ≡ (k, m, r) =
+        ap (λ a. (k, a, run_count (low_parts (take m D)))) len ∙ ap (λ b. (k, m, b)) rce in
+    let ib : info (blocks D) ≡ (k, m, r) ∷ info (blocks (drop j I)) =
+        ap info BR ∙ ap (λ x. x ∷ info (blocks (drop m D))) TL ∙ ap (λ l. (k, m, r) ∷ info (blocks l)) dm in
+    ( omega only (rg.1, nl, invs.1), invs.1
+    , invs.2 ∙ ap (λ l. out ++ l) ib ∙ sym (append_assoc out [ (k, m, r) ] (info (blocks (drop j I))))
+      ∙ ap (λ l. l ++ info (blocks (drop j I))) (sym known.push.ensures.value) )
+
+pub encoder-plan-returns {𝓁} : encoder-plan-returns-goal {𝓁}
+encoder-plan-returns known =
+    let I = known.args.ids.now in
+    let out = known.loop-s.out in
+    let invs = known.loop-s.invariant in
+    let dz : drop known.loop-s.s I ≡ [] =
+        drop_of_length-le I (omega only (known.loop-s-test.is, invs.1)) in
+    sym (invs.2 ∙ ap (λ l. out ++ info (blocks l)) dz ∙ append-nil out)
+
+-- The plan's choices
+
+-- The triples are well formed, as the blocks of strictly increasing IDs.
+plan_good : (ids : List ℕ) (plan : List (ℕ × ℕ × ℕ)) → Ascending ids
+    → ((q b : ℕ) → get_elem? ids q ≡ Some b → b < 2 ^ 32) → plan ≡ info (blocks ids) → PlanOk plan
+plan_good ids plan asc items pe = subst PlanOk (sym pe) (plan_ok ids asc (items_all (λ y. y < 2 ^ 32) ids items))
+
+-- `j` and `found`, from the cheapest block.
+cheap_parts : (cheap : Option (ℕ × ℕ)) (j : ℕ) (found : Option ℕ)
+    → ((cheap ≡ None) × (j ≡ 0) × (found ≡ None))
+      ⊎ ((f : ℕ × ℕ) × (cheap ≡ Some f) × (j ≡ f.0) × (found ≡ Some f.1))
+    → (j ≡ index_part cheap) × (found ≡ gap_part cheap)
+cheap_parts cheap j found h =
+    elim h [
+      inl a ↦ (a.1 ∙ sym (ap index_part a.0), a.2 ∙ sym (ap gap_part a.0))
+    | inr a ↦ (a.2 ∙ sym (ap index_part a.1), a.3 ∙ sym (ap gap_part a.1))
+    ]
+
+-- What the run cookie's file adds: `run_extra`.
+extra_is : (bs : List (ℕ × List ℕ)) (any : Bool) (found extra : Option ℕ)
+    → any ≡ any_pick bs → found ≡ gap_part (cheapest 0 bs)
+    → ((any ≡ true) × (extra ≡ Some 0)) ⊎ ((any ≡ false) × (extra ≡ found))
+    → extra ≡ run_extra bs
+extra_is bs any found extra ae fe h =
+    elim h [
+      inl a ↦ a.1 ∙ sym (ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) (sym ae ∙ a.0))
+    | inr a ↦ a.1 ∙ fe ∙ sym (ap (λ t. cond t (Some 0) (gap_part (cheapest 0 bs))) (sym ae ∙ a.0))
+    ]
+
+pub encoder-choose-totals-plain-requires {𝓁} : encoder-choose-totals-plain-requires-goal {𝓁}
+encoder-choose-totals-plain-requires known =
+    plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+      known.requires.unnamed-2
+
+pub encoder-choose-overflow_mul-t0 {𝓁} : encoder-choose-overflow_mul-t0-goal {𝓁}
+encoder-choose-overflow_mul-t0 known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-choose-overflow_add-t0 {𝓁} : encoder-choose-overflow_add-t0-goal {𝓁}
+encoder-choose-overflow_add-t0 known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-choose-overflow_add-t0-2 {𝓁} : encoder-choose-overflow_add-t0-2-goal {𝓁}
+encoder-choose-overflow_add-t0-2 known =
+    let plan = known.args.plan.now in
+    let p = plan_good known.args.ids.now plan known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    let T = known.totals-plain.ensures.value in
+    let pl : known.totals-plain.result.0 ≡ iplain_sum plan = ap (λ q. q.0) T in
+    let S = sums_le plan in
+    omega
+
+pub encoder-choose-overflow_add-h1-4 {𝓁} : encoder-choose-overflow_add-h1-4-goal {𝓁}
+encoder-choose-overflow_add-h1-4 known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    let o : known.if-n.offsets ≤ 4 * known.len-n.result =
+        elim known.if-n.branch [
+          inl way ↦ let a = way.offsets-is in let b = way.offsets.is in omega
+        | inr way ↦ let a = way.offsets-is in omega
+        ] in
+    omega
+
+pub encoder-choose-overflow_add-h1-in-Some {𝓁} : encoder-choose-overflow_add-h1-in-Some-goal {𝓁}
+encoder-choose-overflow_add-h1-in-Some known =
+    let plan = known.args.plan.now in
+    let p = plan_good known.args.ids.now plan known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    let T = known.totals-plain.ensures.value in
+    let pl : known.totals-plain.result.0 ≡ iplain_sum plan = ap (λ q. q.0) T in
+    let be : known.totals-plain.result.1 ≡ ibest_sum plan = ap (λ q. q.1) T in
+    let S = sums_le plan in
+    let o : known.if-n.offsets ≤ 4 * known.len-n.result =
+        elim known.if-n.branch [
+          inl way ↦ let a = way.offsets-is in let b = way.offsets.is in omega
+        | inr way ↦ let a = way.offsets-is in omega
+        ] in
+    let h = known.h1.is in
+    omega
+
+pub encoder-choose-overflow_add-h1-in-Some-2 {𝓁} : encoder-choose-overflow_add-h1-in-Some-2-goal {𝓁}
+encoder-choose-overflow_add-h1-in-Some-2 known =
+    let ids = known.args.ids.now in
+    let plan = known.args.plan.now in
+    let bs = blocks ids in
+    let pe = known.requires.unnamed-2 in
+    let p = plan_good ids plan known.requires.unnamed-1 known.ranges.ids-items pe in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    let T = known.totals-plain.ensures.value in
+    let pl : known.totals-plain.result.0 ≡ iplain_sum plan = ap (λ q. q.0) T in
+    let be : known.totals-plain.result.1 ≡ ibest_sum plan = ap (λ q. q.1) T in
+    let ae : known.totals-plain.result.2 ≡ any_pick bs = ap (λ q. q.2) T ∙ ap iany_pick pe ∙ info_any bs in
+    let ce : known.totals-plain.result.3 ≡ cheapest 0 bs = ap (λ q. q.3) T ∙ ap (icheapest 0) pe ∙ info_cheapest 0 bs in
+    let S = sums_le plan in
+    let o : known.if-n.offsets ≤ 4 * known.len-n.result =
+        elim known.if-n.branch [
+          inl way ↦ let a = way.offsets-is in let b = way.offsets.is in omega
+        | inr way ↦ let a = way.offsets-is in omega
+        ] in
+    let h = known.h1.is in
+    let CP = cheap_parts known.totals-plain.result.3 known.match-cheap.value-field-0 known.match-cheap.value-field-1
+        (elim known.match-cheap.branch [
+           inl way ↦ inl (way.in-None.is, way.value-field-0-is, way.value-field-1-is)
+         | inr way ↦ inr (way.in-Some.field-0, way.in-Some.is, way.value-field-0-is, way.value-field-1-is)
+         ]) in
+    let ex = extra_is bs known.totals-plain.result.2 known.match-cheap.value-field-1 known.if-any.extra ae
+        (CP.1 ∙ ap gap_part ce)
+        (elim known.if-any.branch [
+           inl way ↦ inl (way.if-any.is, way.extra-is)
+         | inr way ↦ inr (way.if-any.is, way.extra-is)
+         ]) in
+    let xb = extra_le bs known.in-Some-extra.field-0 (sym ex ∙ known.in-Some-extra.is) in
+    omega
+
+pub encoder-choose-returns-clause-single {𝓁} : encoder-choose-returns-clause-single-goal {𝓁}
+encoder-choose-returns-clause-single known =
+    let ids = known.args.ids.now in
+    let bs = blocks ids in
+    let pe = known.requires.unnamed-2 in
+    let T = known.totals-plain.ensures.value in
+    ap not (ap (λ q. q.2) T ∙ ap iany_pick pe ∙ info_any bs)
+
+pub encoder-choose-returns-clause-index {𝓁} : encoder-choose-returns-clause-index-goal {𝓁}
+encoder-choose-returns-clause-index known =
+    let ids = known.args.ids.now in
+    let bs = blocks ids in
+    let pe = known.requires.unnamed-2 in
+    let T = known.totals-plain.ensures.value in
+    let ce : known.totals-plain.result.3 ≡ cheapest 0 bs = ap (λ q. q.3) T ∙ ap (icheapest 0) pe ∙ info_cheapest 0 bs in
+    let CP = cheap_parts known.totals-plain.result.3 known.match-cheap.value-field-0 known.match-cheap.value-field-1
+        (elim known.match-cheap.branch [
+           inl way ↦ inl (way.in-None.is, way.value-field-0-is, way.value-field-1-is)
+         | inr way ↦ inr (way.in-Some.field-0, way.in-Some.is, way.value-field-0-is, way.value-field-1-is)
+         ]) in
+    CP.0 ∙ ap index_part ce
+
+pub encoder-choose-returns-clause-runs {𝓁} : encoder-choose-returns-clause-runs-goal {𝓁}
+encoder-choose-returns-clause-runs known =
+    let ids = known.args.ids.now in
+    let plan = known.args.plan.now in
+    let bs = blocks ids in
+    let pe = known.requires.unnamed-2 in
+    let n = known.len-n.result in
+    let ln : n ≡ length bs = known.len-n.ensures.value ∙ ap length pe ∙ info_length bs in
+    let T = known.totals-plain.ensures.value in
+    let pl : known.totals-plain.result.0 ≡ plain_sum bs = ap (λ q. q.0) T ∙ ap iplain_sum pe ∙ info_plain bs in
+    let be : known.totals-plain.result.1 ≡ best_sum bs = ap (λ q. q.1) T ∙ ap ibest_sum pe ∙ info_best bs in
+    let ae : known.totals-plain.result.2 ≡ any_pick bs = ap (λ q. q.2) T ∙ ap iany_pick pe ∙ info_any bs in
+    let ce : known.totals-plain.result.3 ≡ cheapest 0 bs = ap (λ q. q.3) T ∙ ap (icheapest 0) pe ∙ info_cheapest 0 bs in
+    let CP = cheap_parts known.totals-plain.result.3 known.match-cheap.value-field-0 known.match-cheap.value-field-1
+        (elim known.match-cheap.branch [
+           inl way ↦ inl (way.in-None.is, way.value-field-0-is, way.value-field-1-is)
+         | inr way ↦ inr (way.in-Some.field-0, way.in-Some.is, way.value-field-0-is, way.value-field-1-is)
+         ]) in
+    let ex = extra_is bs known.totals-plain.result.2 known.match-cheap.value-field-1 known.if-any.extra ae
+        (CP.1 ∙ ap gap_part ce)
+        (elim known.if-any.branch [
+           inl way ↦ inl (way.if-any.is, way.extra-is)
+         | inr way ↦ inr (way.if-any.is, way.extra-is)
+         ]) in
+    let off : known.if-n.offsets ≡ cond (leb 4 (length bs)) (4 * length bs) 0 =
+        elim known.if-n.branch [
+          inl way ↦
+            way.offsets-is ∙ way.offsets.is ∙ ap (λ m. 4 * m) ln
+            ∙ cond_leb_yes (length bs) (omega only (way.if-n.is, ln))
+        | inr way ↦ way.offsets-is ∙ cond_leb_no (length bs) (omega only (way.if-n.is, ln))
+        ] in
+    let h = known.h1.is in
+    let t0 = known.t0.is in
+    elim known.match-extra.branch [
+      inl way ↦ way.value-field-0-is ∙ sym (ap (smaller_with bs) (sym ex ∙ way.in-None-extra.is))
+    | inr way ↦
+        let x = way.in-Some-extra.field-0 in
+        let se : smaller_with bs (run_extra bs) ≡ ltb (runs_total bs x) (plain_total bs) =
+            ap (smaller_with bs) (sym ex ∙ way.in-Some-extra.is) in
+        elim way.if-h1-t0.branch [
+          inl w2 ↦
+            let c = w2.if-h1-t0.is in
+            let lt : 4 + (length bs + 7) / 8 + 4 * length bs + cond (leb 4 (length bs)) (4 * length bs) 0
+                    + best_sum bs + x < 8 + 8 * length bs + plain_sum bs = omega in
+            way.value-field-0-is ∙ w2.value-field-0-is
+            ∙ sym ((ltb-eq-true_iff (runs_total bs x) (plain_total bs)).1 lt) ∙ sym se
+        | inr w2 ↦
+            let c = w2.if-h1-t0.is in
+            let ge : 8 + 8 * length bs + plain_sum bs ≤ 4 + (length bs + 7) / 8 + 4 * length bs
+                    + cond (leb 4 (length bs)) (4 * length bs) 0 + best_sum bs + x = omega in
+            way.value-field-0-is ∙ w2.value-field-0-is
+            ∙ sym ((ltb-eq-false_iff (runs_total bs x) (plain_total bs)).1 ge) ∙ sym se
+        ]
+    ]
+
+-- Pass 2
+
+-- The layout `choose` picks is the planned bitmap.
+layout_planned : (r s : Bool) (j : ℕ) (ids : List ℕ) → r ≡ use_runs (blocks ids)
+    → s ≡ not (any_pick (blocks ids)) → j ≡ forced (blocks ids) → layout r s j ids ≡ planned ids
+layout_planned r s j ids er es ej =
+    ap (λ a. layout a s j ids) er
+    ∙ ap (λ b. layout (use_runs (blocks ids)) b j ids) es
+    ∙ ap (λ c. layout (use_runs (blocks ids)) (not (any_pick (blocks ids))) c ids) ej
+
+layout_writer : (r s : Bool) (j : ℕ) (ids : List ℕ) → r ≡ use_runs (blocks ids)
+    → s ≡ not (any_pick (blocks ids)) → j ≡ forced (blocks ids) → WriterForm (layout r s j ids)
+layout_writer r s j ids er es ej = subst WriterForm (sym (layout_planned r s j ids er es ej)) (planned_writer ids)
+
+ok_blocks : (ids : List ℕ) → Ascending ids → ((q b : ℕ) → get_elem? ids q ≡ Some b → b < 2 ^ 32)
+    → BlocksOk (blocks ids)
+ok_blocks ids asc items = (blocks_ok ids asc (items_all (λ y. y < 2 ^ 32) ids items)).2
+
+pub encoder-write_plan-overflow_mul-n {𝓁} : encoder-write_plan-overflow_mul-n-goal {𝓁}
+encoder-write_plan-overflow_mul-n known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-overflow_add-n {𝓁} : encoder-write_plan-overflow_add-n-goal {𝓁}
+encoder-write_plan-overflow_add-n known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-cast-n {𝓁} : encoder-write_plan-cast-n-goal {𝓁}
+encoder-write_plan-cast-n known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    omega
+
+pub encoder-write_plan-overflow_add-n-then-n {𝓁} : encoder-write_plan-overflow_add-n-then-n-goal {𝓁}
+encoder-write_plan-overflow_add-n-then-n known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-overflow_mul-n-then-n {𝓁} : encoder-write_plan-overflow_mul-n-then-n-goal {𝓁}
+encoder-write_plan-overflow_mul-n-then-n known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-overflow_add-n-then-n-3 {𝓁} : encoder-write_plan-overflow_add-n-then-n-3-goal {𝓁}
+encoder-write_plan-overflow_add-n-then-n-3 known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-cast-n-else-runs {𝓁} : encoder-write_plan-cast-n-else-runs-goal {𝓁}
+encoder-write_plan-cast-n-else-runs known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    omega
+
+pub encoder-write_plan-overflow_mul-n-else-runs {𝓁} : encoder-write_plan-overflow_mul-n-else-runs-goal {𝓁}
+encoder-write_plan-overflow_mul-n-else-runs known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-overflow_add-n-else-runs {𝓁} : encoder-write_plan-overflow_add-n-else-runs-goal {𝓁}
+encoder-write_plan-overflow_add-n-else-runs known =
+    let p = plan_good known.args.ids.now known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    let w = known.wide_words.address_space in
+    omega
+
+pub encoder-write_plan-write_flags-requires {𝓁} : encoder-write_plan-write_flags-requires-goal {𝓁}
+encoder-write_plan-write_flags-requires known =
+    let ids = known.args.ids.now in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2
+    }
+
+pub encoder-write_plan-write_descriptive-requires {𝓁} : encoder-write_plan-write_descriptive-requires-goal {𝓁}
+encoder-write_plan-write_descriptive-requires known =
+    let ids = known.args.ids.now in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items
+    }
+
+pub encoder-write_plan-write_descriptive-else-runs-requires {𝓁}
+    : encoder-write_plan-write_descriptive-else-runs-requires-goal {𝓁}
+encoder-write_plan-write_descriptive-else-runs-requires known =
+    let ids = known.args.ids.now in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items
+    }
+
+pub encoder-write_plan-write_offsets-requires {𝓁} : encoder-write_plan-write_offsets-requires-goal {𝓁}
+encoder-write_plan-write_offsets-requires known =
+    let ids = known.args.ids.now in
+    let p = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = p;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items;
+      unnamed-4 = layout_writer known.choose-runs.result.0 known.choose-runs.result.1 known.choose-runs.result.2 ids
+        known.choose-runs.ensures.runs known.choose-runs.ensures.single known.choose-runs.ensures.index;
+      unnamed-5 = omega
+    }
+
+pub encoder-write_plan-write_offsets-else-runs-requires {𝓁}
+    : encoder-write_plan-write_offsets-else-runs-requires-goal {𝓁}
+encoder-write_plan-write_offsets-else-runs-requires known =
+    let ids = known.args.ids.now in
+    let p = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2 in
+    let n = p.0 in
+    let l = known.len-n.ensures.value in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = p;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items;
+      unnamed-4 = layout_writer known.choose-runs.result.0 known.choose-runs.result.1 known.choose-runs.result.2 ids
+        known.choose-runs.ensures.runs known.choose-runs.ensures.single known.choose-runs.ensures.index;
+      unnamed-5 = omega
+    }
+
+pub encoder-write_plan-write_containers-requires {𝓁} : encoder-write_plan-write_containers-requires-goal {𝓁}
+encoder-write_plan-write_containers-requires known =
+    let ids = known.args.ids.now in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items;
+      unnamed-4 = layout_writer known.choose-runs.result.0 known.choose-runs.result.1 known.choose-runs.result.2 ids
+        known.choose-runs.ensures.runs known.choose-runs.ensures.single known.choose-runs.ensures.index
+    }
+
+pub encoder-write_plan-write_containers-else-runs-requires {𝓁}
+    : encoder-write_plan-write_containers-else-runs-requires-goal {𝓁}
+encoder-write_plan-write_containers-else-runs-requires known =
+    let ids = known.args.ids.now in
+    record {
+      unnamed-1 = known.requires.unnamed-2;
+      unnamed-2 = plan_good ids known.args.plan.now known.requires.unnamed-1 known.ranges.ids-items
+        known.requires.unnamed-2;
+      unnamed-3 = ok_blocks ids known.requires.unnamed-1 known.ranges.ids-items;
+      unnamed-4 = layout_writer known.choose-runs.result.0 known.choose-runs.result.1 known.choose-runs.result.2 ids
+        known.choose-runs.ensures.runs known.choose-runs.ensures.single known.choose-runs.ensures.index
+    }
+
+pub encoder-write_plan-returns {𝓁} : encoder-write_plan-returns-goal {𝓁}
+encoder-write_plan-returns known =
+    let ids = known.args.ids.now in
+    let plan = known.args.plan.now in
+    let bs = blocks ids in
+    let pe = known.requires.unnamed-2 in
+    let r = known.choose-runs.result.0 in
+    let s = known.choose-runs.result.1 in
+    let jj = known.choose-runs.result.2 in
+    let L = layout r s jj ids in
+    let LP : L ≡ planned ids =
+        layout_planned r s jj ids known.choose-runs.ensures.runs known.choose-runs.ensures.single
+          known.choose-runs.ensures.index in
+    let lp : length plan ≡ length L = sym (layout_length r s jj ids plan pe) in
+    let N = known.len-n.result in
+    let ln : N ≡ length L = known.len-n.ensures.value ∙ lp in
+    let O = known.borrow-reserve_exact.new in
+    let oe : O ≡ [] = known.reserve_exact.ensures.keeps ∙ known.new-out.ensures.value in
+    let D = descriptive_bytes L in
+    let K = containers_bytes L in
+    let fl = run_flags L in
+    elim known.if-runs.branch [
+      inl way ↦
+        let rf : any (run_flags L) ≡ true =
+            ap (λ b. any (run_flags b)) LP ∙ plan_flags bs ∙ sym known.choose-runs.ensures.runs ∙ way.if-runs.is in
+        let W = way.borrow-write_descriptive.new in
+        let OFF = offset_bytes (4 + (N + 7) / 8 + 8 * N) L in
+        let IFN : way.if-n.out ≡ W ++ cond (leb 4 N) OFF [] =
+            elim way.if-n.branch [
+              inl w ↦
+                w.out-is ∙ w.write_offsets.ensures.value
+                ∙ ap (λ l. W ++ l) (ap (λ b. cond b OFF []) (sym ((leb-eq-true_iff 4 N).1 w.if-n.is)))
+            | inr w ↦
+                w.out-is ∙ sym (append-nil W)
+                ∙ ap (λ l. W ++ l) (ap (λ b. cond b OFF []) (sym ((leb-eq-false_iff 4 N).1 w.if-n.is)))
+            ] in
+        way.out-is ∙ way.write_containers.ensures.value
+        ∙ ap (λ l. l ++ K) IFN
+        ∙ ap (λ l. (l ++ cond (leb 4 N) OFF []) ++ K)
+            (way.write_descriptive.ensures.value
+            ∙ ap (λ l. l ++ D) (way.write_flags.ensures.value
+                ∙ ap (λ l. l ++ flag_bytes ((length plan + 7) / 8) fl) way.put_u32.ensures.value))
+        ∙ ap (λ m. ((((O ++ le_bytes 4 (12347 + 65536 * (N - 1))) ++ flag_bytes ((m + 7) / 8) fl) ++ D)
+            ++ cond (leb 4 N) OFF []) ++ K) lp
+        ∙ ap (λ m. ((((O ++ le_bytes 4 (12347 + 65536 * (m - 1))) ++ flag_bytes ((length L + 7) / 8) fl) ++ D)
+            ++ cond (leb 4 m) (offset_bytes (4 + (m + 7) / 8 + 8 * m) L) []) ++ K) ln
+        ∙ run_bytes_parts O L (leb 4 (length L))
+        ∙ ap (λ l. l ++ run_bytes L (leb 4 (length L))) oe
+        ∙ sym (write_runs L rf) ∙ ap write LP
+    | inr way ↦
+        let rf : any (run_flags L) ≡ false =
+            ap (λ b. any (run_flags b)) LP ∙ plan_flags bs ∙ sym known.choose-runs.ensures.runs ∙ way.if-runs.is in
+        way.out-is ∙ way.write_containers-else-runs.ensures.value
+        ∙ ap (λ l. l ++ K)
+            (way.write_offsets-else-runs.ensures.value
+            ∙ ap (λ l. l ++ offset_bytes (8 + 8 * N) L)
+                (way.write_descriptive-else-runs.ensures.value
+                ∙ ap (λ l. l ++ D)
+                    (way.put_u32-else-runs-2.ensures.value
+                    ∙ ap (λ l. l ++ le_bytes 4 N) way.put_u32-else-runs.ensures.value)))
+        ∙ ap (λ m. ((((O ++ le_bytes 4 12346) ++ le_bytes 4 m) ++ D) ++ cond true (offset_bytes (8 + 8 * m) L) []) ++ K)
+            ln
+        ∙ norun_bytes_parts O L
+        ∙ ap (λ l. l ++ norun_bytes L) oe
+        ∙ sym (write_no_runs L rf) ∙ ap write LP
+    ]
+
+-- Shortcuts: the binary search for a block's end
+
+pub encoder-block_end-loop-lo-init {𝓁} : encoder-block_end-loop-lo-init-goal {𝓁}
+encoder-block_end-loop-lo-init known =
+    let ids = known.args.ids.now in
+    let s = known.args.s in
+    let k = known.args.k in
+    let l = known.len-n.ensures.value in
+    let lo = known.lo.is in
+    let sl = known.requires.unnamed-2 in
+    let X = elem_at ids s sl in
+    let xk : X.0 / 65536 ≡ k = known.requires.unnamed-3 X.0 X.1 in
+    let below : (q v : ℕ) → s ≤ q → q < known.lo.result → get_elem? ids q ≡ Some v → v / 65536 ≡ k =
+        λ q v le lt e.
+          let qs : q ≡ s = omega only (le, lt, lo) in
+          known.requires.unnamed-3 v (ap (get_elem? ids) (sym qs) ∙ e) in
+    elim known.if-n-gt65536.branch [
+      inl way ↦
+        let h = way.hi-is in
+        let h2 = way.hi.is in
+        let c = way.if-n-gt65536.is in
+        ( omega, omega, omega, omega, below
+        , λ lt v e.
+            let g = asc_gap ids s (s + 65536) X.0 v known.requires.unnamed-1 (omega) X.1
+                (ap (get_elem? ids) (sym (h ∙ h2)) ∙ e) in
+            omega only (g, xk) )
+    | inr way ↦
+        let h = way.hi-is in
+        let c = way.if-n-gt65536.is in
+        ( omega, omega, omega, omega, below, λ lt v e. absurd (omega only (lt, h, l)) )
+    ]
+
+pub encoder-block_end-loop-lo-preserved {𝓁} : encoder-block_end-loop-lo-preserved-goal {𝓁}
+encoder-block_end-loop-lo-preserved known =
+    let ids = known.args.ids.now in
+    let s = known.args.s in
+    let k = known.args.k in
+    let asc = known.requires.unnamed-1 in
+    let inv = known.loop-lo.invariant in
+    let t = known.loop-lo-test.is in
+    let mid = known.mid.is in
+    let w = known.element-ids.value in
+    let we = known.element-ids.is in
+    let b = known.bound.is in
+    let X = elem_at ids s known.requires.unnamed-2 in
+    let xk : X.0 / 65536 ≡ k = known.requires.unnamed-3 X.0 X.1 in
+    let i0 = inv.0 in
+    let i1 = inv.1 in
+    let i2 = inv.2 in
+    let i3 = inv.3 in
+    elim known.if-ids-bound.branch [
+      inl way ↦
+        let a = way.lo-is in
+        let c = way.hi-is in
+        let g = way.if-ids-bound.is in
+        ( omega, omega, omega, omega
+        , λ q v le lt e. inv.4 q v le (omega only (lt, a)) e
+        , λ lt v e.
+            let vw = some_inj_n w v (sym we ∙ ap (get_elem? ids) (sym c) ∙ e) in
+            omega only (vw, g, b) )
+    | inr way ↦
+        let a = way.lo-is in
+        let l2 = way.lo-2.is in
+        let c = way.hi-is in
+        let g = way.if-ids-bound.is in
+        ( omega, omega, omega, omega
+        , λ q v le lt e.
+            elim (split_lt q known.loop-lo.lo) [
+              inl x ↦ inv.4 q v le x e
+            | inr x ↦
+                let g1 = asc_gap ids q known.mid.result v w asc (omega only (lt, a, l2)) e we in
+                let g2 = asc_gap ids s q X.0 v asc le X.1 e in
+                omega only (g1, g2, xk, g, b)
+            ]
+        , λ lt v e. inv.5 (omega only (lt, c)) v (ap (get_elem? ids) (sym c) ∙ e) )
+    ]
+
+pub encoder-block_end-returns-clause-keys {𝓁} : encoder-block_end-returns-clause-keys-goal {𝓁}
+encoder-block_end-returns-clause-keys known =
+    let ids = known.args.ids.now in
+    let s = known.args.s in
+    let inv = known.loop-lo.invariant in
+    let t = known.loop-lo-test.is in
+    let i0 = inv.0 in
+    let i1 = inv.1 in
+    let i2 = inv.2 in
+    range_all (λ y. y / 65536 ≡ known.args.k) ids s (known.loop-lo.lo - s) (omega)
+      (λ q v le lt e. inv.4 q v le (omega only (lt, i0)) e)
+
+pub encoder-block_end-returns-clause-apart {𝓁} : encoder-block_end-returns-clause-apart-goal {𝓁}
+encoder-block_end-returns-clause-apart known =
+    let ids = known.args.ids.now in
+    let inv = known.loop-lo.invariant in
+    let t = known.loop-lo-test.is in
+    let eq : known.loop-lo.hi ≡ known.loop-lo.lo = omega only (inv.1, t) in
+    apart_of ids known.loop-lo.lo known.args.k
+      (λ v e.
+        let lt = some_lt_n ids known.loop-lo.lo v e in
+        inv.5 (omega only (lt, eq)) v (ap (get_elem? ids) eq ∙ e))
+
+pub encoder-count_runs-loop-t-preserved {𝓁} : encoder-count_runs-loop-t-preserved-goal {𝓁}
+encoder-count_runs-loop-t-preserved known =
+    let I = known.args.ids.now in
+    let s = known.args.s in
+    let t = known.loop-t.t in
+    let D = drop s I in
+    let LD = low_parts D in
+    let inv = known.loop-t.invariant in
+    let m = t - s in
+    let test = known.loop-t-test.is in
+    let v2 = known.element-ids.value in
+    let v1 = known.element-ids-2.value in
+    let g2 : get_elem? D m ≡ Some v2 =
+        at_drop_at I s m ∙ ap (λ q. get_elem? I q) (let q : s + m ≡ t = omega only (inv.0) in q)
+        ∙ known.element-ids.is in
+    let g1 : get_elem? D (m - 1) ≡ Some v1 =
+        at_drop_at I s (m - 1) ∙ ap (λ q. get_elem? I q) (let q : s + (m - 1) ≡ t - 1 = omega only (inv.0) in q)
+        ∙ known.element-ids-2.is in
+    let next : known.t-2.result - s ≡ m + 1 = omega only (known.t-2.is, inv.0) in
+    let P = λ (y : ℕ). y / 65536 ≡ known.args.k in
+    let keys = known.requires.unnamed-3 in
+    let J = known.args.j - s in
+    let key2 : v2 / 65536 ≡ known.args.k =
+        all_at P (take J D) m v2 keys (at_take D J m (omega only (test, inv.0)) ∙ g2) in
+    let key1 : v1 / 65536 ≡ known.args.k =
+        all_at P (take J D) (m - 1) v1 keys (at_take D J (m - 1) (omega only (test, inv.0)) ∙ g1) in
+    let ln : take (known.t-2.result - s) LD ≡ (take (m - 1) LD ++ [ v1 % 65536 ]) ++ [ v2 % 65536 ] =
+        ap (λ q. take q LD) next ∙ take_next LD m (low_at D m v2 g2)
+        ∙ ap (λ l. l ++ [ v2 % 65536 ])
+            (ap (λ q. take q LD) (let q : m ≡ (m - 1) + 1 = omega only (inv.0) in q)
+             ∙ take_next LD (m - 1) (low_at D (m - 1) v1 g1)) in
+    let lm : take m LD ≡ take (m - 1) LD ++ [ v1 % 65536 ] =
+        ap (λ q. take q LD) (let q : m ≡ (m - 1) + 1 = omega only (inv.0) in q)
+        ∙ take_next LD (m - 1) (low_at D (m - 1) v1 g1) in
+    let rc : run_count (take (known.t-2.result - s) LD)
+          ≡ run_count (take m LD) + cond (eqb (v2 % 65536) (suc (v1 % 65536))) 0 1 =
+        ap run_count ln ∙ rc_snoc (take (m - 1) LD) (v1 % 65536) (v2 % 65536)
+        ∙ ap (λ l. run_count l + cond (eqb (v2 % 65536) (suc (v1 % 65536))) 0 1) (sym lm) in
+    let R : known.if-ids-ids.r ≡ run_count (take (known.t-2.result - s) LD) =
+        elim known.if-ids-ids.branch [
+          inl way ↦
+            let ne : eqb (v2 % 65536) (suc (v1 % 65536)) ≡ false =
+                (eqb-eq-false_iff (v2 % 65536) (suc (v1 % 65536))).1
+                  (λ p. way.if-ids-ids.is (omega only (p, key1, key2))) in
+            way.r-is ∙ way.r.is ∙ ap (λ x. x + 1) inv.2
+            ∙ sym (rc ∙ ap (λ b. run_count (take m LD) + cond b 0 1) ne)
+        | inr way ↦
+            let eq : eqb (v2 % 65536) (suc (v1 % 65536)) ≡ true =
+                (eqb-eq-true_iff (v2 % 65536) (suc (v1 % 65536))).1 (omega only (way.if-ids-ids.is, key1, key2)) in
+            way.r-is ∙ inv.2
+            ∙ sym (rc ∙ ap (λ b. run_count (take m LD) + cond b 0 1) eq
+              ∙ (let q : run_count (take m LD) + 0 ≡ run_count (take m LD) = omega in q))
+        ] in
+    let rb : known.if-ids-ids.r ≤ known.t-2.result - s =
+        elim known.if-ids-ids.branch [
+          inl way ↦ let a = way.r-is in let b = way.r.is in omega only (a, b, inv.3, inv.0, known.t-2.is)
+        | inr way ↦ let a = way.r-is in omega only (a, inv.3, inv.0, known.t-2.is)
+        ] in
+    ( omega only (known.t-2.is, inv.0), omega only (known.t-2.is, test), R, rb )
+
+-- Shortcuts: a block of one run is written without a scan
+
+pub encoder-write_block-cast-c {𝓁} : encoder-write_block-cast-c-goal {𝓁}
+encoder-write_block-cast-c known =
+    let B = known.args.block.now in
+    let cb : length (low_parts B) ≤ 65536 = cardinality_below 65536 (low_parts B) known.requires.unnamed-1 in
+    let ll = low_length B in
+    let c = known.len-c.ensures.value in
+    omega only (cb, ll, c)
+
+pub encoder-write_block-returns-then-r-eq1 {𝓁} : encoder-write_block-returns-then-r-eq1-goal {𝓁}
+encoder-write_block-returns-then-r-eq1 known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let old = known.args.out.old in
+    let v = known.element-block.value in
+    let rc : run_count L ≡ 1 = sym known.requires.unnamed-2 ∙ known.if-r-eq1.is in
+    let MR : maximal_runs L ≡ [ (v % 65536, length L - 1) ] =
+        one_run_runs L (v % 65536) known.requires.unnamed-1.0 rc (low_at B 0 v known.element-block.is) in
+    let ll : length L ≡ known.len-c.result = low_length B ∙ sym known.len-c.ensures.value in
+    let A = le_bytes 2 (v % 65536) in
+    let Bb = le_bytes 2 (known.len-c.result - 1) in
+    let K = λ (k : Bool). old ++ container_bytes (cond k (run (maximal_runs L)) (plain_container L)) in
+    known.put_u16-then-r-eq1-2.ensures.value
+    ∙ ap (λ l. l ++ Bb) (known.put_u16-then-r-eq1.ensures.value ∙ ap (λ l. l ++ A) known.put_u16.ensures.value)
+    ∙ ap (λ q. ((old ++ le_bytes 2 (q % 65536)) ++ A) ++ Bb) known.if-r-eq1.is
+    ∙ append_assoc (old ++ le_bytes 2 1) A Bb
+    ∙ append_assoc old (le_bytes 2 1) (A ++ Bb)
+    ∙ ap (λ l. old ++ (le_bytes 2 1 ++ (A ++ l))) (sym (append-nil Bb))
+    ∙ ap (λ m. old ++ (le_bytes 2 1 ++ (A ++ (le_bytes 2 (m - 1) ++ [])))) (sym ll)
+    ∙ ap (λ rs. old ++ container_bytes (run rs)) (sym MR)
+    ∙ ap K (sym known.if-kind.is)
+
+-- Shortcuts: a long block
+
+pub encoder-long_block-overflow_sub-ids {𝓁} : encoder-long_block-overflow_sub-ids-goal {𝓁}
+encoder-long_block-overflow_sub-ids known =
+    let E = known.block_end-j.ensures in
+    let g = asc_gap known.args.ids.now known.args.s (known.block_end-j.result - 1) known.element-ids-2.value
+        known.element-ids.value known.requires.unnamed-1 (omega only (E.range.0)) known.element-ids-2.is
+        known.element-ids.is in
+    omega only (g)
+
+pub encoder-long_block-returns-clause-runs {𝓁} : encoder-long_block-returns-clause-runs-goal {𝓁}
+encoder-long_block-returns-clause-runs known =
+    let I = known.args.ids.now in
+    let asc = known.requires.unnamed-1 in
+    let s = known.args.s in
+    let k = known.args.k in
+    let j = known.block_end-j.result in
+    let D = drop s I in
+    let E = known.block_end-j.ensures in
+    let rg = E.range in
+    let m = j - s in
+    let ld = length-drop s I in
+    let mle : m ≤ length D = omega only (rg.0, rg.1, ld) in
+    let lp = low_take m D in
+    let lt : length (take m D) ≡ m = length-take_of_le m D mle in
+    elim known.if-ids-j.branch [
+      inl way ↦
+        let x = known.element-ids-2.value in
+        let z = known.element-ids.value in
+        let first : get_elem? (take m D) 0 ≡ Some x =
+            at_take D m 0 (omega only (rg.0)) ∙ at_drop_at I s 0
+            ∙ ap (get_elem? I) (let q : s + 0 ≡ s = omega in q) ∙ known.element-ids-2.is in
+        let last : get_elem? (take m D) (m - 1) ≡ Some z =
+            at_take D m (m - 1) (omega only (rg.0)) ∙ at_drop_at I s (m - 1)
+            ∙ ap (get_elem? I) (let q : s + (m - 1) ≡ j - 1 = omega only (rg.0) in q) ∙ known.element-ids.is in
+        let xz = asc_gap I s (j - 1) x z asc (omega only (rg.0)) known.element-ids-2.is known.element-ids.is in
+        let gap = way.if-ids-j.is in
+        let NG = no_gap_runs (take m D) m x z k (asc_take m D (ascending_drop s I asc)) lt (omega only (rg.0))
+            first last (omega only (gap, xz, rg.0)) E.keys in
+        way.r-is ∙ sym (sym (ap run_count lp) ∙ NG)
+    | inr way ↦ way.r-is ∙ way.count_runs-r.ensures.value
+    ]
+
+-- One scan of a short block
+
+pub encoder-scan_block-loop-j-init {𝓁} : encoder-scan_block-loop-j-init-goal {𝓁}
+encoder-scan_block-loop-j-init known =
+    let I = known.args.ids.now in
+    let s = known.args.s in
+    let D = drop s I in
+    let l = known.len-n.ensures.value in
+    let X = elem_at I s known.requires.unnamed-1 in
+    let v = X.0 in
+    let dD : D ≡ v ∷ drop (suc s) I = drop_at I s X.1 in
+    let et : known.j.result - s ≡ 1 = omega only (known.j.is) in
+    let t1 : take (known.j.result - s) D ≡ [ v ] = ap (λ m. take m D) et ∙ ap (take 1) dD in
+    let l1 : take (known.j.result - s) (low_parts D) ≡ [ low_of v ] =
+        ap (λ m. take m (low_parts D)) et ∙ ap (λ l. take 1 (low_parts l)) dD in
+    ( omega only (known.j.is), omega only (known.j.is, known.requires.unnamed-1, l), l
+    , subst (All (λ y. y / 65536 ≡ known.args.k)) (sym t1) (known.requires.unnamed-2 v X.1, tt)
+    , sym (ap run_count l1)
+    , omega only (known.j.is) )
+
+pub encoder-scan_block-loop-j-preserved {𝓁} : encoder-scan_block-loop-j-preserved-goal {𝓁}
+encoder-scan_block-loop-j-preserved known =
+    let I = known.args.ids.now in
+    let s = known.args.s in
+    let j = known.loop-j.j in
+    let k = known.args.k in
+    let D = drop s I in
+    let LD = low_parts D in
+    let inv = known.loop-j.invariant in
+    let m = j - s in
+    let v2 = known.element-ids.value in
+    let v1 = known.element-ids-2.value in
+    let g2 : get_elem? D m ≡ Some v2 =
+        at_drop_at I s m ∙ ap (λ q. get_elem? I q) (let q : s + m ≡ j = omega only (inv.0) in q)
+        ∙ known.element-ids.is in
+    let g1 : get_elem? D (m - 1) ≡ Some v1 =
+        at_drop_at I s (m - 1) ∙ ap (λ q. get_elem? I q) (let q : s + (m - 1) ≡ j - 1 = omega only (inv.0) in q)
+        ∙ known.element-ids-2.is in
+    let next : known.j-2.result - s ≡ m + 1 = omega only (known.j-2.is, inv.0) in
+    let tn : take (known.j-2.result - s) D ≡ take m D ++ [ v2 ] =
+        ap (λ q. take q D) next ∙ take_next D m g2 in
+    let P = λ (y : ℕ). y / 65536 ≡ k in
+    let all2 : All P (take (known.j-2.result - s) D) =
+        subst (All P) (sym tn) (all_append P (take m D) [ v2 ] inv.3 (known.if-ids-k.is, tt)) in
+    let key1 : v1 / 65536 ≡ k =
+        all_at P (take m D) (m - 1) v1 inv.3 (at_take D m (m - 1) (omega only (inv.0)) ∙ g1) in
+    let ln : take (known.j-2.result - s) LD ≡ (take (m - 1) LD ++ [ v1 % 65536 ]) ++ [ v2 % 65536 ] =
+        ap (λ q. take q LD) next ∙ take_next LD m (low_at D m v2 g2)
+        ∙ ap (λ l. l ++ [ v2 % 65536 ])
+            (ap (λ q. take q LD) (let q : m ≡ (m - 1) + 1 = omega only (inv.0) in q)
+             ∙ take_next LD (m - 1) (low_at D (m - 1) v1 g1)) in
+    let lm : take m LD ≡ take (m - 1) LD ++ [ v1 % 65536 ] =
+        ap (λ q. take q LD) (let q : m ≡ (m - 1) + 1 = omega only (inv.0) in q)
+        ∙ take_next LD (m - 1) (low_at D (m - 1) v1 g1) in
+    let rc : run_count (take (known.j-2.result - s) LD)
+          ≡ run_count (take m LD) + cond (eqb (v2 % 65536) (suc (v1 % 65536))) 0 1 =
+        ap run_count ln ∙ rc_snoc (take (m - 1) LD) (v1 % 65536) (v2 % 65536)
+        ∙ ap (λ l. run_count l + cond (eqb (v2 % 65536) (suc (v1 % 65536))) 0 1) (sym lm) in
+    let key2 = known.if-ids-k.is in
+    let R : known.if-ids-ids.r ≡ run_count (take (known.j-2.result - s) LD) =
+        elim known.if-ids-ids.branch [
+          inl way ↦
+            let ne : eqb (v2 % 65536) (suc (v1 % 65536)) ≡ false =
+                (eqb-eq-false_iff (v2 % 65536) (suc (v1 % 65536))).1
+                  (λ p. way.if-ids-ids.is (omega only (p, key1, key2))) in
+            way.r-is ∙ way.r.is ∙ ap (λ x. x + 1) inv.4
+            ∙ sym (rc ∙ ap (λ b. run_count (take m LD) + cond b 0 1) ne)
+        | inr way ↦
+            let eq : eqb (v2 % 65536) (suc (v1 % 65536)) ≡ true =
+                (eqb-eq-true_iff (v2 % 65536) (suc (v1 % 65536))).1 (omega only (way.if-ids-ids.is, key1, key2)) in
+            way.r-is ∙ inv.4
+            ∙ sym (rc ∙ ap (λ b. run_count (take m LD) + cond b 0 1) eq
+              ∙ (let q : run_count (take m LD) + 0 ≡ run_count (take m LD) = omega in q))
+        ] in
+    let rb : known.if-ids-ids.r ≤ known.j-2.result - s =
+        elim known.if-ids-ids.branch [
+          inl way ↦ let a = way.r-is in let b = way.r.is in omega only (a, b, inv.5, inv.0, known.j-2.is)
+        | inr way ↦ let a = way.r-is in omega only (a, inv.5, inv.0, known.j-2.is)
+        ] in
+    ( omega only (known.j-2.is, inv.0), omega only (known.j-2.is, known.if-j-n.is), inv.2, all2, R, rb )
+
+pub encoder-scan_block-returns-clause-apart {𝓁} : encoder-scan_block-returns-clause-apart-goal {𝓁}
+encoder-scan_block-returns-clause-apart known =
+    let I = known.args.ids.now in
+    let j = known.loop-j.j in
+    let k = known.args.k in
+    let inv = known.loop-j.invariant in
+    elim known.not-then-j-n.branch [
+      inl way ↦ ap (starts_key k) (drop_of_length-le I (omega only (way.if-j-n.is, inv.2)))
+    | inr way ↦
+        ap (starts_key k) (drop_at I j way.element-ids.is)
+        ∙ (eqb-eq-false_iff (way.element-ids.value / 65536) k).1 way.if-ids-k.is
+    ]

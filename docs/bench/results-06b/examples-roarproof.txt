@@ -1,0 +1,10 @@
+EXAMPLE 1023-singletons-and-4-consecutive ids 1027 encode_sorted 10254 from_slice+run_optimize+serialize 10376
+EXAMPLE 0-to-65535 ids 65536 encode_sorted 15 from_slice+run_optimize+serialize 15
+EXAMPLE one-id ids 1 encode_sorted 15 from_slice+run_optimize+serialize 18
+EXAMPLE 0-and-2 ids 2 encode_sorted 19 from_slice+run_optimize+serialize 20
+EXAMPLE one-id-in-two-blocks ids 2 encode_sorted 21 from_slice+run_optimize+serialize 28
+EXAMPLE one-id-in-four-blocks ids 4 encode_sorted 48 from_slice+run_optimize+serialize 48
+EXAMPLE no-ids ids 0 encode_sorted 8 from_slice+run_optimize+serialize 8
+TIME 0-to-65535 encode_sorted median_ns 95 bytes 15
+TIME 0-to-65535 encode_sorted_checked median_ns 17384
+TIME 0-to-65535 from_slice+run_optimize+serialize median_ns 488221

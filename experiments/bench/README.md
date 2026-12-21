@@ -10,6 +10,8 @@ The results and the decisions that the protocol leaves open are in
 | `rust/` | roaring-rs 0.12.0 (`bench_roaring_rs`), through rules_rust and crate_universe, `-Copt-level=3`, default features |
 | `go/` | Roaring for Go v2.34.0 (`bench_go`), through rules_go, default build |
 | `roarproof/` | roarproof (`bench_roarproof`), a `rattle_binary` with `o3 = True`, in the Rust dialect: only its own bookkeeping is unproved code; every call it times is roarproof's verified code |
+| `c/encoder.c` | Task 06b's direct encoder ported to C (`bench_c_encoder`: workload 3 only, as `c-encoder`, plus `dump SET OUT`; `bench_c_encoder scalar suite DIR build` counts runs without AVX2, as `c-encoder-scalar`); `encoder_test` checks it against CRoaring's reader, and `encoder_test sizes DIR` compares its bytes with CRoaring's |
+| `roarproof/src/sorted.rt` | Task 06b: the timed passes of `encode_sorted`, whose `requires` (strictly increasing IDs) is proved from one check of every set before timing (`roarproof/proofs/`). `bench_roarproof`'s build workload reports `from_slice+run_optimize+serialize`, `encode_sorted` and `encode_sorted_checked`; `bench_roarproof examples` and `bench_croaring_avx2 examples` print the bytes of the design notes' cases |
 | `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
 | `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
 | `c/report.c` | Makes the tables from the harnesses' output |
@@ -28,6 +30,10 @@ bazel-bin/experiments/bench/bench_croaring_avx2 suite $D all 7 > croaring-avx2.t
 bazel-bin/experiments/bench/bench_croaring_default suite $D all 7 > croaring-default.txt
 bazel-bin/experiments/bench/rust/bench_roaring_rs suite $D all 7 > roaring-rs.txt
 bazel-bin/experiments/bench/go/bench_go_/bench_go suite $D all 7 > go.txt
+bazel-bin/experiments/bench/bench_croaring_avx2_v3 suite $D all 7 > croaring-avx2-v3.txt
+bazel-bin/experiments/bench/bench_croaring_default_v3 suite $D all 7 > croaring-default-v3.txt
+bazel-bin/experiments/bench/rust/bench_roaring_rs_v3 suite $D all 7 > roaring-rs-v3.txt
+bazel-bin/experiments/bench/go/bench_go_v3 suite $D all 7 > go-v3.txt
 bazel-bin/experiments/bench/roarproof/bench_roarproof suite $D all 7 > roarproof.txt
 bazel-bin/experiments/bench/report *.txt
 ```

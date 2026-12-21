@@ -42,7 +42,11 @@ unsafe extern "C" {
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
 }
 
+// Named after the level the crates were built for (see levels.bzl).
+#[cfg(not(target_feature = "bmi2"))]
 const IMPL: &str = "roaring-rs";
+#[cfg(target_feature = "bmi2")]
+const IMPL: &str = "roaring-rs-v3";
 
 fn read_words(path: &str) -> Vec<u32> {
     let b = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));

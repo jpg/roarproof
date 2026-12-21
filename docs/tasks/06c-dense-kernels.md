@@ -52,7 +52,9 @@ against CRoaring's default build.
 
 06a's first workload, for all four operations and their counts, against
 CRoaring built with AVX2 only and with its defaults (AVX-512), and against
-roaring-rs and Go if 06a has them. Give the scalar, `Simd` and `asm fn`
+roaring-rs and Go if 06a has them. Each library also built for x86-64-v3,
+the level Rattle compiles ours for: the `_v3` targets that
+`docs/bench/PROTOCOL.md` describes. Give the scalar, `Simd` and `asm fn`
 versions side by side.
 
 ## The report must also answer

@@ -1,0 +1,7 @@
+EXAMPLE 1023-singletons-and-4-consecutive ids 1027 croaring-avx2 10376
+EXAMPLE 0-to-65535 ids 65536 croaring-avx2 15
+EXAMPLE one-id ids 1 croaring-avx2 18
+EXAMPLE 0-and-2 ids 2 croaring-avx2 20
+EXAMPLE one-id-in-two-blocks ids 2 croaring-avx2 28
+EXAMPLE one-id-in-four-blocks ids 4 croaring-avx2 48
+EXAMPLE no-ids ids 0 croaring-avx2 8

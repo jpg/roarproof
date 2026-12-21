@@ -1,0 +1,188 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The direct encoder's plan (task 06b, docs/design/direct-encoder.md): what
+-- `encode_sorted` computes from strictly increasing 32-bit IDs, without
+-- building a bitmap first.
+--
+-- * `blocks` splits the IDs by key, and `maximal_runs` splits a block into its
+--   runs.
+-- * The sizes: `plain_size` of an array or a bitset (which `ContainerOk`
+--   decides by the count), `runs_size` of a run container, and `header_size`
+--   of each cookie's header.
+-- * The plan: without runs, every block is plain and the file takes
+--   `plain_total`. With runs, each block takes the smaller of its two sizes
+--   (`picks`), and if no block is smaller as runs, the `cheapest` one to turn
+--   into runs is turned anyway, since the run cookie needs a run container:
+--   `runs_total`. `use_runs` keeps the smaller, and the plain file on a tie.
+-- * `planned ids` is the bitmap that the plan writes.
+--
+-- Everything here computes, so the design notes' examples check by `refl`
+-- (in Lemmas/PlanExamples).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.specs.Containers use Bitmap, Container, array, bitset, key_of, low_of, run
+from Rattle.roarproof.specs.Format use to_bitset
+from Rattle.roarproof.specs.Lemmas.Optimize use run_count
+
+-- Blocks
+
+-- The low 16 bits of each ID.
+abbrev pub low_parts : List ℕ → List ℕ
+low_parts [] = []
+low_parts (x ∷ rest) = low_of x ∷ low_parts rest
+
+-- `x` put in front of the blocks of the IDs after it: into the first block if
+-- it has the same key, else as a block of its own.
+abbrev pub put_id : ℕ → List (ℕ × List ℕ) → List (ℕ × List ℕ)
+put_id x [] = [ (key_of x, [ low_of x ]) ]
+put_id x (b ∷ bs) =
+    cond (eqb (key_of x) b.0) ((b.0, low_of x ∷ b.1) ∷ bs) ((key_of x, [ low_of x ]) ∷ b ∷ bs)
+
+-- The IDs split by key: each block is a key and the low parts of the IDs with
+-- that key, in order.
+abbrev pub blocks : List ℕ → List (ℕ × List ℕ)
+blocks [] = []
+blocks (x ∷ rest) = put_id x (blocks rest)
+
+-- Runs
+
+abbrev pub extend_run : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
+extend_run x [] = [ (x, 0) ]
+extend_run x (r ∷ rs) = cond (eqb (suc x) r.0) ((x, suc r.1) ∷ rs) ((x, 0) ∷ r ∷ rs)
+
+-- A sorted block's maximal runs, as `(start, length minus one)`.
+abbrev pub maximal_runs : List ℕ → List (ℕ × ℕ)
+maximal_runs [] = []
+maximal_runs (x ∷ rest) = extend_run x (maximal_runs rest)
+
+-- Sizes in the portable format
+
+-- An array or a bitset of `c` values: `ContainerOk` makes it an array exactly
+-- when `c ≤ 4096`.
+abbrev pub plain_size : ℕ → ℕ
+plain_size c = cond (leb c 4096) (2 * c) 8192
+
+-- A run container of `r` runs.
+abbrev pub runs_size : ℕ → ℕ
+runs_size r = 2 + 4 * r
+
+-- The header of `n` containers, with the run cookie or without it.
+abbrev pub header_size : Bool → ℕ → ℕ
+header_size false n = 8 + 8 * n
+header_size true n = 4 + (n + 7) / 8 + 4 * n + cond (leb 4 n) (4 * n) 0
+
+-- The bytes that a container takes.
+abbrev pub stored_size : Container → ℕ
+stored_size (array vs) = 2 * length vs
+stored_size (bitset ws) = 8 * length ws
+stored_size (run rs) = 2 + 4 * length rs
+
+abbrev pub sizes : Bitmap → ℕ
+sizes [] = 0
+sizes (e ∷ rest) = stored_size e.1 + sizes rest
+
+-- The plan, block by block
+
+-- The array or bitset of a block.
+abbrev pub plain_container : List ℕ → Container
+plain_container vs = cond (leb (length vs) 4096) (array vs) (bitset (to_bitset vs))
+
+-- A block may be a run container that a writer can produce.
+abbrev pub allowed : List ℕ → Bool
+allowed vs = leb (run_count vs) 2047
+
+-- A block is smaller as runs.
+abbrev pub picks : List ℕ → Bool
+picks vs = allowed vs && ltb (runs_size (run_count vs)) (plain_size (length vs))
+
+-- What turning a block into runs adds.
+abbrev pub gap_of : List ℕ → ℕ
+gap_of vs = runs_size (run_count vs) - plain_size (length vs)
+
+-- The block's smaller size, as `picks` decides.
+abbrev pub best_size : List ℕ → ℕ
+best_size vs = cond (picks vs) (runs_size (run_count vs)) (plain_size (length vs))
+
+-- The plan, over all the blocks
+
+abbrev pub plain_sum : List (ℕ × List ℕ) → ℕ
+plain_sum [] = 0
+plain_sum (b ∷ bs) = plain_size (length b.1) + plain_sum bs
+
+abbrev pub best_sum : List (ℕ × List ℕ) → ℕ
+best_sum [] = 0
+best_sum (b ∷ bs) = best_size b.1 + best_sum bs
+
+abbrev pub any_pick : List (ℕ × List ℕ) → Bool
+any_pick [] = false
+any_pick (b ∷ bs) = picks b.1 || any_pick bs
+
+-- Of two candidates `(index, gap)`, the one with the smaller gap, and the first
+-- on a tie.
+abbrev pub better : Option (ℕ × ℕ) → Option (ℕ × ℕ) → Option (ℕ × ℕ)
+better None o = o
+better (Some a) None = Some a
+better (Some a) (Some c) = cond (leb a.1 c.1) (Some a) (Some c)
+
+abbrev pub candidate : ℕ → List ℕ → Option (ℕ × ℕ)
+candidate i vs = cond (allowed vs) (Some (i, gap_of vs)) None
+
+-- The allowed block whose gap is smallest, the first of them on a tie, with
+-- its index (the first block's is `i`) and its gap.
+abbrev pub cheapest : ℕ → List (ℕ × List ℕ) → Option (ℕ × ℕ)
+cheapest i [] = None
+cheapest i (b ∷ bs) = better (candidate i b.1) (cheapest (suc i) bs)
+
+-- What the run cookie's file adds to `best_sum`: nothing if some block picks
+-- runs, else the cheapest gap; `None` if no block may be runs.
+abbrev pub gap_part : Option (ℕ × ℕ) → Option ℕ
+gap_part None = None
+gap_part (Some p) = Some p.1
+
+abbrev pub index_part : Option (ℕ × ℕ) → ℕ
+index_part None = 0
+index_part (Some p) = p.0
+
+abbrev pub run_extra : List (ℕ × List ℕ) → Option ℕ
+run_extra bs = cond (any_pick bs) (Some 0) (gap_part (cheapest 0 bs))
+
+abbrev pub plain_total : List (ℕ × List ℕ) → ℕ
+plain_total bs = header_size false (length bs) + plain_sum bs
+
+abbrev pub runs_total : List (ℕ × List ℕ) → ℕ → ℕ
+runs_total bs extra = header_size true (length bs) + best_sum bs + extra
+
+-- Whether the plan takes the run cookie: only if it is strictly smaller.
+abbrev pub smaller_with : List (ℕ × List ℕ) → Option ℕ → Bool
+smaller_with bs None = false
+smaller_with bs (Some x) = ltb (runs_total bs x) (plain_total bs)
+
+abbrev pub use_runs : List (ℕ × List ℕ) → Bool
+use_runs bs = smaller_with bs (run_extra bs)
+
+-- The index of the block that becomes runs when none picks them.
+abbrev pub forced : List (ℕ × List ℕ) → ℕ
+forced bs = index_part (cheapest 0 bs)
+
+-- Block `i` is a run container: with the run cookie, if it picks runs, or if
+-- no block does (`single`) and it is block `j`.
+abbrev pub block_kind : Bool → Bool → ℕ → ℕ → List ℕ → Bool
+block_kind runs single j i vs = runs && (picks vs || (single && eqb i j))
+
+abbrev pub block_entry : Bool → Bool → ℕ → ℕ → ℕ × List ℕ → ℕ × Container
+block_entry runs single j i b =
+    (b.0, cond (block_kind runs single j i b.1) (run (maximal_runs b.1)) (plain_container b.1))
+
+abbrev pub entries_from : Bool → Bool → ℕ → ℕ → List (ℕ × List ℕ) → Bitmap
+entries_from runs single j i [] = []
+entries_from runs single j i (b ∷ bs) = block_entry runs single j i b ∷ entries_from runs single j (suc i) bs
+
+abbrev pub plan_of : List (ℕ × List ℕ) → Bitmap
+plan_of bs = entries_from (use_runs bs) (not (any_pick bs)) (forced bs) 0 bs
+
+-- The bitmap that `encode_sorted` writes.
+abbrev pub planned : List ℕ → Bitmap
+planned ids = plan_of (blocks ids)

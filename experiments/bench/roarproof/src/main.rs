@@ -12,7 +12,10 @@
 //!   RESULT impl workload input op per bytes allocs check rss_kb t1 .. t7
 //! with each pass's time in nanoseconds; `report.py` divides by `per`.
 
+mod sorted;
+
 use roarproof::bitmap::RoaringBitmap;
+use roarproof::encoder::encode_sorted_checked;
 use std::time::Instant;
 use std::vec::Vec;
 
@@ -324,6 +327,173 @@ fn build(path: &str, reps: usize) {
     report("build", &base_name(path), "from_slice+run_optimize+serialize", ids, bytes, check, &t);
 }
 
+/// The total length and the check of a pass's files.
+fn sizes(out: &Vec<Vec<u8>>) -> (u64, u64) {
+    let mut total: u64 = 0;
+    let mut check: u64 = 0;
+    let mut i = 0;
+    while i < out.len() {
+        total += out[i].len() as u64;
+        check += out[i][0] as u64;
+        i += 1;
+    }
+    (total, check)
+}
+
+/// The build workload with `encode_sorted`: the sets go into one array, each
+/// one a slice of it, which `sorted.rt` checks once and then times.
+fn build_sorted(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut flat: Vec<u32> = Vec::new();
+    let mut bounds: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < sets.len() {
+        let s = flat.len();
+        flat.extend_from_slice(&sets[i]);
+        bounds.push((s, flat.len()));
+        i += 1;
+    }
+    drop(sets);
+    let (times, last) = match sorted::encode_passes(&flat, &bounds, reps) {
+        Some(x) => x,
+        None => panic!("a set is not strictly increasing"),
+    };
+    let mut t = Vec::new();
+    let mut k = 0;
+    while k < times.len() {
+        t.push(times[k].as_secs() * 1000000000 + times[k].subsec_nanos() as u64);
+        k += 1;
+    }
+    let (bytes, check) = sizes(&last);
+    report("build", &base_name(path), "encode_sorted", flat.len() as u64, bytes, check, &t);
+}
+
+/// The build workload with `encode_sorted_checked`, which checks the order
+/// itself.
+fn build_checked(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut ids: u64 = 0;
+    let mut i = 0;
+    while i < sets.len() {
+        ids += sets[i].len() as u64;
+        i += 1;
+    }
+    let mut t = Vec::new();
+    let mut bytes: u64 = 0;
+    let mut check: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < sets.len() {
+            match encode_sorted_checked(&sets[i]) {
+                Some(b) => out.push(b),
+                None => panic!("a set is not strictly increasing"),
+            }
+            i += 1;
+        }
+        let dt = nanos(&t0);
+        let (b, c) = sizes(&out);
+        bytes = b;
+        check = c;
+        if r > 0 {
+            t.push(dt);
+        }
+        r += 1;
+    }
+    report("build", &base_name(path), "encode_sorted_checked", ids, bytes, check, &t);
+}
+
+/// The design notes' cases (docs/design/direct-encoder.md): each one's bytes
+/// from `encode_sorted_checked` and from `from_slice`, `run_optimize` and
+/// `serialize`, then the time of the README's case (the IDs 0 to 65,535)
+/// both ways, in ns per call.
+fn examples(reps: usize) {
+    let mut cases: Vec<(&str, Vec<u32>)> = Vec::new();
+    let mut a = Vec::new();
+    let mut k: u32 = 0;
+    while k < 1023 {
+        a.push(k * 65536);
+        k += 1;
+    }
+    let mut d: u32 = 0;
+    while d < 4 {
+        a.push(1023 * 65536 + d);
+        d += 1;
+    }
+    cases.push(("1023-singletons-and-4-consecutive", a));
+    let mut b = Vec::new();
+    let mut v: u32 = 0;
+    while v < 65536 {
+        b.push(v);
+        v += 1;
+    }
+    cases.push(("0-to-65535", b));
+    cases.push(("one-id", vec![7]));
+    cases.push(("0-and-2", vec![0, 2]));
+    cases.push(("one-id-in-two-blocks", vec![0, 65536]));
+    cases.push(("one-id-in-four-blocks", vec![0, 65536, 131072, 196608]));
+    cases.push(("no-ids", Vec::new()));
+    let mut i = 0;
+    while i < cases.len() {
+        let ids = &cases[i].1;
+        let ours = match encode_sorted_checked(ids) {
+            Some(b) => b.len(),
+            None => panic!("not strictly increasing"),
+        };
+        let mut bm = RoaringBitmap::from_slice(ids);
+        bm.run_optimize();
+        println!("EXAMPLE {} ids {} encode_sorted {} from_slice+run_optimize+serialize {}", cases[i].0, ids.len(), ours, bm.serialize().len());
+        i += 1;
+    }
+    // The README's case, timed: `reps` calls, each way.
+    let ids = &cases[1].1;
+    let bounds: Vec<(usize, usize)> = vec![(0, ids.len())];
+    let (times, last) = match sorted::encode_passes(ids, &bounds, reps) {
+        Some(x) => x,
+        None => panic!("not strictly increasing"),
+    };
+    let mut t = Vec::new();
+    let mut q = 0;
+    while q < times.len() {
+        t.push(times[q].as_secs() * 1000000000 + times[q].subsec_nanos() as u64);
+        q += 1;
+    }
+    t.sort();
+    println!("TIME 0-to-65535 encode_sorted median_ns {} bytes {}", t[t.len() / 2], last[0].len());
+    let mut t2 = Vec::new();
+    let mut r = 0;
+    while r < reps {
+        let t0 = Instant::now();
+        let b = encode_sorted_checked(ids);
+        let dt = nanos(&t0);
+        if b.is_none() {
+            panic!("not strictly increasing");
+        }
+        t2.push(dt);
+        r += 1;
+    }
+    t2.sort();
+    println!("TIME 0-to-65535 encode_sorted_checked median_ns {}", t2[t2.len() / 2]);
+    let mut t3 = Vec::new();
+    let mut r = 0;
+    while r < reps {
+        let t0 = Instant::now();
+        let mut bm = RoaringBitmap::from_slice(ids);
+        bm.run_optimize();
+        let s = bm.serialize();
+        let dt = nanos(&t0);
+        if s.len() == 0 {
+            panic!("empty");
+        }
+        t3.push(dt);
+        r += 1;
+    }
+    t3.sort();
+    println!("TIME 0-to-65535 from_slice+run_optimize+serialize median_ns {}", t3[t3.len() / 2]);
+}
+
 fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.push((v & 255) as u8);
     out.push(((v >> 8) & 255) as u8);
@@ -470,6 +640,8 @@ fn suite(dir: &str, what: &str, reps: usize) {
                 let path = format!("{}/{}.bin", dir, input);
                 if w == 1 {
                     build(&path, reps);
+                    build_sorted(&path, reps);
+                    build_checked(&path, reps);
                 } else {
                     write_wl(&path, reps);
                 }
@@ -513,6 +685,10 @@ fn main() {
         write_wl(&args[2], reps);
     } else if n == 3 && args[1] == "build" {
         build(&args[2], reps);
+        build_sorted(&args[2], reps);
+        build_checked(&args[2], reps);
+    } else if n == 2 && args[1] == "examples" {
+        examples(1001);
     } else if n == 4 && args[1] == "run" {
         run_scripts(&args[2], &args[3]);
     } else if n == 4 && args[1] == "read" {

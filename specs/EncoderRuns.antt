@@ -1,0 +1,178 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the direct encoder's container writer needs: a run found by a scan is
+-- the first of the block's maximal runs, and a bitset is fixed by its values,
+-- so the store that pass 2 fills holds the words of `to_bitset`.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌
+from Rattle.roarproof.specs.Containers use Container, bitset, interval, values, word_values, words_values
+from Rattle.roarproof.specs.Format use le_bytes, to_bitset
+from Rattle.roarproof.specs.Lemmas.Containers use word_all, words_all
+from Rattle.roarproof.specs.Lemmas.Normalize use pack_words_all, pack_words_length, to_bitset_values
+from Rattle.roarproof.specs.Lemmas.Optimize use starts_with
+from Rattle.roarproof.specs.Lemmas.Stores use IsBitset, words_of
+from Rattle.roarproof.specs.Model use All, WellFormed
+from Rattle.roarproof.specs.Plan use extend_run, maximal_runs
+from Rattle.roarproof.specs.PlanLemmas use mr_head
+from Rattle.roarproof.specs.EncoderFacts use at_drop_at, some_inj_n
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use get_elem?
+from native.Nat use pow-suc, pow-zero
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Intervals
+
+pub interval_at : (s n k : ℕ) → k < n → get_elem? (interval s n) k ≡ Some (s + k)
+interval_at s zero k lt = absurd (omega)
+interval_at s (suc n) zero lt = ap (λ x. Some x) (let q : s ≡ s + 0 = omega in q)
+interval_at s (suc n) (suc k) lt =
+    interval_at (suc s) n k (omega) ∙ ap (λ x. Some x) (let q : suc s + k ≡ s + suc k = omega in q)
+
+pub interval_snoc_at : (s m : ℕ) → interval s (suc m) ≡ interval s m ++ [ s + m ]
+interval_snoc_at s zero = ap (λ x. [ x ]) (let q : s ≡ s + 0 = omega in q)
+interval_snoc_at s (suc m) =
+    ap (λ l. s ∷ l)
+      (interval_snoc_at (suc s) m ∙ ap (λ x. interval (suc s) m ++ [ x ]) (let q : suc s + m ≡ s + suc m = omega in q))
+
+-- The last value of a run that a scan has found so far.
+pub run_last : (L : List ℕ) (t m lo x : ℕ) → 0 < m → take m (drop t L) ≡ interval lo m
+    → get_elem? L (t + m - 1) ≡ Some x → x ≡ lo + (m - 1)
+run_last L t m lo x pos h found =
+    let a : get_elem? (take m (drop t L)) (m - 1) ≡ Some x =
+        at_take (drop t L) m (m - 1) (omega) ∙ at_drop_at L t (m - 1)
+        ∙ ap (λ k. get_elem? L k) (let q : t + (m - 1) ≡ t + m - 1 = omega in q) ∙ found in
+    let b = interval_at lo m (m - 1) (omega) in
+    some_inj_n x (lo + (m - 1)) (sym a ∙ ap (λ l. get_elem? l (m - 1)) h ∙ b)
+
+-- A run, then values that do not go on from it: the run is the first of the
+-- maximal runs.
+pub mr_interval : (s l : ℕ) (T : List ℕ) → starts_with (suc (s + l)) T ≡ false
+    → maximal_runs (interval s (suc l) ++ T) ≡ (s, l) ∷ maximal_runs T
+mr_interval s zero [] apart = refl
+mr_interval s zero (y ∷ T) apart =
+    let H = mr_head y T in
+    let ne : eqb (suc s) y ≡ false =
+        (eqb-eq-false_iff (suc s) y).1
+          (λ p. (eqb-eq-false_iff y (suc (s + 0))).0 apart (let q = p in omega)) in
+    ap (extend_run s) H.2
+    ∙ ap (λ b. cond b ((s, suc H.0) ∷ H.1) ((s, 0) ∷ (y, H.0) ∷ H.1)) ne
+    ∙ ap (λ L. (s, 0) ∷ L) (sym H.2)
+mr_interval s (suc l) T apart =
+    let same : suc (s + suc l) ≡ suc (suc s + l) = omega in
+    let apart_next = subst (λ y. starts_with y T ≡ false) same apart in
+    let follows : eqb (suc s) (suc s) ≡ true = grind in
+    ap (extend_run s) (mr_interval (suc s) l T apart_next)
+    ∙ ap (λ b. cond b ((s, suc l) ∷ maximal_runs T) ((s, 0) ∷ (suc s, l) ∷ maximal_runs T)) follows
+
+pub le2_mod : (v : ℕ) → le_bytes 2 (v % 65536) ≡ le_bytes 2 v
+le2_mod v =
+    let a : (v % 65536) % 256 ≡ v % 256 = omega in
+    let b : ((v % 65536) / 256) % 256 ≡ (v / 256) % 256 = omega in
+    ap (λ x. x ∷ ((v % 65536) / 256) % 256 ∷ []) a ∙ ap (λ y. v % 256 ∷ y ∷ []) b
+
+-- A bitset is fixed by its values
+
+abbrev pub hd0 : List ℕ → ℕ
+hd0 [] = 0
+hd0 (x ∷ _) = x
+
+abbrev pub tl0 : List ℕ → List ℕ
+tl0 [] = []
+tl0 (_ ∷ rest) = rest
+
+pub split_app : (m : ℕ) (a b c d : List ℕ) → All (λ y. y < m) a → All (λ y. m ≤ y) b → All (λ y. y < m) c
+    → All (λ y. m ≤ y) d → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+split_app m [] b [] d ha hb hc hd h = (refl, h)
+split_app m [] b (z ∷ c) d ha hb hc hd h =
+    let q = subst (All (λ y. m ≤ y)) h hb in
+    let x = q.0 in
+    let y = hc.0 in
+    absurd (omega)
+split_app m (x ∷ a) b [] d ha hb hc hd h =
+    let q = subst (All (λ y. m ≤ y)) (sym h) hd in
+    let u = q.0 in
+    let v = ha.0 in
+    absurd (omega)
+split_app m (x ∷ a) b (z ∷ c) d ha hb hc hd h =
+    let xe : x ≡ z = ap hd0 h in
+    let ih = split_app m a b c d ha.1 hb hc.1 hd (ap tl0 h) in
+    (ap (λ y. y ∷ a) xe ∙ ap (λ l. z ∷ l) ih.0, ih.1)
+
+pub word_ge : (base w n : ℕ) → All (λ y. base ≤ y) (word_values base w n)
+word_ge base w n = word_all (λ y. base ≤ y) base w n (λ y lo hi. lo)
+
+pub word_lt : (base w n : ℕ) → All (λ y. y < base + n) (word_values base w n)
+word_lt base w n = word_all (λ y. y < base + n) base w n (λ y lo hi. hi)
+
+pub words_ge : (base : ℕ) (ws : List ℕ) → All (λ y. base ≤ y) (words_values base ws)
+words_ge base ws = words_all (λ y. base ≤ y) base ws (λ y lo hi. lo)
+
+pub word_unique : (n base w1 w2 : ℕ) → w1 < 2 ^ n → w2 < 2 ^ n → word_values base w1 n ≡ word_values base w2 n
+    → w1 ≡ w2
+word_unique zero base w1 w2 l1 l2 h = let p = pow-zero 2 in omega
+word_unique (suc n) base w1 w2 l1 l2 h =
+    go (word_unique n (suc base) (w1 / 2) (w2 / 2) (omega only (l1, pow-suc 2 n))
+         (omega only (l2, pow-suc 2 n)))
+      (eqb (w1 % 2) 1) (eqb (w2 % 2) 1) refl refl
+  where
+    go : (word_values (suc base) (w1 / 2) n ≡ word_values (suc base) (w2 / 2) n → w1 / 2 ≡ w2 / 2)
+        → (a1 a2 : Bool) → eqb (w1 % 2) 1 ≡ a1 → eqb (w2 % 2) 1 ≡ a2 → w1 ≡ w2
+    go ih true true e1 e2 =
+        let E : base ∷ word_values (suc base) (w1 / 2) n ≡ base ∷ word_values (suc base) (w2 / 2) n =
+            sym (ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w1 / 2) n) e1) ∙ h
+            ∙ ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w2 / 2) n) e2 in
+        let d = ih (ap tl0 E) in
+        let m1 = (eqb-eq-true_iff (w1 % 2) 1).0 e1 in
+        let m2 = (eqb-eq-true_iff (w2 % 2) 1).0 e2 in
+        omega
+    go ih false false e1 e2 =
+        let E : word_values (suc base) (w1 / 2) n ≡ word_values (suc base) (w2 / 2) n =
+            sym (ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w1 / 2) n) e1) ∙ h
+            ∙ ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w2 / 2) n) e2 in
+        let d = ih E in
+        let m1 = (eqb-eq-false_iff (w1 % 2) 1).0 e1 in
+        let m2 = (eqb-eq-false_iff (w2 % 2) 1).0 e2 in
+        omega
+    go ih true false e1 e2 =
+        let E : base ∷ word_values (suc base) (w1 / 2) n ≡ word_values (suc base) (w2 / 2) n =
+            sym (ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w1 / 2) n) e1) ∙ h
+            ∙ ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w2 / 2) n) e2 in
+        let q = subst (All (λ y. suc base ≤ y)) (sym E) (word_ge (suc base) (w2 / 2) n) in
+        let x = q.0 in
+        absurd (omega)
+    go ih false true e1 e2 =
+        let E : word_values (suc base) (w1 / 2) n ≡ base ∷ word_values (suc base) (w2 / 2) n =
+            sym (ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w1 / 2) n) e1) ∙ h
+            ∙ ap (λ b. cond b [ base ] [] ++ word_values (suc base) (w2 / 2) n) e2 in
+        let q = subst (All (λ y. suc base ≤ y)) E (word_ge (suc base) (w1 / 2) n) in
+        let x = q.0 in
+        absurd (omega)
+
+pub words_unique : (base : ℕ) (ws vs : List ℕ) → length ws ≡ length vs → All (λ w. w < 2 ^ 64) ws
+    → All (λ w. w < 2 ^ 64) vs → words_values base ws ≡ words_values base vs → ws ≡ vs
+words_unique base [] [] l hw hv h = refl
+words_unique base [] (v ∷ vs) l hw hv h = absurd (omega)
+words_unique base (w ∷ ws) [] l hw hv h = absurd (omega)
+words_unique base (w ∷ ws) (v ∷ vs) l hw hv h =
+    let S = split_app (base + 64) (word_values base w 64) (words_values (base + 64) ws)
+        (word_values base v 64) (words_values (base + 64) vs)
+        (word_lt base w 64) (words_ge (base + 64) ws) (word_lt base v 64) (words_ge (base + 64) vs) h in
+    let we = word_unique 64 base w v hw.0 hv.0 S.0 in
+    let rest = words_unique (base + 64) ws vs (omega) hw.1 hv.1 S.1 in
+    ap (λ y. y ∷ ws) we ∙ ap (λ l. v ∷ l) rest
+
+-- A bitset store that holds `vs` is the bitset of `to_bitset vs`.
+pub bitset_words : (c : Container) (vs : List ℕ) → IsBitset c → values c ≡ vs → WellFormed 65536 vs
+    → c ≡ bitset (to_bitset vs)
+bitset_words c vs ib ve wf =
+    let ws = words_of c in
+    let wv : words_values 0 ws ≡ vs = sym (ap values ib.0) ∙ ve in
+    let tv = to_bitset_values vs wf in
+    let len = pack_words_length 0 1024 vs in
+    let eqw = words_unique 0 ws (to_bitset vs) (ib.1 ∙ sym len) ib.2 (pack_words_all 0 1024 vs) (wv ∙ sym tv) in
+    ib.0 ∙ ap bitset eqw

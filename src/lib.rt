@@ -10,6 +10,7 @@ pub mod array;
 pub mod bitmap;
 pub mod bitset;
 pub mod container;
+pub mod encoder;
 pub mod inplace;
 pub mod merge;
 pub mod run;

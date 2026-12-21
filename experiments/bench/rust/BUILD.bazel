@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//experiments/bench:levels.bzl", "rust_v3_binary")
 
 exports_files([
     "Cargo.toml",
@@ -25,4 +26,13 @@ rust_binary(
         "@bench_crates//:fearless_simd",
         "@bench_crates//:roaring",
     ],
+)
+
+# The same harness with every crate built for x86-64-v3. It names itself
+# roaring-rs-v3.
+rust_v3_binary(
+    name = "bench_roaring_rs_v3",
+    binary = ":bench_roaring_rs",
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
 )
