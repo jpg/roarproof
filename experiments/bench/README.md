@@ -14,7 +14,16 @@ The results and the decisions that the protocol leaves open are in
 | `roarproof/src/sorted.rt` | Task 06b: the timed passes of `encode_sorted`, whose `requires` (strictly increasing IDs) is proved from one check of every set before timing (`roarproof/proofs/`). `bench_roarproof`'s build workload reports `from_slice+run_optimize+serialize`, `encode_sorted` and `encode_sorted_checked`; `bench_roarproof examples` and `bench_croaring_avx2 examples` print the bytes of the design notes' cases |
 | `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
 | `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
-| `c/report.c` | Makes the tables from the harnesses' output |
+| `c/report.c` | Makes the tables from the harnesses' output; task 06h added `--best` (each row's lowest median over several runs), `--overall OURS`, `--rows OURS`, `--pair A B` and `--inplace-gain` |
+| `c/damage.c` | Task 06h: `damage gen OUT.blobs` writes 28 hand-made portable files (3 valid, 25 damaged); `damage table NAME=FILE... < names` shows what each reader's `read` or `readopen` accepted |
+
+Task 06h's modes: `suite DIR inplace R` (C, Rust, Go: the successive
+operations through each library's in-place call), `load4 WHAT BLOBS...` (all
+four; workload 4: `load`, `open`, `load_use`, `open_use`, on the blobs that
+`bench_roarproof dump DIR SET...` writes), `readopen IN OUT` (C, Go,
+roarproof: `read` through the in-place open), and `bench_go xorcheck SET...`
+(Go's in-place `Xor` changes its argument). See
+`docs/bench/results-06h/README.md`.
 
 Third-party code and data are pinned by hash in `/MODULE.bazel` and fetched by
 Bazel. Their targets are `manual`, so `bazel build //...` needs no network.
