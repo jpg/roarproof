@@ -72,6 +72,7 @@ from Rattle.roarproof.specs.Containers use run
 from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given
 from Rattle.roarproof.specs.Format use all_le_bytes
 from Rattle.roarproof.specs.Lemmas.Blocks use flat
+from native.List use replicate
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -797,13 +798,13 @@ encoder-increasing = record {
 }
 
 -- Task 06d: the block writers. What is written so far is the bytes of the
--- first `i` words or values.
+-- first `i` words or values; a bitset's are followed by the zeros still to
+-- overwrite.
 abbrev pub serial-put_words {𝓁} : serial-put_words-given {𝓁, _}
 serial-put_words = record {
-  loop-i = λ now. (now.i ≤ length now.words.now) × (now.n ≡ length now.words.now)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.words.now));
-  loop-i-2 = λ now. (now.i ≤ length now.words.now) × (now.n ≡ length now.words.now)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.words.now));
+  loop-i = λ now. (now.i ≤ 1024) × (now.i % 8 ≡ 0) × (now.start ≡ length now.args.out.old)
+      × (now.out.old ≡ now.args.out.old
+          ++ (all_le_bytes 8 (take now.i now.words.now) ++ replicate (8192 - 8 * now.i) 0));
 }
 
 abbrev pub serial-put_values {𝓁} : serial-put_values-given {𝓁, _}

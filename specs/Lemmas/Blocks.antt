@@ -14,6 +14,8 @@ from Rattle.core.specs.Numbers.Simd use HasBytes
 from Rattle.roarproof.specs.Format use all_le_bytes, le_bytes, runs_bytes
 from native.List use drop-drop, get_elem?, get_or, length-set, lengths, elements, set, take-add, take-append-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use drop-replicate, drop_left, length-append, length-replicate, replicate, take_left
+from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -117,3 +119,34 @@ pairs_step ps i j buf p found room h =
     ∙ append_assoc (flat (take i ps)) (take (2 * j) buf) (p.0 ∷ p.1 ∷ [])
     ∙ ap (λ l. flat (take i ps) ++ l)
         (sym (append_assoc (take (2 * j) buf) [ p.0 ] [ p.1 ]) ∙ sym right)
+
+-- Bitsets in place (`put_words`): a block of bytes stored over the first 64
+-- of the zeros that follow what is written.
+pub in_place : (old a bytes : List ℕ) (z p : ℕ) (w part : List ℕ)
+    → w ≡ old ++ (a ++ replicate z 0)
+    → p ≡ length old + length a
+    → part ≡ bytes ++ drop 64 (drop p w)
+    → take p w ++ part ≡ old ++ ((a ++ bytes) ++ replicate (z - 64) 0)
+in_place old a bytes z p w part wis pis nis =
+    let w2 : w ≡ (old ++ a) ++ replicate z 0 = wis ∙ sym (append_assoc old a (replicate z 0)) in
+    let p2 : p ≡ length (old ++ a) = pis ∙ sym (length-append old a) in
+    let t : take p w ≡ old ++ a =
+        ap (λ k. take k w) p2 ∙ ap (take (length (old ++ a))) w2 ∙ take_left (old ++ a) (replicate z 0) in
+    let d : drop p w ≡ replicate z 0 =
+        ap (λ k. drop k w) p2 ∙ ap (drop (length (old ++ a))) w2 ∙ drop_left (old ++ a) (replicate z 0) in
+    ap (λ l. l ++ part) t
+    ∙ ap (λ l. (old ++ a) ++ l)
+        (nis ∙ ap (λ l. bytes ++ drop 64 l) d ∙ ap (λ l. bytes ++ l) (drop-replicate 64 z 0))
+    ∙ append_assoc old a (bytes ++ replicate (z - 64) 0)
+    ∙ ap (λ l. old ++ l) (sym (append_assoc a bytes (replicate (z - 64) 0)))
+
+-- How long the output is while a bitset is stored in place.
+pub in_place_length : (old ws : List ℕ) (i z : ℕ) → i ≤ length ws
+    → length (old ++ (all_le_bytes 8 (take i ws) ++ replicate z 0)) ≡ length old + 8 * i + z
+in_place_length old ws i z le =
+    let a = length-append old (all_le_bytes 8 (take i ws) ++ replicate z 0) in
+    let b = length-append (all_le_bytes 8 (take i ws)) (replicate z 0) in
+    let c = length_all_le_bytes 8 (take i ws) in
+    let d = length-replicate {A = ℕ} z 0 in
+    let e : length (take i ws) ≡ i = grind (lengths, le) in
+    omega (a, b, c, d, e)

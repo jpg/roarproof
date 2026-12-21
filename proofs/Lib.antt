@@ -350,8 +350,8 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
 -- Task 06d: block writes
 pub mod BlockWrites
 pub from Rattle.roarproof.crate.proofs.BlockWrites use
-    serial-put_words-loop-i-init, serial-put_words-loop-i-preserved, serial-put_words-loop-i-2-preserved,
-    serial-put_words-returns,
+    serial-put_words-loop-i-init, serial-put_words-loop-i-preserved, serial-put_words-index-2-requires,
+    serial-put_words-copy_to_slice_unchecked-requires, serial-put_words-returns,
     serial-put_values-loop-i-init, serial-put_values-loop-i-preserved, serial-put_values-loop-i-2-preserved,
     serial-put_values-returns,
     serial-put_pairs-loop-n-init, serial-put_pairs-loop-j-init,

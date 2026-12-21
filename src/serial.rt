@@ -39,21 +39,20 @@ pub fn put_u64(out: &mut Vec<u8>, v: u64)
 // Block writers (task 06d): eight words or 32 values at a time, as one
 // vector's little-endian bytes, appended in one copy; the rest one by one.
 
-/// Appends each word in eight bytes.
+/// Appends a bitset's 1,024 words, eight bytes each: the output grows by
+/// 8,192 zeros, and each block of eight words is then stored in place.
 pub fn put_words(out: &mut Vec<u8>, words: &[u64])
+    requires { length words.now ≡ 1024 }
     ensures { out.new ≡ out.old ++ specs.all_le_bytes 8 words.now }
 {
-    let n = words.len();
+    let start = out.len();
+    out.extend_with_copies(0, 8192);
     let mut i = 0;
-    while i + 8 <= n {
+    while i < 1024 {
         let v: Simd<u64, 8> = unsafe { Simd::from_slice_unchecked(&words[i..]) };
         let b = v.to_le_bytes();
-        out.extend_from_bytes(b.as_array().as_slice());
+        unsafe { b.copy_to_slice_unchecked(&mut out[start + 8 * i..]) };
         i += 8;
-    }
-    while i < n {
-        put_u64(out, words[i]);
-        i += 1;
     }
 }
 

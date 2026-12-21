@@ -7,8 +7,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod BlockWrites ⦃this_target : ThisTarget⦄ where
 
 from Rattle.roarproof.crate.needs use
-    serial-put_words-loop-i-init-goal, serial-put_words-loop-i-preserved-goal,
-    serial-put_words-loop-i-2-preserved-goal, serial-put_words-returns-goal,
+    serial-put_words-loop-i-init-goal, serial-put_words-loop-i-preserved-goal, serial-put_words-index-2-requires-goal,
+    serial-put_words-copy_to_slice_unchecked-requires-goal, serial-put_words-returns-goal,
     serial-put_values-loop-i-init-goal, serial-put_values-loop-i-preserved-goal,
     serial-put_values-loop-i-2-preserved-goal, serial-put_values-returns-goal,
     serial-put_pairs-loop-n-init-goal, serial-put_pairs-loop-j-init-goal,
@@ -16,8 +16,9 @@ from Rattle.roarproof.crate.needs use
     serial-put_pairs-loop-i-preserved-goal, serial-put_pairs-returns-goal,
     run-impl-RunStore-write_to-returns-goal
 from Rattle.roarproof.specs.Lemmas.Blocks use
-    all_le_append, block_step, bytes_all, flat, flat_append, little_le, pairs_step, runs_flat
-from native.List use length-set, set
+    all_le_append, block_step, bytes_all, flat, flat_append, in_place, in_place_length, little_le, pairs_step, runs_flat
+from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes
+from native.List use length-drop, length-set, replicate, set, take-add
 from Rattle.roarproof.specs.Lemmas.Writers use all_le_end, all_le_snoc, all_le_step
 from Rattle.roarproof.specs.Format use all_le_bytes, container_bytes, le_bytes, runs_bytes
 from Rattle.core.specs.Numbers.Simd use HasBytes
@@ -31,42 +32,75 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub serial-put_words-loop-i-init {𝓁} : serial-put_words-loop-i-init-goal {𝓁}
-serial-put_words-loop-i-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
+serial-put_words-loop-i-init known = (omega, omega, known.len-start.ensures.value, known.extend_with_copies.ensures.value)
+
+-- The output while block `i / 8` is stored: what the invariant says it is.
+pub serial-put_words-index-2-requires {𝓁} : serial-put_words-index-2-requires-goal {𝓁}
+serial-put_words-index-2-requires known =
+    let inv = known.loop-i.invariant in
+    let len = in_place_length known.args.out.old known.args.words.now known.loop-i.i (8192 - 8 * known.loop-i.i)
+        (omega only (inv.0, known.requires)) in
+    let d : known.deref_mut.result.old ≡ known.loop-i.out = known.deref_mut.ensures.before in
+    omega only (ap length (d ∙ inv.3) ∙ len, inv.0, inv.2, known.len-start.ensures.value)
+
+pub serial-put_words-copy_to_slice_unchecked-requires {𝓁} : serial-put_words-copy_to_slice_unchecked-requires-goal {𝓁}
+serial-put_words-copy_to_slice_unchecked-requires known =
+    let inv = known.loop-i.invariant in
+    let p = known.len-start.result + 8 * known.loop-i.i in
+    let len = in_place_length known.args.out.old known.args.words.now known.loop-i.i (8192 - 8 * known.loop-i.i)
+        (omega only (inv.0, known.requires)) in
+    let d : known.deref_mut.result.old ≡ known.loop-i.out = known.deref_mut.ensures.before in
+    let part : known.index-2.result.old ≡ drop p known.deref_mut.result.old = known.index-2.ensures.value.0 in
+    let dl = length-drop p known.deref_mut.result.old in
+    omega only (ap length part ∙ dl, ap length (d ∙ inv.3) ∙ len, inv.0, inv.1, inv.2, known.len-start.ensures.value,
+        known.loop-i-test.is)
 
 pub serial-put_words-loop-i-preserved {𝓁} : serial-put_words-loop-i-preserved-goal {𝓁}
 serial-put_words-loop-i-preserved known =
     let ws = known.args.words.now in
+    let old = known.args.out.old in
     let i = known.loop-i.i in
     let inv = known.loop-i.invariant in
+    let p = known.len-start.result + 8 * i in
     let lanes = known.from_slice_unchecked-v.result in
-    let bytes = known.as_slice.result.now in
+    let b = known.to_le_bytes-b.result in
     let drop_is : known.index.result.now ≡ drop i ws = known.index.ensures.value in
     let lanes_is : lanes ≡ take 8 (drop i ws) = known.from_slice_unchecked-v.ensures.value ∙ ap (take 8) drop_is in
     let lanes_len : length lanes ≡ 8 = known.from_slice_unchecked-v.range-length in
-    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
-    let bytes_len : length bytes ≡ 8 * 8 = ap length be ∙ known.to_le_bytes-b.range-length in
-    let has : HasBytes 8 8 lanes bytes = subst (λ b. HasBytes 8 8 lanes b) (sym be) known.to_le_bytes-b.ensures.value in
-    let step = block_step 8 8 i known.args.out.old ws lanes bytes lanes_is lanes_len bytes_len has in
-    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
-    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.2 ∙ step
-      ∙ ap (λ k. known.args.out.old ++ all_le_bytes 8 (take k ws)) (sym known.i.is) )
-
-pub serial-put_words-loop-i-2-preserved {𝓁} : serial-put_words-loop-i-2-preserved-goal {𝓁}
-serial-put_words-loop-i-2-preserved known =
-    let ws = known.args.words.now in
-    let inv = known.loop-i-2.invariant in
-    let eq = known.put_u64.ensures.value
-        ∙ all_le_step 8 known.args.out.old ws known.loop-i-2.out known.loop-i-2.i known.element-words.value
-            known.element-words.is inv.2 in
-    ( omega only (known.i.is, known.loop-i-2-test.is, inv.1, known.len-n.ensures.value), inv.1
-    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 8 (take k ws)) (sym known.i.is) )
+    let b_is : b ≡ all_le_bytes 8 (take 8 (drop i ws)) =
+        bytes_all 8 lanes b (known.to_le_bytes-b.range-length ∙ ap (λ n. 8 * n) (sym lanes_len))
+          (subst (λ n. HasBytes 8 n lanes b) (sym lanes_len) known.to_le_bytes-b.ensures.value)
+        ∙ ap (all_le_bytes 8) lanes_is in
+    let d : known.deref_mut.result.old ≡ known.loop-i.out = known.deref_mut.ensures.before in
+    let a = all_le_bytes 8 (take i ws) in
+    let alen : length a ≡ 8 * i = length_all_le_bytes 8 (take i ws) ∙ ap (λ n. 8 * n) (grind (lengths, inv.0, known.requires)) in
+    let lends = known.index-2.ensures.value in
+    let part : known.index-2.result.new ≡ b ++ drop 64 (drop p known.loop-i.out) =
+        known.end-value ∙ known.copy_to_slice_unchecked.ensures.value
+        ∙ ap (λ l. b ++ drop 64 l) (lends.0 ∙ ap (drop p) d) in
+    let whole : known.borrow-deref_mut.new ≡ take p known.loop-i.out ++ known.index-2.result.new =
+        sym known.deref_mut.ensures.after ∙ lends.1 ∙ ap (λ l. take p l ++ known.index-2.result.new) d in
+    let placed = in_place old a b (8192 - 8 * i) p known.loop-i.out known.index-2.result.new inv.3
+        (omega only (inv.2, known.len-start.ensures.value, alen)) part in
+    ( omega only (known.i.is, known.loop-i-test.is, inv.1), omega only (known.i.is, inv.1), inv.2
+    , whole ∙ placed
+      ∙ ap (λ l. old ++ (l ++ replicate ((8192 - 8 * i) - 64) 0))
+          (ap (λ l. a ++ l) b_is ∙ sym (all_le_append 8 (take i ws) (take 8 (drop i ws))) ∙ ap (all_le_bytes 8) (sym (take-add i 8 ws)))
+      ∙ ap (λ m. old ++ (all_le_bytes 8 (take (i + 8) ws) ++ replicate m 0))
+          (let e : (8192 - 8 * i) - 64 ≡ 8192 - 8 * (i + 8) = omega in e)
+      ∙ ap (λ k. old ++ (all_le_bytes 8 (take k ws) ++ replicate (8192 - 8 * k) 0)) (sym known.i.is) )
 
 pub serial-put_words-returns {𝓁} : serial-put_words-returns-goal {𝓁}
+unfolding replicate
 serial-put_words-returns known =
-    let inv = known.loop-i-2.invariant in
-    known.end-out
-    ∙ all_le_end 8 known.args.out.old known.args.words.now known.loop-i-2.out known.loop-i-2.i
-        (omega only (known.loop-i-2-test.is, inv.1, known.len-n.ensures.value)) inv.2
+    let ws = known.args.words.now in
+    let inv = known.loop-i.invariant in
+    let done : known.loop-i.i ≡ 1024 = omega only (known.loop-i-test.is, inv.0) in
+    known.end-out ∙ inv.3
+    ∙ ap (λ k. known.args.out.old ++ (all_le_bytes 8 (take k ws) ++ replicate (8192 - 8 * k) 0)) done
+    ∙ ap (λ l. known.args.out.old ++ l)
+        (append-nil (all_le_bytes 8 (take 1024 ws))
+         ∙ ap (all_le_bytes 8) (take_of_length-le ws {i = 1024} (omega only (known.requires))))
 
 pub serial-put_values-loop-i-init {𝓁} : serial-put_values-loop-i-init-goal {𝓁}
 serial-put_values-loop-i-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
