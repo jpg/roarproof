@@ -14,7 +14,8 @@ ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_
 pub fn put_u16(out: &mut Vec<u8>, v: u16)
     ensures { out.new ≡ out.old ++ specs.le_bytes 2 v }
 {
-    out.extend_from_bytes(v.to_le_bytes().as_slice());
+    out.push((v % 256) as u8);
+    out.push(((v / 256) % 256) as u8);
 }
 
 /// Appends `v` in four bytes.

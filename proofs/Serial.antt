@@ -68,8 +68,9 @@ from std.Path use ap, subst, sym, ◌∙◌
 
 pub serial-put_u16-returns {𝓁} : serial-put_u16-returns-goal {𝓁}
 serial-put_u16-returns known =
-    known.extend_from_bytes.ensures.value
-    ∙ ap (λ l. known.args.out.old ++ l) (known.as_slice.ensures.value ∙ known.to_le_bytes.ensures.value)
+    known.push-2.ensures.value
+    ∙ ap (λ l. l ++ [ (known.args.v / 256) % 256 ]) known.push.ensures.value
+    ∙ append_assoc known.args.out.old [ known.args.v % 256 ] [ (known.args.v / 256) % 256 ]
 
 pub serial-put_u32-returns {𝓁} : serial-put_u32-returns-goal {𝓁}
 serial-put_u32-returns known =

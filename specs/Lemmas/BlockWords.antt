@@ -1,0 +1,62 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The encoder's bitsets built a word at a time (task 06d, `block_words` in
+-- src/encoder.rt): the word that holds the last ID is stored at each ID, and
+-- the words after it are still 0, so setting the next ID's bit in its word,
+-- the same one or a later, adds that ID.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, drop, eqb, false, leb, length, ltb, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.roarproof.specs.Containers use words_values
+from Rattle.roarproof.specs.Model use Ascending, add
+from Rattle.roarproof.specs.Lemmas.Bits use insert_bit
+from Rattle.roarproof.specs.Lemmas.Convert use take_add
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use get_elem?, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub at_set_same : (l : List ℕ) (k v : ℕ) → k < length l → get_elem? (set l k v) k ≡ Some v
+at_set_same [] k v h = absurd (omega h)
+at_set_same (x ∷ xs) zero v h = refl
+at_set_same (x ∷ xs) (suc k) v h = at_set_same xs k v (omega h)
+
+pub at_set_other : (l : List ℕ) (k q v : ℕ) → k ≢ q → get_elem? (set l k v) q ≡ get_elem? l q
+at_set_other [] k q v ne = refl
+at_set_other (x ∷ xs) zero zero v ne = absurd (ne refl)
+at_set_other (x ∷ xs) zero (suc q) v ne = refl
+at_set_other (x ∷ xs) (suc k) zero v ne = refl
+at_set_other (x ∷ xs) (suc k) (suc q) v ne = at_set_other xs k q v (λ e. ne (ap suc e))
+
+-- The word the next ID goes in: the word so far if it is the same one, else
+-- a later one, which is still 0.
+pub keep_found : (ws : List ℕ) (k cur acc : ℕ) → cur ≤ k → k < 1024
+    → get_elem? ws cur ≡ Some acc
+    → ((q : ℕ) → cur < q → q < 1024 → get_elem? ws q ≡ Some 0)
+    → get_elem? ws k ≡ Some (cond (eqb k cur) acc 0)
+keep_found ws k cur acc le lt here zeros =
+    let cases : (k ≡ cur) ⊎ (k ≢ cur) = omega in
+    elim cases [
+      inl e ↦
+        ap (get_elem? ws) e ∙ here ∙ ap (λ b. Some (cond b acc 0)) (sym ((eqb-eq-true_iff k cur).1 e))
+    | inr ne ↦
+        zeros k (omega (le, ne)) lt ∙ ap (λ b. Some (cond b acc 0)) (sym ((eqb-eq-false_iff k cur).1 ne))
+    ]
+
+-- One more ID, `x`, the `t`-th of `L`: its bit set in its word adds it.
+pub word_step : (ws L : List ℕ) (t x w : ℕ)
+    → length ws ≡ 1024 → x < 65536 → Ascending L → get_elem? L t ≡ Some x
+    → get_elem? ws (x / 64) ≡ Some w
+    → words_values 0 ws ≡ take t L
+    → words_values 0 (set ws (x / 64) (bit_or w (2 ^ (x % 64)))) ≡ take (t + 1) L
+word_step ws L t x w len lt asc found here h =
+    insert_bit ws x w len lt here ∙ ap (add x) h ∙ take_add L t x asc found
+    ∙ ap (λ k. take k L) (let e : suc t ≡ t + 1 = omega in e)
+
+-- The words start at 0.
+pub at_replicate : (n q : ℕ) → q < n → get_elem? {A = ℕ} (replicate n 0) q ≡ Some 0
+unfolding replicate
+at_replicate zero q h = absurd (omega h)
+at_replicate (suc n) zero h = refl
+at_replicate (suc n) (suc q) h = at_replicate n q (omega h)

@@ -12,7 +12,6 @@
 
 use std::vec::Vec;
 
-use crate::bitset::BitsetStore;
 use crate::serial::{put_u16, put_u32};
 
 ghost { from Rattle.roarproof.specs.Encoder use info, layout, kind_cr, size_cr, picks_cr, PlanOk };
@@ -317,15 +316,41 @@ fn write_block(out: &mut Vec<u8>, block: &[u32], kind: bool, r: usize)
             t += 1;
         }
     } else {
-        let mut st = BitsetStore::new();
-        let mut t = 0;
-        while t < c {
-            st.insert((block[t] % 65536) as u16);
-            t += 1;
-        }
-        st.check();
-        st.write_to(out);
+        let words = block_words(block);
+        crate::serial::put_words(out, &words);
     }
+}
+
+/// `a` if `same`, else 0.
+#[total]
+fn keep_if(same: bool, a: u64) -> u64
+    ensures { result ≡ cond same a 0 }
+{
+    if same { a } else { 0 }
+}
+
+/// The bitset of a block (task 06d), built from its IDs a word at a time:
+/// `acc` is the word that holds the last ID, `cur` its index, and it is
+/// stored at each ID, so no word is read back and no branch waits on the
+/// next ID's word. The IDs increase, so a new word starts from 0.
+fn block_words(block: &[u32]) -> [u64; 1024]
+    requires { specs.WellFormed 65536 (specs.low_parts block.now) }
+    ensures { result ≡ specs.to_bitset (specs.low_parts block.now) }
+{
+    let c = block.len();
+    let mut words = [0u64; 1024];
+    let mut cur: usize = 0;
+    let mut acc: u64 = 0;
+    let mut t = 0;
+    while t < c {
+        let low = (block[t] % 65536) as u16;
+        let k = (low / 64) as usize;
+        acc = keep_if(k == cur, acc) | crate::bitset::bit(low % 64);
+        cur = k;
+        words[k] = acc;
+        t += 1;
+    }
+    words
 }
 
 /// Appends the containers, one after the other.
