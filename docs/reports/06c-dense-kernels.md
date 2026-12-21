@@ -23,7 +23,13 @@ Branch `agent/06c-dense-kernels-20261221T012420Z`, from `cdd69e5` (main, with
   166 (12%), and 3× AVX-512's and Go's `vpopcntq`/cached counts (61–66).
 - Synthetic row (256 pairs): fastest of every library and build on all four
   materializing operations (1.00×); 1.15–1.18× on `and` count.
-- No `asm fn` (Part 3); see [Part 3](#part-3-asm-fn).
+- Part 3: no AVX2 `asm fn` (by the 10% rule, `Simd` is enough). The optional
+  AVX-512 one is done: `kernels::and_count_v4`, an `asm fn` with `vpandq` +
+  `vpopcntq`, its machine code proved against `and_count`'s contract
+  (`proofs/CountV4.antt`). It runs in a separate build, `//:roarproof.avx512`,
+  where the hot `and` count drops from 186 to 73 ns (CRoaring default: 61) and
+  the synthetic one to 452 (CRoaring default: 446). See
+  [Part 3](#part-3-asm-fn).
 
 ## What is proven
 
@@ -46,9 +52,27 @@ warm //:roarproof`). It covers:
 - `kernels::and_count`:
   `result ≡ length (words_values 0 (zip_words bit_and a.now b.now))`. It has
   no `&mut`.
+- `kernels::and_count_v4` (`asm fn`, for
+  `x86-64-v4+vbmi2+vnni+vpopcntdq`): its 19 instructions of machine code
+  (`vpxorq`, then a loop of `vmovdqu64`, `vpandq`, `vpopcntq`, `vpaddq` over
+  eight words a step, 128 steps, then the eight lane sums are added) return
+  in `eax` the same `length (words_values 0 (zip_words bit_and a b))`, for
+  every two 1,024-word inputs. The proof
+  (`kernels-and_count_v4-asm-by_hand`, `proofs/CountV4.antt`) is a loop
+  invariant on the turn number `m`: `rax ≡ 8 m`, and lane `k` of `zmm1`
+  holds `S k m`, the count of set bits of words `8 j + k`, `j < m`. The
+  final adds are `reduce`. Its reference body is `and_count(a, b)`, which is
+  what runs in every other build.
 - `BitsetStore::and`, `or`, `xor`, `andnot`, `and_len`: their unchanged task
   04/06a contracts, now through the kernels (`proofs/Words.antt`,
-  `proofs/AndLen.antt`).
+  `proofs/AndLen.antt`). `and_len` calls `and_count_v4`.
+
+`bazel build //:roarproof.avx512` exits 0 too (warm, 29 s;
+`infra/scripts/measure.sh warm //:roarproof.avx512`). That is the same
+library built for `x86-64-v4+vbmi2+vnni+vpopcntdq`, where the machine code
+runs. Its verdict says it applies to that processor only. `bazel build //...`
+also exits 0 (the `.avx512` targets are `manual`), with a note that in those
+builds `and_count_v4`'s body runs and not its machine code.
 
 The kernels take slices and `requires` that each has 1,024 words. Each callee
 is `pub(crate)`, and its only callers are `BitsetStore`'s methods, which prove
@@ -130,7 +154,39 @@ includes its walk over keys; at the bitmap level ours is 186 (12%). An AVX2
 `asm fn` would use the same CSA method, so it could gain at most the
 bitmap-level overhead, not the kernel's time. So I did not write one.
 
-<!-- AVX-512: filled in below if attempted -->
+**AVX-512 (optional part): done, for the count.** The count was where we
+trailed, by 3× to CRoaring default's `vpopcntq` loop. `kernels::and_count_v4`
+is that loop as an `asm fn`: AND eight words (`vpandq` with a memory
+operand), `vpopcntq`, add into eight lane sums, then add the lanes. Its
+`for` processor is `x86-64-v4+vbmi2+vnni+vpopcntdq`. The new library target
+`//:roarproof.avx512` and the harness
+`//experiments/bench/roarproof:bench_roarproof.avx512` are built with that
+processor (both `manual`). Every other build runs its proved reference body,
+`and_count`. So the default build's numbers in Part 4 are unchanged.
+
+Dense workload, `bench_roarproof.avx512 suite DIR dense 7`
+(`docs/bench/results-06c/roarproof-avx512.txt`), against CRoaring default
+from the same session:
+
+| ns per pair | `and` | `and` count | `or` | `xor` | `andnot` |
+|---|---|---|---|---|---|
+| Hot, roarproof `Simd` (x86-64-v3) | 250 | 186 | 251 | 240–252 | 241–253 |
+| **Hot, roarproof.avx512** | 254 | **73.1** | 239 | 239 | 239 |
+| Hot, CRoaring default (AVX-512) | 272 | 61.2 | 237 | 234 | 235 |
+| Synthetic, roarproof `Simd` | 830 | 513–520 | 825 | 826 | 827 |
+| **Synthetic, roarproof.avx512** | 835 | **452** | 832 | 841 | 833 |
+| Synthetic, CRoaring default | 2649 | 446 | 2580 | 2573 | 2573 |
+
+- The hot count is 2.5× faster than our `Simd` one. It still trails CRoaring
+  default by about 12 ns (1.20×). I did not profile where those go. The
+  candidates are our single accumulator (one serial `vpaddq` chain of 128
+  adds), the bitmap walk around the call, and running unpinned. Unrolling by
+  two with two accumulators is a cheap try (one more sum in the invariant).
+- Synthetic: 1.01× CRoaring default, and level with Go (452). The count is
+  memory-bound here, so every `vpopcntq` library lands at 441–452.
+- The materializing operations are the same `Simd` kernels in both builds,
+  and within noise (239–254 against 240–253 hot).
+- Result checks against CRoaring default and Go: 30 pairs, 0 mismatches.
 
 ## Part 4: the tables
 
@@ -156,7 +212,8 @@ Hot (one pair, in cache: the kernel comparison):
 | roaring-rs, x86-64-v3 | 339 | 214 | 342 | 337 | 337 |
 | Go | 1114 | 66.4 | 1040 | 1116 | 1108 |
 | Go, `GOAMD64=v3` | 1034 | 63.8 | 1022 | 1054 | 1061 |
-| roarproof ÷ fastest | 0.92× | 3.0× | 1.06× | 1.02–1.07× | 1.03–1.08× |
+| roarproof.avx512 (Part 3) | 254 | 73.1 | 239 | 239 | 239 |
+| roarproof (x86-64-v3) ÷ fastest | 1.00× | 3.0× | 1.06× | 1.02–1.07× | 1.03–1.08× |
 
 Synthetic (256 pairs of bitsets, dense1 × dense2):
 
@@ -172,7 +229,8 @@ Synthetic (256 pairs of bitsets, dense1 × dense2):
 | roaring-rs, x86-64-v3 | 2180 | 451 | 2180 | 2185 | 2183 |
 | Go | 1516 | 452 | 1274 | 1504 | 1526 |
 | Go, `GOAMD64=v3` | 1521 | 449 | 1284 | 1484 | 1465 |
-| roarproof ÷ fastest | 1.00× | 1.15–1.18× | 1.00× | 1.00× | 1.00× |
+| roarproof.avx512 (Part 3) | 835 | 452 | 832 | 841 | 833 |
+| roarproof (x86-64-v3) ÷ fastest | 1.00× | 1.15–1.18× | 1.00× | 1.00× | 1.00× |
 
 Result checks: 360 pairs of implementations compared, 0 mismatches
 (`tables.md`). roaring-rs reports `fearless_simd` level AVX-512 in both builds;
@@ -188,15 +246,16 @@ Where we match, beat or trail, and why:
   new `Vec` (about 36 ns) costs about what that saves it.
 - **Hot count: we trail.** Ours counts at 172 ns in the kernel, plus about 14
   ns of bitmap walk. CRoaring AVX2 takes 166 with the same method. AVX-512
-  CRoaring and Go take about 61–66: `vpopcntq` for CRoaring. Only an AVX-512
-  kernel could close that gap (see Part 3).
+  CRoaring and Go take about 61–66: `vpopcntq` for CRoaring. The AVX-512
+  `asm fn` closes most of that gap (73 ns, Part 3).
 - **Synthetic, materializing: every library pays for memory here,** not the
   kernel: 256 results of 8 KiB each. We are level with AVX2 CRoaring and
   fastest overall, since glibc's `malloc` returns each 8 KiB result to the
   kernel for CRoaring default and roaring-rs (06a's finding; Rattle's
   allocator is its own).
 - **Synthetic count: we trail by 15–18%,** to the libraries that count with
-  `vpopcntq` (CRoaring default, roaring-rs v3) and to Go.
+  `vpopcntq` (CRoaring default, roaring-rs v3) and to Go. The `.avx512` build
+  gets to 1.01×.
 
 ## What each kernel's proof cost
 
@@ -211,12 +270,23 @@ Where we match, beat or trail, and why:
 | `and_get` + `and_count` (`zc`, `advance_count`, answers) | about 95 |
 | Invariants (`proofs/Invariants.antt`): one line each | 5 records |
 | `BitsetStore` answers, replacing the old loops' (`Words.antt` 216 → 101 lines, `AndLen.antt` −60) | net −175 |
+| `and_count_v4` `asm fn` (`src/kernels.rt`, with contract and reference) | 48 |
+| `proofs/CountV4.antt`: lane sums `S`, `T`, `step_eq` (one turn's `vpandq`+`vpopcntq` lanes), `reduce` (the final adds), the `Progress` invariant, `by_turns`, `exit` | 335 |
+| `and_count` made `#[total]` (needed by the `asm fn` reference): a loop measure in Invariants | 1 |
 
 The first kernel (`and_words`) took most of the time: about 20 proof runs to
 find the CSA lemma (`co3`, by induction on the bit position with the
 `*_step` and `*-div-two-pow` lemmas of `native.Bits`) and the store lemma
 (`put`, with `take`/`drop` lemmas). The three other materializing kernels
 were the same proof with a different `g`; each passed on its first full trial.
+
+The `asm fn` took about 18 trials, from 02:11 to 02:25 by the commit times. The arithmetic
+(`S`, `step_eq`, `reduce`) went quickly. The time went into the
+`RattleAssembly` proof style. The loop's exit state has to be named by a
+label (`label finish` in the machine code, and `exit : … → From this finish
+s c`), because the `_` states in a branch unify against a rigid `From`, not
+against a computed `Block`. Also, `m + 1` does not reduce to `suc m` inside
+`S`, so `S_suc`/`T_suc` go through `ap`.
 
 ## Would other loops gain from this?
 
@@ -239,23 +309,34 @@ were the same proof with a different `g`; each passed on its first full trial.
 
 ## Open goals and blockers
 
-None in the verdict: `bazel build //:roarproof` exits 0.
+None in the verdict: `bazel build //:roarproof` and `bazel build
+//:roarproof.avx512` exit 0. No `unproved`, `axioms` or `proved = False`
+were added.
+
+- The `.avx512` verdict holds only for `x86-64-v4+vbmi2+vnni+vpopcntdq`
+  (Rattle's processor name, which includes VBMI2 and VNNI). A CPU with
+  `vpopcntdq` but without those isn't covered by it.
 
 - `taskset` was refused, so our harness runs unpinned (as in 06a).
 - `git -C DIR …` was refused; plain `git` from the repo worked.
 
 ## Time and proof runs
 
-- Wall clock: 01:24–(see end) UTC, 2026-12-21.
-- Proof runs: about 32 `roarproof.dev` trials (`--only kernels…`,
-  `--only bitset-impl-BitsetStore…`), each 5–30 s warm, and 5 verdict builds
-  (`//:roarproof`, about 28 s warm, 6 s when nothing changed; or through
-  `//experiments/kernels:profile_kernels`, which depends on it).
+- Wall clock: 01:24–02:31 UTC, 2026-12-21, about 1 h 7 min of the 6 h.
+- Proof runs: about 50 `roarproof.dev` trials (`--only kernels…`,
+  `--only bitset-impl-BitsetStore…`), each 5–30 s warm (a typical one is
+  about 15 s), and about 9 verdict builds (`//:roarproof` and
+  `//:roarproof.avx512`, about 28–29 s warm, 6 s when nothing changed; or
+  through `//experiments/kernels:profile_kernels`, which depends on it), plus
+  one `bazel build //...` (8 s, cached).
 
 ## What the next run should do first
 
-1. If the count matters, an AVX-512 `asm fn` for `and_count` with
-   `vpopcntq`, in a separate x86-64-v4 build of roarproof.
+1. Decide whether `//:roarproof.avx512` should be a supported build (in CI,
+   in the bench protocol beside CRoaring default) or stay `manual`. If it
+   stays, try two accumulators in `and_count_v4` for the last 12 ns hot.
+   `proofs/CountV4.antt`'s `Progress` record is the template for any other
+   `asm fn` loop.
 2. `run_count` on bitsets through the same CSA count.
 3. Ask upstream for a verified way to build a `Vec` from a kernel without
    zeroing it (about 15% of each materializing op here).
