@@ -44,6 +44,9 @@ from native.Bits use test_bit, test_bit-bit_and
 from native.List use drop_of_length-le, get_elem?, length-append, take_of_length-le
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
+-- Task 06g: the walk gallops.
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.roarproof.specs.Lemmas.Bitmap use keys_at
 
 -- Lists
 
@@ -489,6 +492,44 @@ rest_right A B i j ev ev2 okA okB fa fb lt =
     ap (λ R. and (bitmap_values (drop i A)) (bitmap_values R)) dn
     ∙ split_right_and (drop i A) (drop (j + 1) B) ev2.0 ev2.1 (ok_suffix i A okA) okb (below_at A i ev ev2.0 okA fa lt)
 
+-- Task 06g: the walk gallops, so it passes over several keys at once, each
+-- below the other side's next key.
+skip_left : (A B : Bitmap) (j : ℕ) (ev2 : ℕ × Container) → BitmapOk A → BitmapOk B → get_elem? B j ≡ Some ev2
+    → (n i : ℕ) → i + n ≤ length A
+    → ((k v : ℕ) → i ≤ k → k < i + n → get_elem? (keys A) k ≡ Some v → v < ev2.0)
+    → Rest A B i j ≡ Rest A B (i + n) j
+skip_left A B j ev2 okA okB fb zero i le below =
+    let e : i ≡ i + zero = omega in
+    ap (λ x. Rest A B x j) e
+skip_left A B j ev2 okA okB fb (suc n) i le below =
+    let h = has_some A i (omega only (le)) in
+    let ev = h.0 in
+    let fa : get_elem? A i ≡ Some ev = h.1 in
+    let lt : ev.0 < ev2.0 = below i ev.0 (omega) (omega) (keys_at A i ev fa) in
+    let e : i + 1 + n ≡ i + suc n = omega in
+    rest_left A B i j ev ev2 okA okB fa fb lt
+    ∙ skip_left A B j ev2 okA okB fb n (i + 1) (omega only (le))
+        (λ k v h1 h2 g. below k v (omega only (h1)) (omega only (h2)) g)
+    ∙ ap (λ x. Rest A B x j) e
+
+skip_right : (A B : Bitmap) (i : ℕ) (ev : ℕ × Container) → BitmapOk A → BitmapOk B → get_elem? A i ≡ Some ev
+    → (n j : ℕ) → j + n ≤ length B
+    → ((k v : ℕ) → j ≤ k → k < j + n → get_elem? (keys B) k ≡ Some v → v < ev.0)
+    → Rest A B i j ≡ Rest A B i (j + n)
+skip_right A B i ev okA okB fa zero j le below =
+    let e : j ≡ j + zero = omega in
+    ap (λ y. Rest A B i y) e
+skip_right A B i ev okA okB fa (suc n) j le below =
+    let h = has_some B j (omega only (le)) in
+    let ev2 = h.0 in
+    let fb : get_elem? B j ≡ Some ev2 = h.1 in
+    let lt : ev2.0 < ev.0 = below j ev2.0 (omega) (omega) (keys_at B j ev2 fb) in
+    let e : j + 1 + n ≡ j + suc n = omega in
+    rest_right A B i j ev ev2 okA okB fa fb lt
+    ∙ skip_right A B i ev okA okB fa n (j + 1) (omega only (le))
+        (λ k v h1 h2 g. below k v (omega only (h1)) (omega only (h2)) g)
+    ∙ ap (λ y. Rest A B i y) e
+
 rest_both : (A B : Bitmap) (i j : ℕ) (ev ev2 : ℕ × Container) → BitmapOk A → BitmapOk B
     → get_elem? A i ≡ Some ev → get_elem? B j ≡ Some ev2 → ev.0 ≡ ev2.0
     → length (Rest A B i j) ≡ length (and (values ev.1) (values ev2.1)) + length (Rest A B (i + 1) (j + 1))
@@ -528,16 +569,34 @@ bitmap-impl-RoaringBitmap-and_len-loop-i-preserved known =
     let hj : j < length B = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
     elim known.if-ka-kb.branch [
       inl way ↦
-        let r = rest_left A B i j ev ev2 okA okB fa fb way.if-ka-kb.is in
-        move3 P known.if-ka-kb.total total known.if-ka-kb.i (i + 1) known.if-ka-kb.j j
-          way.total-is (way.i-is ∙ way.i.is) way.j-is
-          (omega only (hi), inv.1, omega only (inv.2), omega only (inv.3, ap length r))
+        let i' = way.advance-i.result in
+        let adv = way.advance-i.ensures in
+        let la : length known.args.self.now ≡ length A = ap length known.fields_of-self.is in
+        let ks : keys known.args.self.now ≡ keys A = ap keys known.fields_of-self.is in
+        let e : i + 1 + (i' - (i + 1)) ≡ i' = omega only (adv.bound) in
+        let r = rest_left A B i j ev ev2 okA okB fa fb way.if-ka-kb.is
+            ∙ skip_left A B j ev2 okA okB fb (i' - (i + 1)) (i + 1) (omega only (adv.bound, la))
+                (λ k v h1 h2 g. adv.below k v h1 (omega only (h1, h2))
+                  (subst (λ l. get_elem? l k ≡ Some v) (sym ks) g))
+            ∙ ap (λ x. Rest A B x j) e in
+        move3 P known.if-ka-kb.total total known.if-ka-kb.i i' known.if-ka-kb.j j
+          way.total-is way.i-is way.j-is
+          (omega only (adv.bound, la), inv.1, omega only (inv.2, adv.bound), omega only (inv.3, ap length r))
     | inr way ↦ elim way.if-kb-ka.branch [
         inl w2 ↦
-          let r = rest_right A B i j ev ev2 okA okB fa fb w2.if-kb-ka.is in
-          move3 P known.if-ka-kb.total total known.if-ka-kb.i i known.if-ka-kb.j (j + 1)
-            (way.total-is ∙ w2.total-is) (way.i-is ∙ w2.i-is) (way.j-is ∙ w2.j-is ∙ w2.j.is)
-            (inv.0, omega only (hj), inv.2, omega only (inv.3, ap length r))
+          let j' = w2.advance-j.result in
+          let adv = w2.advance-j.ensures in
+          let lb : length known.args.other.now ≡ length B = ap length known.fields_of-other.is in
+          let ks : keys known.args.other.now ≡ keys B = ap keys known.fields_of-other.is in
+          let e : j + 1 + (j' - (j + 1)) ≡ j' = omega only (adv.bound) in
+          let r = rest_right A B i j ev ev2 okA okB fa fb w2.if-kb-ka.is
+              ∙ skip_right A B i ev okA okB fa (j' - (j + 1)) (j + 1) (omega only (adv.bound, lb))
+                  (λ k v h1 h2 g. adv.below k v h1 (omega only (h1, h2))
+                    (subst (λ l. get_elem? l k ≡ Some v) (sym ks) g))
+              ∙ ap (λ y. Rest A B i y) e in
+          move3 P known.if-ka-kb.total total known.if-ka-kb.i i known.if-ka-kb.j j'
+            (way.total-is ∙ w2.total-is) (way.i-is ∙ w2.i-is) (way.j-is ∙ w2.j-is)
+            (inv.0, omega only (adv.bound, lb), inv.2, omega only (inv.3, ap length r))
       | inr w2 ↦
           let ev3 = w2.element-value-3.value in
           let ev4 = w2.element-value-4.value in

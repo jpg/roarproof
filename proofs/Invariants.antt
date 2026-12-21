@@ -82,6 +82,8 @@ from Rattle.roarproof.crate.given use
     array_kernels-or-given
 from native.Bits use test_bit
 from native.List use get_or
+-- Task 06g: what the other libraries do.
+from Rattle.roarproof.crate.given use bitmap-impl-RoaringBitmap-advance-given
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -953,4 +955,16 @@ array_kernels-or = record {
   walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
       × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
       × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+}
+
+-- Task 06g: galloping over the keys (`RoaringBitmap::advance`). The key at
+-- `lo` is below the one searched for, and so, the keys being ascending, are
+-- all those before it.
+abbrev pub bitmap-impl-RoaringBitmap-advance {𝓁} : bitmap-impl-RoaringBitmap-advance-given {𝓁, _}
+bitmap-impl-RoaringBitmap-advance = record {
+  gallop = λ now. (now.i ≤ now.lo) × (now.lo < now.n) × (now.n ≡ length now.fields_of-self.entries)
+      × (now.n ≤ 65536) × (1 ≤ now.step) × (now.step ≤ 131072)
+      × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
+  bisect = λ now. (now.i ≤ now.lo) × (now.lo < now.hi) × (now.hi ≤ now.n) × (now.n ≡ length now.fields_of-self.entries)
+      × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
 }

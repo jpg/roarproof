@@ -248,8 +248,44 @@ impl RoaringBitmap {
         RoaringBitmap { entries: out }
     }
 
+    /// The first position from `i` on whose key is at least `key`, or the
+    /// number of containers: by galloping (1, 2, 4, ... ahead), then a
+    /// binary search in the last step. CRoaring (`ra_advance_until`) and
+    /// Roaring for Go (`advanceUntil`) walk the keys this way; this is the
+    /// technique, not their text.
+    fn advance(&self, key: u16, i: usize) -> usize
+        requires { i ≤ length self.now }
+        ensures bound { (i ≤ result) × (result ≤ length self.now) }
+        ensures below { (k v : ℕ) → i ≤ k → k < result → get_elem? (specs.keys self.now) k ≡ Some v → v < key }
+    {
+        let n = self.count();
+        if i >= n {
+            return i;
+        }
+        if self.entries[i].0 >= key {
+            return i;
+        }
+        let mut lo = i;
+        let mut step: usize = 1;
+        'gallop: while step < n - lo && self.entries[lo + step].0 < key {
+            lo += step;
+            step = 2 * step;
+        }
+        let mut hi = if step < n - lo { lo + step } else { n };
+        'bisect: while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.entries[mid].0 < key {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        hi
+    }
+
     /// How many values both bitmaps hold, counted container by container
-    /// without building the intersection: it allocates nothing.
+    /// without building the intersection: it allocates nothing. When one
+    /// side's key is behind, it gallops to the other's (`advance`).
     pub fn and_len(&self, other: &RoaringBitmap) -> u64
         ensures { result ≡ length (specs.and (specs.bitmap_values self.now) (specs.bitmap_values other.now)) }
     {
@@ -262,9 +298,9 @@ impl RoaringBitmap {
             let ka = self.entries[i].0;
             let kb = other.entries[j].0;
             if ka < kb {
-                i += 1;
+                i = self.advance(kb, i + 1);
             } else if kb < ka {
-                j += 1;
+                j = other.advance(ka, j + 1);
             } else {
                 let c = self.entries[i].1.and_len(&other.entries[j].1);
                 total += c as u64;

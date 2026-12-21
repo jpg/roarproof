@@ -405,6 +405,10 @@ pub from Rattle.roarproof.crate.proofs.Decode use
     bitset-impl-BitsetStore-to_vec-loop-w-init, bitset-impl-BitsetStore-to_vec-cast-base-2,
     bitset-impl-BitsetStore-to_vec-loop-w-preserved, bitset-impl-BitsetStore-to_vec-loop-i-preserved,
     bitset-impl-BitsetStore-to_vec-returns
+pub mod Walk
+pub from Rattle.roarproof.crate.proofs.Walk use
+    bitmap-impl-RoaringBitmap-advance-gallop-init, bitmap-impl-RoaringBitmap-advance-gallop-preserved,
+    bitmap-impl-RoaringBitmap-advance-bisect-preserved, bitmap-impl-RoaringBitmap-advance-returns-clause-below
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
