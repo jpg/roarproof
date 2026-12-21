@@ -1,0 +1,421 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the gallops of src/array_kernels.rt (task 06e): `probe` and
+-- `gallop` find where a value goes from a position on, and the gallop kernels
+-- (`and_gallop`, `and_len_gallop`, `andnot_gallop`, `andnot_skip`) are the
+-- merges of Merge.antt with a run of merge steps done by one gallop.
+from RattleGenerated.Prelude use ThisTarget
+mod Gallop ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take,
+    true, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    array_kernels-probe-returns-then-x-b-clause-above-goal, array_kernels-probe-probe-preserved-goal,
+    array_kernels-gallop-bisect-preserved-goal,
+    array_kernels-and_gallop-walk-preserved-goal, array_kernels-and_gallop-returns-clause-values-goal,
+    array_kernels-and_gallop-returns-clause-flipped-goal, array_kernels-and_gallop-returns-clause-sorted-goal,
+    array_kernels-and_len_gallop-walk-preserved-goal, array_kernels-and_len_gallop-returns-clause-values-goal,
+    array_kernels-and_len_gallop-returns-clause-flipped-goal,
+    array_kernels-andnot_gallop-walk-preserved-goal, array_kernels-andnot_gallop-returns-clause-values-goal,
+    array_kernels-andnot_gallop-returns-clause-sorted-goal,
+    array_kernels-andnot_skip-walk-preserved-goal, array_kernels-andnot_skip-returns-clause-values-goal,
+    array_kernels-andnot_skip-returns-clause-sorted-goal
+from Rattle.roarproof.specs.Model use Ascending, and, andnot
+from Rattle.roarproof.specs.Lemmas.Merge use asc_and, asc_andnot
+from Rattle.roarproof.specs.Lemmas.FastPaths use and_comm
+from Rattle.roarproof.specs.Lemmas.MergeAt use
+    and_done_at, and_eq_at, and_gt_at, and_lt_at,
+    andnot_done_at, andnot_eq_at, andnot_gt_at, andnot_lt_at, andnot_tail_at
+from Rattle.roarproof.crate.proofs.ArrayKernels use asc_get, got, left_alone, out_end, out_keep, out_skip
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop-take, get_elem?, get_elem?-eq-get_or, get_or
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Runs of merge steps
+
+-- Values of `b` below the value at `a[i]` are passed over, one merge step
+-- each.
+pub and_pass : (a b : List ℕ) (i j d x : ℕ) → Ascending a → Ascending b → get_elem? a i ≡ Some x
+    → j + d ≤ length b → ((t : ℕ) → j ≤ t → t < j + d → get_or b t 0 < x)
+    → and (drop i a) (drop j b) ≡ and (drop i a) (drop (j + d) b)
+and_pass a b i j zero x ha hb fx le h =
+    let e : j ≡ j + zero = omega in
+    ap (λ q. and (drop i a) (drop q b)) e
+and_pass a b i j (suc d) x ha hb fx le h =
+    let fy = get_elem?-eq-get_or b 0 {n = j} (omega only (le)) in
+    let step = and_gt_at a b i j x (get_or b j 0) ha hb fx fy (h j (omega) (omega)) in
+    let ih = and_pass a b i (j + 1) d x ha hb fx (omega only (le)) (λ t lo hi. h t (omega only (lo)) (omega only (hi))) in
+    let e : j + 1 + d ≡ j + suc d = omega in
+    step ∙ ih ∙ ap (λ q. and (drop i a) (drop q b)) e
+
+pub and_pass_to : (a b : List ℕ) (i j r x : ℕ) → Ascending a → Ascending b → get_elem? a i ≡ Some x
+    → j ≤ r → r ≤ length b → ((t : ℕ) → j ≤ t → t < r → get_or b t 0 < x)
+    → and (drop i a) (drop j b) ≡ and (drop i a) (drop r b)
+and_pass_to a b i j r x ha hb fx lo hi h =
+    let e : j + (r - j) ≡ r = omega only (lo) in
+    and_pass a b i j (r - j) x ha hb fx (omega only (lo, hi)) (λ t l u. h t l (omega only (u, lo)))
+    ∙ ap (λ q. and (drop i a) (drop q b)) e
+
+pub andnot_pass : (a b : List ℕ) (i j d x : ℕ) → Ascending a → Ascending b → get_elem? a i ≡ Some x
+    → j + d ≤ length b → ((t : ℕ) → j ≤ t → t < j + d → get_or b t 0 < x)
+    → andnot (drop i a) (drop j b) ≡ andnot (drop i a) (drop (j + d) b)
+andnot_pass a b i j zero x ha hb fx le h =
+    let e : j ≡ j + zero = omega in
+    ap (λ q. andnot (drop i a) (drop q b)) e
+andnot_pass a b i j (suc d) x ha hb fx le h =
+    let fy = get_elem?-eq-get_or b 0 {n = j} (omega only (le)) in
+    let step = andnot_gt_at a b i j x (get_or b j 0) ha hb fx fy (h j (omega) (omega)) in
+    let ih = andnot_pass a b i (j + 1) d x ha hb fx (omega only (le)) (λ t lo hi. h t (omega only (lo)) (omega only (hi))) in
+    let e : j + 1 + d ≡ j + suc d = omega in
+    step ∙ ih ∙ ap (λ q. andnot (drop i a) (drop q b)) e
+
+pub andnot_pass_to : (a b : List ℕ) (i j r x : ℕ) → Ascending a → Ascending b → get_elem? a i ≡ Some x
+    → j ≤ r → r ≤ length b → ((t : ℕ) → j ≤ t → t < r → get_or b t 0 < x)
+    → andnot (drop i a) (drop j b) ≡ andnot (drop i a) (drop r b)
+andnot_pass_to a b i j r x ha hb fx lo hi h =
+    let e : j + (r - j) ≡ r = omega only (lo) in
+    andnot_pass a b i j (r - j) x ha hb fx (omega only (lo, hi)) (λ t l u. h t l (omega only (u, lo)))
+    ∙ ap (λ q. andnot (drop i a) (drop q b)) e
+
+-- Values of `a` below the value at `b[t]` are kept, one merge step each.
+pub andnot_keep : (a b : List ℕ) (i t d y : ℕ) → Ascending a → Ascending b → get_elem? b t ≡ Some y
+    → i + d ≤ length a → ((s : ℕ) → i ≤ s → s < i + d → get_or a s 0 < y)
+    → andnot (drop i a) (drop t b) ≡ take d (drop i a) ++ andnot (drop (i + d) a) (drop t b)
+andnot_keep a b i t zero y ha hb fy le h =
+    let e : i ≡ i + zero = omega in
+    ap (λ q. andnot (drop q a) (drop t b)) e
+andnot_keep a b i t (suc d) y ha hb fy le h =
+    let fx = get_elem?-eq-get_or a 0 {n = i} (omega only (le)) in
+    let v = get_or a i 0 in
+    let step = andnot_lt_at a b i t v y ha hb fx fy (h i (omega) (omega)) in
+    let ih = andnot_keep a b (i + 1) t d y ha hb fy (omega only (le)) (λ s lo hi. h s (omega only (lo)) (omega only (hi))) in
+    let e : i + 1 + d ≡ i + suc d = omega in
+    rw (step, ih, drop_next a i fx) (ap (λ q. v ∷ (take d (drop (i + 1) a) ++ andnot (drop q a) (drop t b))) e)
+
+pub andnot_keep_to : (a b : List ℕ) (i t p y : ℕ) → Ascending a → Ascending b → get_elem? b t ≡ Some y
+    → i ≤ p → p ≤ length a → ((s : ℕ) → i ≤ s → s < p → get_or a s 0 < y)
+    → andnot (drop i a) (drop t b) ≡ take (p - i) (drop i a) ++ andnot (drop p a) (drop t b)
+andnot_keep_to a b i t p y ha hb fy lo hi h =
+    let e : i + (p - i) ≡ p = omega only (lo) in
+    andnot_keep a b i t (p - i) y ha hb fy (omega only (lo, hi)) (λ s l u. h s l (omega only (u, lo)))
+    ∙ ap (λ q. take (p - i) (drop i a) ++ andnot (drop q a) (drop t b)) e
+
+-- ---- probe and gallop
+
+pub array_kernels-probe-returns-then-x-b-clause-above {𝓁} : array_kernels-probe-returns-then-x-b-clause-above-goal {𝓁}
+array_kernels-probe-returns-then-x-b-clause-above known =
+    λ lt.
+      let g = got known.args.b.now known.probe.hi known.element-b.value known.element-b.is in
+      grind only (g, known.if-x-b.is)
+
+pub array_kernels-probe-probe-preserved {𝓁} : array_kernels-probe-probe-preserved-goal {𝓁}
+array_kernels-probe-probe-preserved known =
+    let inv = known.probe.invariant in
+    let b = known.args.b.now in
+    let hi = known.probe.hi in
+    let lt_m : hi < length b = grind only (known.if-hi-m.is, inv.3) in
+    let g = got b hi known.element-b.value known.element-b.is in
+    let small : get_or b hi 0 < known.args.x = grind only (g, known.if-x-b.is) in
+    let lo1 : known.lo.result ≡ hi + 1 = known.lo.is in
+    let hi2 : (hi < known.if-m-step.hi) × (known.if-m-step.hi ≤ length b) = elim known.if-m-step.branch [
+          inl way ↦ grind only (way.hi-is, way.hi.is, way.if-m-step.is, inv.4, inv.3, lt_m)
+        | inr way ↦ grind only (way.hi-is, inv.3, lt_m)
+        ] in
+    let st : 1 ≤ known.if-step-lt4096.step = elim known.if-step-lt4096.branch [
+          inl way ↦ grind only (way.step-is, way.step.is, inv.4)
+        | inr way ↦ grind only (way.step-is, inv.4)
+        ] in
+    ( grind only (inv.0, inv.1, lo1)
+    , grind only (lo1, hi2.0)
+    , hi2.1
+    , inv.3
+    , st
+    , λ t l u.
+        let cases : (t < known.probe.lo) ⊎ (known.probe.lo ≤ t) = omega in
+        elim cases [
+          inl c ↦ inv.5 t l c
+        | inr c ↦
+            let le = asc_get b t hi known.requires.asc (grind only (u, lo1)) lt_m in
+            omega only (le, small)
+        ]
+    )
+
+pub array_kernels-gallop-bisect-preserved {𝓁} : array_kernels-gallop-bisect-preserved-goal {𝓁}
+array_kernels-gallop-bisect-preserved known =
+    let inv = known.bisect.invariant in
+    let b = known.args.b.now in
+    let lo = known.bisect.lo in
+    let hi = known.bisect.hi in
+    let mid = known.mid.result in
+    let mr : (lo ≤ mid) × (mid < hi) = grind only (known.mid.is, known.bisect-test.is) in
+    let ml : mid < length b = omega only (mr.1, inv.2) in
+    let g = got b mid known.element-b.value known.element-b.is in
+    elim known.if-b-x.branch [
+      inl way ↦
+        let small : get_or b mid 0 < known.args.x = grind only (g, way.if-b-x.is) in
+        rw (way.lo-is, way.lo.is, way.hi-is)
+          ( omega only (inv.0, mr.0), omega only (mr.1), inv.2
+          , λ t l u.
+              let cases : (t < lo) ⊎ (lo ≤ t) = omega in
+              elim cases [
+                inl c ↦ inv.3 t l c
+              | inr c ↦
+                  let le = asc_get b t mid known.requires.asc (omega only (u)) ml in
+                  omega only (le, small)
+              ]
+          , inv.4
+          )
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (inv.0, mr.0, omega only (ml), inv.3, λ lt. grind only (g, way.if-b-x.is))
+    ]
+
+-- ---- and_gallop
+
+pub array_kernels-and_gallop-walk-preserved {𝓁} : array_kernels-and_gallop-walk-preserved-goal {𝓁}
+array_kernels-and_gallop-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let j = known.walk.j in
+    let out = known.walk.out in
+    let inv = known.walk.invariant in
+    let x = known.element-a.value in
+    let fx = known.element-a.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let r = known.gallop-j.result in
+    let g = known.gallop-j.ensures in
+    let li : i < length a = grind only (known.if-i-n.is, inv.2) in
+    let e0 = out_skip out _ _ (and a b) (and_pass_to a b i j r x ha hb fx g.within.0 g.within.1 g.below) inv.4 in
+    elim known.if-j-m-then-j-m.branch [
+      inl way ↦
+        let lt : r < length b = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let y = way.element-b.value in
+        let fy = way.element-b.is in
+        let up : x ≤ y = grind only (g.above lt, got b r y fy) in
+        elim way.if-b-x.branch [
+          inl w2 ↦
+            let e = out_keep out _ _ (and a b) x
+                  (and_eq_at a b i r x y ha hb fx fy (grind only (w2.if-b-x.is)) (grind only (w2.if-b-x.is))) e0 in
+            rw (way.out-is, way.j-is, w2.out-is, w2.j-is, w2.j.is, w2.push.ensures.value, known.i.is)
+              (omega, omega, inv.2, inv.3, e)
+        | inr w2 ↦
+            let ne : x < y = grind only (w2.if-b-x.is, up) in
+            let e = out_skip out _ _ (and a b) (and_lt_at a b i r x y ha hb fx fy ne) e0 in
+            rw (way.out-is, way.j-is, w2.out-is, w2.j-is, known.i.is) (omega, g.within.1, inv.2, inv.3, e)
+        ]
+    | inr way ↦
+        let ge : length b ≤ r = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let e = out_skip out _ _ (and a b) (and_done_at a b i r (inr ge) ∙ sym (and_done_at a b (i + 1) r (inr ge))) e0 in
+        rw (way.out-is, way.j-is, known.i.is) (omega, g.within.1, inv.2, inv.3, e)
+    ]
+
+pub array_kernels-and_gallop-returns-clause-values {𝓁} : array_kernels-and_gallop-returns-clause-values-goal {𝓁}
+array_kernels-and_gallop-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m.is, inv.3))
+        ] in
+    out_end known.walk.out _ (and a b) (and_done_at a b known.walk.i known.walk.j over) inv.4
+
+pub array_kernels-and_gallop-returns-clause-flipped {𝓁} : array_kernels-and_gallop-returns-clause-flipped-goal {𝓁}
+array_kernels-and_gallop-returns-clause-flipped known =
+    array_kernels-and_gallop-returns-clause-values known
+    ∙ and_comm known.args.a.now known.args.b.now known.requires.0 known.requires.1
+
+pub array_kernels-and_gallop-returns-clause-sorted {𝓁} : array_kernels-and_gallop-returns-clause-sorted-goal {𝓁}
+array_kernels-and_gallop-returns-clause-sorted known =
+    subst Ascending (sym (array_kernels-and_gallop-returns-clause-values known))
+      (asc_and known.args.a.now known.args.b.now known.requires.0 known.requires.1)
+
+-- ---- and_len_gallop
+
+pub array_kernels-and_len_gallop-walk-preserved {𝓁} : array_kernels-and_len_gallop-walk-preserved-goal {𝓁}
+array_kernels-and_len_gallop-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let j = known.walk.j in
+    let c = known.walk.count in
+    let inv = known.walk.invariant in
+    let x = known.element-a.value in
+    let fx = known.element-a.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let r = known.gallop-j.result in
+    let g = known.gallop-j.ensures in
+    let li : i < length a = grind only (known.if-i-n.is, inv.2) in
+    let pass = and_pass_to a b i j r x ha hb fx g.within.0 g.within.1 g.below in
+    let e0 : c + length (and (drop i a) (drop r b)) ≡ length (and a b) = ap (λ l. c + length l) (sym pass) ∙ inv.5 in
+    elim known.if-j-m-then-j-m.branch [
+      inl way ↦
+        let lt : r < length b = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let y = way.element-b.value in
+        let fy = way.element-b.is in
+        let up : x ≤ y = grind only (g.above lt, got b r y fy) in
+        elim way.if-b-x.branch [
+          inl w2 ↦
+            let st = and_eq_at a b i r x y ha hb fx fy (grind only (w2.if-b-x.is)) (grind only (w2.if-b-x.is)) in
+            let e = ap (λ l. c + length l) (sym st) ∙ e0 in
+            rw (way.count-is, way.j-is, w2.count-is, w2.count.is, w2.j-is, w2.j.is, known.i.is)
+              (omega, omega, inv.2, inv.3, omega only (inv.4), omega only (e))
+        | inr w2 ↦
+            let ne : x < y = grind only (w2.if-b-x.is, up) in
+            let st = and_lt_at a b i r x y ha hb fx fy ne in
+            let e = ap (λ l. c + length l) (sym st) ∙ e0 in
+            rw (way.count-is, way.j-is, w2.count-is, w2.j-is, known.i.is)
+              (omega, g.within.1, inv.2, inv.3, omega only (inv.4), e)
+        ]
+    | inr way ↦
+        let ge : length b ≤ r = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let st = and_done_at a b i r (inr ge) ∙ sym (and_done_at a b (i + 1) r (inr ge)) in
+        let e = ap (λ l. c + length l) (sym st) ∙ e0 in
+        rw (way.count-is, way.j-is, known.i.is) (omega, g.within.1, inv.2, inv.3, omega only (inv.4), e)
+    ]
+
+pub array_kernels-and_len_gallop-returns-clause-values {𝓁} : array_kernels-and_len_gallop-returns-clause-values-goal {𝓁}
+array_kernels-and_len_gallop-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let c = known.walk.count in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m.is, inv.3))
+        ] in
+    let d = and_done_at a b known.walk.i known.walk.j over in
+    let z : c ≡ c + length (and (drop known.walk.i a) (drop known.walk.j b)) = rw d omega in
+    z ∙ inv.5
+
+pub array_kernels-and_len_gallop-returns-clause-flipped {𝓁} : array_kernels-and_len_gallop-returns-clause-flipped-goal {𝓁}
+array_kernels-and_len_gallop-returns-clause-flipped known =
+    array_kernels-and_len_gallop-returns-clause-values known
+    ∙ ap length (and_comm known.args.a.now known.args.b.now known.requires.0 known.requires.1)
+
+-- ---- andnot_gallop
+
+pub array_kernels-andnot_gallop-walk-preserved {𝓁} : array_kernels-andnot_gallop-walk-preserved-goal {𝓁}
+array_kernels-andnot_gallop-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let j = known.walk.j in
+    let out = known.walk.out in
+    let inv = known.walk.invariant in
+    let x = known.element-a.value in
+    let fx = known.element-a.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let r = known.gallop-j.result in
+    let g = known.gallop-j.ensures in
+    let li : i < length a = grind only (known.if-i-n.is, inv.2) in
+    let e0 = out_skip out _ _ (andnot a b) (andnot_pass_to a b i j r x ha hb fx g.within.0 g.within.1 g.below) inv.4 in
+    elim known.if-j-m-then-j-m.branch [
+      inl way ↦
+        let lt : r < length b = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let y = way.element-b.value in
+        let fy = way.element-b.is in
+        let up : x ≤ y = grind only (g.above lt, got b r y fy) in
+        elim way.if-b-x.branch [
+          inl w2 ↦
+            let e = out_skip out _ _ (andnot a b)
+                  (andnot_eq_at a b i r x y ha hb fx fy (grind only (w2.if-b-x.is)) (grind only (w2.if-b-x.is))) e0 in
+            rw (way.out-is, way.j-is, w2.out-is, w2.j-is, w2.j.is, known.i.is) (omega, omega, inv.2, inv.3, e)
+        | inr w2 ↦
+            let ne : x < y = grind only (w2.if-b-x.is, up) in
+            let e = out_keep out _ _ (andnot a b) x (andnot_lt_at a b i r x y ha hb fx fy ne) e0 in
+            rw (way.out-is, way.j-is, w2.out-is, w2.j-is, w2.push.ensures.value, known.i.is)
+              (omega, g.within.1, inv.2, inv.3, e)
+        ]
+    | inr way ↦
+        let ge : length b ≤ r = grind only (way.if-j-m-then-j-m.is, inv.3) in
+        let e = out_keep out _ _ (andnot a b) x (andnot_tail_at a b i r x ha ge fx) e0 in
+        rw (way.out-is, way.j-is, way.push-else-j-m.ensures.value, known.i.is) (omega, g.within.1, inv.2, inv.3, e)
+    ]
+
+pub array_kernels-andnot_gallop-returns-clause-values {𝓁} : array_kernels-andnot_gallop-returns-clause-values-goal {𝓁}
+array_kernels-andnot_gallop-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m.is, inv.3))
+        ] in
+    let e = out_skip known.walk.out _ _ (andnot a b) (left_alone a b known.walk.i known.walk.j over) inv.4 in
+    rw (known.extend_from_copies.ensures.value, known.index.ensures.value) e
+
+pub array_kernels-andnot_gallop-returns-clause-sorted {𝓁} : array_kernels-andnot_gallop-returns-clause-sorted-goal {𝓁}
+array_kernels-andnot_gallop-returns-clause-sorted known =
+    subst Ascending (sym (array_kernels-andnot_gallop-returns-clause-values known))
+      (asc_andnot known.args.a.now known.args.b.now known.requires.0 known.requires.1)
+
+-- ---- andnot_skip
+
+pub array_kernels-andnot_skip-walk-preserved {𝓁} : array_kernels-andnot_skip-walk-preserved-goal {𝓁}
+array_kernels-andnot_skip-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let t = known.walk.t in
+    let out = known.walk.out in
+    let inv = known.walk.invariant in
+    let y = known.element-b.value in
+    let fy = known.element-b.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let p = known.gallop-p.result in
+    let g = known.gallop-p.ensures in
+    let lt_t : t < length b = grind only (known.if-t-m.is, inv.3) in
+    let keep = andnot_keep_to a b i t p y ha hb fy g.within.0 g.within.1 g.below in
+    let blk : known.index.result.now ≡ take (p - i) (drop i a) = grind (known.index.ensures.value, drop-take i p a) in
+    let e1 : (out ++ known.index.result.now) ++ andnot (drop p a) (drop t b) ≡ andnot a b =
+        rw blk (append_assoc out _ _ ∙ ap (λ l. out ++ l) (sym keep) ∙ inv.4) in
+    let o : known.borrow-extend_from_copies.new ≡ out ++ known.index.result.now = known.extend_from_copies.ensures.value in
+    elim known.if-i-n-then-i-n.branch [
+      inl way ↦
+        let lp : p < length a = grind only (way.if-i-n-then-i-n.is, inv.2) in
+        let x = way.element-a.value in
+        let fx = way.element-a.is in
+        let up : y ≤ x = grind only (g.above lp, got a p x fx) in
+        elim way.if-a-y.branch [
+          inl w2 ↦
+            let st = andnot_eq_at a b p t x y ha hb fx fy (grind only (w2.if-a-y.is)) (grind only (w2.if-a-y.is)) in
+            let e = out_skip (out ++ known.index.result.now) _ _ (andnot a b) st e1 in
+            rw (way.i-is, w2.i-is, w2.i.is, known.t.is, o) (omega, omega, inv.2, inv.3, e)
+        | inr w2 ↦
+            let ne : y < x = grind only (w2.if-a-y.is, up) in
+            let st = andnot_gt_at a b p t x y ha hb fx fy ne in
+            let e = out_skip (out ++ known.index.result.now) _ _ (andnot a b) st e1 in
+            rw (way.i-is, w2.i-is, known.t.is, o) (g.within.1, omega, inv.2, inv.3, e)
+        ]
+    | inr way ↦
+        let ge : length a ≤ p = grind only (way.if-i-n-then-i-n.is, inv.2) in
+        let st = andnot_done_at a b p t ge ∙ sym (andnot_done_at a b p (t + 1) ge) in
+        let e = out_skip (out ++ known.index.result.now) _ _ (andnot a b) st e1 in
+        rw (way.i-is, known.t.is, o) (g.within.1, omega, inv.2, inv.3, e)
+    ]
+
+pub array_kernels-andnot_skip-returns-clause-values {𝓁} : array_kernels-andnot_skip-returns-clause-values-goal {𝓁}
+array_kernels-andnot_skip-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.t) = elim known.not-then-t-m.branch [
+          inl w ↦ inr (grind only (w.if-t-m.is, inv.3))
+        | inr w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        ] in
+    let e = out_skip known.walk.out _ _ (andnot a b) (left_alone a b known.walk.i known.walk.t over) inv.4 in
+    rw (known.extend_from_copies-2.ensures.value, known.index-2.ensures.value) e
+
+pub array_kernels-andnot_skip-returns-clause-sorted {𝓁} : array_kernels-andnot_skip-returns-clause-sorted-goal {𝓁}
+array_kernels-andnot_skip-returns-clause-sorted known =
+    subst Ascending (sym (array_kernels-andnot_skip-returns-clause-values known))
+      (asc_andnot known.args.a.now known.args.b.now known.requires.0 known.requires.1)

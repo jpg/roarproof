@@ -1,0 +1,82 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06d: the encoder's bitsets built a word at a time
+-- (`encoder::block_words`, src/encoder.rt).
+
+from RattleGenerated.Prelude use ThisTarget
+mod BlockWords ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    encoder-block_words-loop-t-init-goal, encoder-block_words-loop-t-preserved-goal, encoder-block_words-returns-goal
+from Rattle.roarproof.specs.Lemmas.BlockWords use at_replicate, at_set_other, at_set_same, keep_found, word_step
+from Rattle.roarproof.specs.Lemmas.Bits use words_zero
+from Rattle.roarproof.specs.Lemmas.Normalize use pack_words_all, pack_words_length, to_bitset_values
+from Rattle.roarproof.specs.Lemmas.Serialize use take_all
+from Rattle.roarproof.specs.EncoderFacts use items_all, low_at, low_length
+from Rattle.roarproof.specs.EncoderShortcuts use asc_gap
+from Rattle.roarproof.specs.EncoderRuns use words_unique
+from Rattle.roarproof.specs.Plan use low_parts
+from Rattle.roarproof.specs.Format use to_bitset
+from Rattle.roarproof.specs.Containers use words_values
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌, inl, inr
+from native.List use get_elem?, length-replicate, length-set, lengths, elements, replicate, set
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub encoder-block_words-loop-t-init {𝓁} : encoder-block_words-loop-t-init-goal {𝓁}
+encoder-block_words-loop-t-init known =
+    ( omega, known.len-c.ensures.value, length-replicate {A = ℕ} 1024 0, words_zero 0 1024
+    , at_replicate 1024 0 (omega), (λ q a b. at_replicate 1024 q b), (λ v e. omega) )
+
+pub encoder-block_words-loop-t-preserved {𝓁} : encoder-block_words-loop-t-preserved-goal {𝓁}
+encoder-block_words-loop-t-preserved known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let t = known.loop-t.t in
+    let ws = known.loop-t.words in
+    let cur = known.loop-t.cur in
+    let acc = known.loop-t.acc in
+    let inv = known.loop-t.invariant in
+    let v = known.element-block.value in
+    let x = known.low.result in
+    let xe : x ≡ v % 65536 = known.low.is in
+    let xlt : x < 65536 = omega only (xe) in
+    let hx : get_elem? L t ≡ Some x = low_at B t v known.element-block.is ∙ ap (λ y. Some y) (sym xe) in
+    let k = known.k.result in
+    let ke : k ≡ x / 64 = known.k.is in
+    let le : cur ≤ k = omega only (inv.6 x hx, ke) in
+    let klt : k < 1024 = omega only (ke, xlt) in
+    let kf = keep_found ws k cur acc le klt inv.4 inv.5 in
+    let keep = known.keep_if.result in
+    let kpe : keep ≡ cond (eqb k cur) acc 0 = known.keep_if.ensures.value in
+    let acc2 = known.acc.result in
+    let acce : acc2 ≡ bit_or keep (2 ^ (x % 64)) = known.acc.is ∙ ap (bit_or keep) known.bit.ensures.value in
+    let w_at : get_elem? ws (x / 64) ≡ Some keep = ap (get_elem? ws) (sym ke) ∙ kf ∙ ap (λ y. Some y) (sym kpe) in
+    let step = word_step ws L t x keep inv.2 xlt known.requires.0 hx w_at inv.3 in
+    let new_is : set ws k acc2 ≡ set ws (x / 64) (bit_or keep (2 ^ (x % 64))) =
+        ap (λ i. set ws i acc2) ke ∙ ap (set ws (x / 64)) acce in
+    ( omega only (known.t.is, known.loop-t-test.is, inv.0)
+    , inv.1
+    , length-set ws k acc2 ∙ inv.2
+    , ap (words_values 0) new_is ∙ step ∙ ap (λ j. take j L) (sym known.t.is)
+    , at_set_same ws k acc2 (omega only (klt, inv.2))
+    , (λ q h1 h2. at_set_other ws k q acc2 (omega only (h1)) ∙ inv.5 q (omega only (h1, le)) h2)
+    , (λ w e.
+        let e2 : get_elem? L (t + 1) ≡ Some w = ap (λ j. get_elem? L j) (sym known.t.is) ∙ e in
+        let gap = asc_gap L t (t + 1) x w known.requires.0 (omega) hx e2 in
+        omega only (gap, ke)) )
+
+pub encoder-block_words-returns {𝓁} : encoder-block_words-returns-goal {𝓁}
+encoder-block_words-returns known =
+    let B = known.args.block.now in
+    let L = low_parts B in
+    let ws = known.loop-t.words in
+    let inv = known.loop-t.invariant in
+    let vals : words_values 0 ws ≡ L =
+        inv.3 ∙ take_all L known.loop-t.t (omega only (known.loop-t-test.is, inv.1, low_length B)) in
+    let allw = items_all (λ w. w < 2 ^ 64) ws (λ q b e. known.ranges-loop-t.words-items q b e) in
+    words_unique 0 ws (to_bitset L) (inv.2 ∙ sym (pack_words_length 0 1024 L)) allw (pack_words_all 0 1024 L)
+      (vals ∙ sym (to_bitset_values L known.requires))

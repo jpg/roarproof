@@ -143,6 +143,34 @@ cc_binary(
     ],
 )
 
+# Task 06e's profiling aid: the container pairs of the successive workload,
+# and plain C kernels timed on its array x array pairs (`pairs SET.bin...`).
+cc_binary(
+    name = "pairs",
+    srcs = ["c/pairs.c"],
+    copts = [
+        "-O3",
+        "-march=x86-64-v3",
+    ],
+    tags = MANUAL,
+    deps = [":common"],
+)
+
+# CRoaring (AVX2, x86-64-v3) on just those array x array pairs (task 06e).
+cc_binary(
+    name = "pairs_croaring",
+    srcs = ["c/pairs_croaring.c"],
+    copts = [
+        "-O3",
+        "-march=x86-64-v3",
+    ],
+    tags = MANUAL,
+    deps = [
+        ":common",
+        ":croaring_avx2_v3",
+    ],
+)
+
 # The seeded generator of the synthetic inputs and of the scripts.
 cc_binary(
     name = "gen",

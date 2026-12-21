@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06d: the harness's `wordbench` (src/main.rs) writes built words with
+-- `serial::put_words`, whose 1,024 words each block's array holds.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bench_roarproof.crate.needs use wordbench-put_words-requires-goal
+
+pub wordbench-put_words-requires {𝓁} : wordbench-put_words-requires-goal {𝓁}
+wordbench-put_words-requires known = known.ranges-value.value-length

@@ -3,6 +3,8 @@
 //! Words in the portable format: little endian, as `specs.le_bytes` writes
 //! them.
 
+use core::simd::ToBytes;
+use core::simd::prelude::*;
 use std::vec::Vec;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_runs };
@@ -21,8 +23,7 @@ pub fn put_u16(out: &mut Vec<u8>, v: u16)
 pub fn put_u32(out: &mut Vec<u8>, v: u32)
     ensures { out.new ≡ out.old ++ specs.le_bytes 4 v }
 {
-    put_u16(out, (v % 65536) as u16);
-    put_u16(out, (v / 65536) as u16);
+    out.extend_from_bytes(v.to_le_bytes().as_slice());
 }
 
 /// Appends `v` in eight bytes.
@@ -32,6 +33,104 @@ pub fn put_u64(out: &mut Vec<u8>, v: u64)
 {
     put_u32(out, (v % 4294967296) as u32);
     put_u32(out, (v / 4294967296) as u32);
+}
+
+// Block writers (task 06d): eight words or 32 values at a time, as one
+// vector's little-endian bytes, appended in one copy; the rest one by one.
+
+/// Appends a bitset's 1,024 words, eight bytes each: the output grows by
+/// 8,192 zeros, and each block of eight words is then stored in place.
+pub fn put_words(out: &mut Vec<u8>, words: &[u64])
+    requires { length words.now ≡ 1024 }
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 8 words.now }
+{
+    let start = out.len();
+    out.extend_with_copies(0, 8192);
+    let mut i = 0;
+    while i < 1024 {
+        let v: Simd<u64, 8> = unsafe { Simd::from_slice_unchecked(&words[i..]) };
+        let b = v.to_le_bytes();
+        unsafe { b.copy_to_slice_unchecked(&mut out[start + 8 * i..]) };
+        i += 8;
+    }
+}
+
+/// Values `i` to `i + r` of `vals` in the first `r` lanes; the lanes after
+/// are 0.
+fn gather_values(vals: &[u16], i: usize, r: usize) -> [u16; 32]
+    requires { r ≤ 32 }
+    requires { i + r ≤ length vals.now }
+    ensures { take (i + r) vals.now ≡ take i vals.now ++ take r result }
+{
+    let mut buf = [0u16; 32];
+    let mut j = 0;
+    while j < r {
+        buf[j] = vals[i + j];
+        j += 1;
+    }
+    buf
+}
+
+/// Appends each value in two bytes: 32 at a time, and the rest as one
+/// partial block.
+pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 2 vals.now }
+{
+    let n = vals.len();
+    let mut i = 0;
+    while i + 32 <= n {
+        let v: Simd<u16, 32> = unsafe { Simd::from_slice_unchecked(&vals[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 32;
+    }
+    let r = n - i;
+    if r < 8 {
+        while i < n {
+            put_u16(out, vals[i]);
+            i += 1;
+        }
+    } else {
+        let b = Simd::from_array(gather_values(vals, i, r)).to_le_bytes();
+        out.extend_from_bytes(&b.as_array().as_slice()[..2 * r]);
+    }
+}
+
+/// Pairs `i` to `i + r` of `pairs`, each as one lane `s + 65536 l`, whose
+/// four bytes are the pair's two values; the lanes after `r` are 0.
+fn gather_pairs(pairs: &[(u16, u16)], i: usize, r: usize) -> [u32; 16]
+    requires { r ≤ 16 }
+    requires { i + r ≤ length pairs.now }
+    ensures {
+        specs.runs_bytes (take (i + r) pairs.now)
+        ≡ specs.runs_bytes (take i pairs.now) ++ specs.all_le_bytes 4 (take r result)
+    }
+{
+    let mut buf = [0u32; 16];
+    let mut j = 0;
+    while j < r {
+        let (s, l) = pairs[i + j];
+        buf[j] = (s as u32) + 65536 * (l as u32);
+        j += 1;
+    }
+    buf
+}
+
+/// Appends each pair's two values, two bytes each: 16 pairs at a time are
+/// gathered into 16 four-byte lanes, and the rest into one partial block.
+pub fn put_pairs(out: &mut Vec<u8>, pairs: &[(u16, u16)])
+    ensures { out.new ≡ out.old ++ specs.runs_bytes pairs.now }
+{
+    let n = pairs.len();
+    let mut i = 0;
+    while n - i >= 16 {
+        let b = Simd::from_array(gather_pairs(pairs, i, 16)).to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 16;
+    }
+    let r = n - i;
+    let b = Simd::from_array(gather_pairs(pairs, i, r)).to_le_bytes();
+    out.extend_from_bytes(&b.as_array().as_slice()[..4 * r]);
 }
 
 // Readers. Each reads at position `p` of `bytes` what the spec's reader of

@@ -1,0 +1,15 @@
+WORDS sparse blocks 0 store_ns 24 per_id_ns 23 per_word_ns 24 per_word_nobranch_ns 23 put_words_ns 23 sink 0
+WORDS dense1 blocks 256 store_ns 10519228 per_id_ns 9690941 per_word_ns 9461636 per_word_nobranch_ns 4718871 put_words_ns 150722 sink 50340864
+WORDS runs blocks 1024 store_ns 49372682 per_id_ns 46231892 per_word_ns 31685155 per_word_nobranch_ns 24544088 put_words_ns 2714353 sink 201363456
+WORDS census-income blocks 186 store_ns 8779749 per_id_ns 7940497 per_word_ns 6993498 per_word_nobranch_ns 3621347 put_words_ns 100674 sink 36575784
+WORDS census-income_srt blocks 186 store_ns 8381071 per_id_ns 7795769 per_word_ns 4835580 per_word_nobranch_ns 3189618 put_words_ns 100109 sink 36575784
+WORDS census1881 blocks 5 store_ns 43616 per_id_ns 38960 per_word_ns 23485 per_word_nobranch_ns 15903 put_words_ns 967 sink 983220
+WORDS census1881_srt blocks 16 store_ns 726941 per_id_ns 667028 per_word_ns 400877 per_word_nobranch_ns 270638 put_words_ns 5653 sink 3146304
+WORDS dimension_003 blocks 184 store_ns 3059128 per_id_ns 2836083 per_word_ns 1700187 per_word_nobranch_ns 1165195 put_words_ns 95334 sink 36182496
+WORDS dimension_008 blocks 115 store_ns 3304863 per_id_ns 3060564 per_word_ns 1830079 per_word_nobranch_ns 1221833 put_words_ns 51821 sink 22614060
+WORDS dimension_033 blocks 242 store_ns 4283707 per_id_ns 3926771 per_word_ns 2454797 per_word_nobranch_ns 1661566 put_words_ns 129611 sink 47587848
+WORDS uscensus2000 blocks 0 store_ns 22 per_id_ns 22 per_word_ns 22 per_word_nobranch_ns 22 put_words_ns 22 sink 0
+WORDS weather_sept_85 blocks 575 store_ns 13979833 per_id_ns 12460790 per_word_ns 14104804 per_word_nobranch_ns 6263513 put_words_ns 434709 sink 113070300
+WORDS weather_sept_85_srt blocks 604 store_ns 22559049 per_id_ns 20974948 per_word_ns 13224565 per_word_nobranch_ns 8827971 put_words_ns 517251 sink 118772976
+WORDS wikileaks-noquotes blocks 0 store_ns 22 per_id_ns 22 per_word_ns 22 per_word_nobranch_ns 22 put_words_ns 22 sink 0
+WORDS wikileaks-noquotes_srt blocks 18 store_ns 259001 per_id_ns 237758 per_word_ns 143084 per_word_nobranch_ns 96948 put_words_ns 4367 sink 3539592

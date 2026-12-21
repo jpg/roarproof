@@ -224,11 +224,7 @@ impl BitsetStore {
     pub fn write_to(&self, out: &mut Vec<u8>)
         ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
     {
-        let mut i = 0;
-        while i < self.words.len() {
-            crate::serial::put_u64(out, self.words[i]);
-            i += 1;
-        }
+        crate::serial::put_words(out, &self.words);
     }
 
     /// The values, in order, word by word: in each word, the lowest set bit

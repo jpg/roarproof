@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# Task 06g: the final measurement
+# Task 06h: the final measurement
 
-Time box: 4 hours. Report: `docs/reports/06g-final-measurement.md`.
+Time box: 4 hours. Report: `docs/reports/06h-final-measurement.md`.
 
-Start from `main` with tasks 06a to 06f merged. This task decides what we can
+Start from `main` with tasks 06a to 06g merged. This task decides what we can
 claim: it measures everything once, on one box, by `docs/bench/PROTOCOL.md`.
 It changes no code in `src/`, unless a merge left something slower than its
 own task reported: then find out why first.
@@ -22,7 +22,7 @@ helper agent.
 - The overall number the protocol defines, over every comparison and per
   workload: our time divided by the fastest library's, and by each library's.
   Give task 06a's, 06b's and 06c's beside it.
-- Check each task's own claims (06c to 06f) against the merged code.
+- Check each task's own claims (06c to 06g) against the merged code.
 
 ## Part 2: AVX-512
 
