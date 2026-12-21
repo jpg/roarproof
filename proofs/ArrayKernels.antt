@@ -17,6 +17,7 @@ from Rattle.roarproof.crate.needs use
     array_kernels-block_mask-returns-then-bl-last-clause-next-goal,
     array_kernels-block_mask-returns-then-p-m-clause-bits-goal,
     array_kernels-block_mask-returns-then-p-m-clause-next-goal, array_kernels-block_mask-scan-preserved-goal,
+    array_kernels-and_len-lanes-preserved-goal, array_kernels-and_len-loop-i-preserved-goal,
     array_kernels-and_len-and_len-requires-goal, array_kernels-and_len-overflow_add-result-goal,
     array_kernels-and_len-returns-goal,
     array_kernels-and-lanes-preserved-goal, array_kernels-and-loop-i-preserved-goal,
@@ -414,6 +415,79 @@ and_rest a b i j h before =
     go : (i < length a) ⊎ (length a ≤ i) → and (drop i a) b ≡ and (drop i a) (drop j b)
     go (inl lt) = and_skip (drop i a) b j (get_or a i 0) (from_i a i h lt) (before lt)
     go (inr ge) = rw (drop_of_length-le a {i = i} ge) refl
+
+pub array_kernels-and_len-lanes-preserved {𝓁} : array_kernels-and_len-lanes-preserved-goal {𝓁}
+array_kernels-and_len-lanes-preserved known =
+    let inv = known.lanes.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.lanes.k in
+    let mask = known.block_mask-mask.result.0 in
+    let below : k < 8 = known.lanes-test.is in
+    let v = get_or a (i + k) 0 in
+    let e1 : i + k + 1 ≡ i + known.k.result = grind only (known.k.is) in
+    let st0 = len_step a b (i + k) v (get_elem?-eq-get_or a 0 (omega only (inv.1, below))) in
+    let st : length (and (drop (i + k) a) b) ≡ cond (contains b v) 1 0 + length (and (drop (i + known.k.result) a) b) =
+        st0 ∙ ap (λ q. cond (contains b v) 1 0 + length (and (drop q a) b)) e1 in
+    let lb = lane_bit mask k in
+    let bt = inv.6 k below in
+    let rest : (known.if-mask-ne0-then-mask-ne0.count ≡ known.lanes.count + cond (contains b v) 1 0) =
+        elim known.if-mask-ne0-then-mask-ne0.branch [
+          inl way ↦ grind (way.count-is, way.count.is, way.if-mask-ne0-then-mask-ne0.is, lb, bt)
+        | inr way ↦ grind (way.count-is, way.if-mask-ne0-then-mask-ne0.is, lb, bt)
+        ] in
+    ( grind only (known.k.is, below)
+    , inv.1, inv.2, inv.3, inv.4
+    , grind (inv.5, known.k.is, rest)
+    , inv.6, inv.7, inv.8, inv.9
+    , grind (inv.10, st, rest)
+    )
+
+pub array_kernels-and_len-loop-i-preserved {𝓁} : array_kernels-and_len-loop-i-preserved-goal {𝓁}
+array_kernels-and_len-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let res = known.block_mask-mask.ensures in
+    let mask = known.block_mask-mask.result.0 in
+    let fits : i + 8 ≤ length a = grind only (known.if-i-n.is, inv.2) in
+    let i8 : i + 8 ≡ known.i.result = sym known.i.is in
+    -- The count of the block's lanes, whichever way the test of the mask went.
+    let counted : (known.if-mask-ne0.count ≤ i + 8)
+          × (known.if-mask-ne0.count + length (and (drop (i + 8) a) b) ≡ length (and a b)) =
+        elim known.if-mask-ne0.branch [
+          inl way ↦
+            let li = way.lanes.invariant in
+            let k8 : way.lanes.k ≡ 8 = omega only (li.0, way.lanes-test.is) in
+            ( grind only (li.5, k8, way.count-is)
+            , rw (way.count-is) (subst (λ q. way.lanes.count + length (and (drop (i + q) a) b) ≡ length (and a b)) k8 li.10)
+            )
+        | inr way ↦
+            let zero_mask : mask ≡ 0 = grind only (way.if-mask-ne0.is) in
+            let none : (t : ℕ) → i ≤ t → t < i + 8 → contains b (get_or a t 0) ≡ false =
+                λ t lo hi.
+                  let bit = res.bits (t - i) (omega only (hi)) in
+                  let at : i + (t - i) ≡ t = omega only (lo) in
+                  sym (rw (zero_mask, zero-test_bit, at) at bit) in
+            let skip = skip_none a b i 8 fits none in
+            ( grind only (way.count-is, inv.4)
+            , rw (way.count-is, ← skip) inv.6
+            )
+        ] in
+    ( grind only (fits, i8)
+    , res.next.1
+    , inv.2, inv.3
+    , grind only (counted.0, i8)
+    , λ lt.
+        let up : get_or a (i + 7) 0 < get_or a (i + 8) 0 =
+            asc_get_lt a (i + 7) (i + 8) known.requires.0 (omega) (grind only (lt, i8)) in
+        subst (λ q. All (λ y. y < get_or a q 0) (take known.block_mask-mask.result.1 b)) i8
+          (all_mono (λ y. y ≤ get_or a (i + 7) 0) (λ y. y < get_or a (i + 8) 0) (λ y le. omega only (le, up))
+             (take known.block_mask-mask.result.1 b) res.next.2)
+    , subst (λ q. known.if-mask-ne0.count + length (and (drop q a) b) ≡ length (and a b)) i8 counted.1
+    )
 
 pub array_kernels-and_len-and_len-requires {𝓁} : array_kernels-and_len-and_len-requires-goal {𝓁}
 array_kernels-and_len-and_len-requires known =

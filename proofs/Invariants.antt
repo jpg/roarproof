@@ -864,6 +864,12 @@ array_kernels-and_len = record {
       × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i)
       × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
       × (now.count + length (and (drop now.i now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i + now.k)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.count + length (and (drop (now.i + now.k) now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
 }
 
 -- The intersection and the difference: what is out, followed by the
