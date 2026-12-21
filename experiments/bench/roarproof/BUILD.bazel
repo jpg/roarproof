@@ -12,3 +12,17 @@ rattle_binary(
         "@rattle//library/std",
     ],
 )
+
+# Task 06c: the same harness over `//:roarproof.avx512`, whose AVX-512 `asm fn`s
+# run their code. It runs only on processors with AVX-512 VBMI2, VNNI and
+# VPOPCNTDQ.
+rattle_binary(
+    name = "bench_roarproof.avx512",
+    o3 = True,
+    processor = "x86-64-v4+vbmi2+vnni+vpopcntdq",
+    tags = ["manual"],
+    deps = [
+        "//:roarproof.avx512",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,335 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06c: `kernels::and_count_v4`'s machine code (AVX-512, `vpopcntq`)
+-- meets `and_count`'s contract. Lane k of zmm1 keeps the count of words
+-- k, k + 8, k + 16, … of `a & b` so far; at the end the eight lanes are added.
+from RattleGenerated.Prelude use ThisTarget
+mod CountV4 ⦃this_target : ThisTarget⦄ where
+use Rattle.roarproof.crate.assembly as assembly
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use List, bit_and, length, refl, ◌++◌, ◌≡◌
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Containers use words_values
+from Rattle.roarproof.specs.Lemmas.Kernels use finish, turn
+from Rattle.roarproof.specs.Lemmas.Words use zip_words
+from RattleAssembly.Body use AreValid, Argument, Implements, passed, returned, shared_slice, unsigned
+from RattleAssembly.Calls use Entry, registers_at, saved
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.Proofs.Running use Contents, From, Job, begin, job, run, within
+from RattleAssembly.State use Registers, joined, lane, rax, rdi, rdx, size32, size64
+from RattleAssembly.Scalar use ones
+from RattleAssembly.Machine use Instruction, ret
+from RattleAssembly.Mnemonics.Avx512 use vextracti64x4
+from RattleAssembly.Mnemonics.Registers use xmm0, xmm1, ymm0, ymm1, zmm1
+use RattleAssembly.Mnemonics.Registers as R
+from RattleAssembly.Mnemonics.Vectors use vextracti128, vmovq, vpaddq, vpunpckhqdq
+from RattleAssembly.Notation use vzeroupper
+from RattleAssembly.Proofs.Lanes use joined-lanes, lane-lt
+from RattleAssembly.Proofs.Running use Block
+from RattleAssembly.Vector use bits128, bits256, cut, in_blocks, interleave
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use word_values
+from Rattle.roarproof.specs.Lemmas.Words use length_take_same, length_word, words_snoc, zip_snoc
+from native.List use get_elem?, get_elem?-eq-get_or, length-append, take, take_of_length-le
+from std.Bool use true
+from native.Bits use bit_and-le_left, bit_xor_self
+from native.List use get_or
+from native.Nat use div-div-eq-div-mul, mod-eq_of_lt, pow-succ'
+from std.List use [], ◌∷◌
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌
+
+-- The count of word n of `a & b`.
+abbrev cnt : List ℕ → List ℕ → ℕ → ℕ
+cnt a b n = count_ones 64 (bit_and (get_or a n 0) (get_or b n 0))
+
+-- Lane k's sum after m vectors.
+pub S : List ℕ → List ℕ → ℕ → ℕ → ℕ
+S a b zero k = 0
+S a b (suc m) k = S a b m k + cnt a b (8 * m + k)
+
+-- `vpopcntq`'s count, from bit 0 up, is `count_ones`, from the top down.
+co_low : (w n : ℕ) → count_ones (suc w) n ≡ n % 2 + count_ones w (n / 2)
+co_low zero n = omega
+co_low (suc w) n =
+    let ih = co_low w n in
+    let d : n / 2 ^ suc w ≡ n / 2 / 2 ^ w =
+        ap (λ x. n / x) (pow-succ' 2 w) ∙ sym (div-div-eq-div-mul n 2 (2 ^ w)) in
+    omega only (ih, d)
+
+pub ones_count : (w n : ℕ) → ones w n ≡ count_ones w n
+unfolding ones
+ones_count zero n = refl
+ones_count (suc w) n = ap (λ x. n % 2 + x) (ones_count w (n / 2)) ∙ sym (co_low w n)
+
+pub ones_le : (w n : ℕ) → ones w n ≤ w
+unfolding ones
+ones_le zero n = omega
+ones_le (suc w) n = let ih = ones_le w (n / 2) in omega
+
+pub S_le : (a b : List ℕ) (m k : ℕ) → S a b m k ≤ 64 * m
+unfolding S
+S_le a b zero k = omega
+S_le a b (suc m) k =
+    let ih = S_le a b m k in
+    let w = bit_and (get_or a (8 * m + k) 0) (get_or b (8 * m + k) 0) in
+    let e = ones_count 64 w in
+    let l = ones_le 64 w in
+    omega only (ih, e, l)
+
+pub S_suc : (a b : List ℕ) (m k : ℕ) → S a b (m + 1) k ≡ S a b m k + cnt a b (8 * m + k)
+unfolding S
+S_suc a b m k = let e : m + 1 ≡ suc m = omega in ap (λ n. S a b n k) e
+
+-- One turn, lane k: the sum so far plus the count of the next word of `a & b`.
+pub step_eq : (a b : List ℕ) (m k : ℕ) → m < 128
+    → get_or a (8 * m + k) 0 < 2 ^ 64 → get_or b (8 * m + k) 0 < 2 ^ 64
+    → (S a b m k + ones 64 (bit_and (get_or a (8 * m + k) 0 % 2 ^ 64) (get_or b (8 * m + k) 0 % 2 ^ 64) % 2 ^ 64)
+        % 2 ^ 64) % 2 ^ 64
+      ≡ S a b (m + 1) k
+step_eq a b m k lt ha hb =
+    let x = get_or a (8 * m + k) 0 in
+    let y = get_or b (8 * m + k) 0 in
+    let mx : x % 2 ^ 64 ≡ x = mod-eq_of_lt ha in
+    let my : y % 2 ^ 64 ≡ y = mod-eq_of_lt hb in
+    let e = ones_count 64 (bit_and x y) in
+    let l = ones_le 64 (bit_and x y) in
+    let le = bit_and-le_left x y in
+    let sl = S_le a b m k in
+    let su = S_suc a b m k in
+    let mb : bit_and x y % 2 ^ 64 ≡ bit_and x y = mod-eq_of_lt (omega only (le, ha)) in
+    rw (mx, my, mb) (omega only (e, l, le, sl, su, ha, lt))
+
+-- ---- The eight lanes' sums are the count
+
+-- The count of the first n words of `a & b`.
+pub T : List ℕ → List ℕ → ℕ → ℕ
+T a b zero = 0
+T a b (suc n) = T a b n + cnt a b n
+
+T_suc : (a b : List ℕ) (n : ℕ) → T a b (n + 1) ≡ T a b n + cnt a b n
+unfolding T
+T_suc a b n = let e : n + 1 ≡ suc n = omega in ap (T a b) e
+
+pub T_count : (a b : List ℕ) (n : ℕ) → length a ≡ 1024 → length b ≡ 1024 → n ≤ 1024
+    → T a b n ≡ length (words_values 0 (zip_words bit_and (take n a) (take n b)))
+unfolding T
+T_count a b zero la lb h = refl
+T_count a b (suc n) la lb h =
+    let ih = T_count a b n la lb (omega) in
+    let fa : get_elem? a n ≡ some (get_or a n 0) = get_elem?-eq-get_or a 0 (omega) in
+    let fb : get_elem? b n ≡ some (get_or b n 0) = get_elem?-eq-get_or b 0 (omega) in
+    let same : length (take n a) ≡ length (take n b) = length_take_same n a b (la ∙ sym lb) in
+    let Zn = zip_words bit_and (take n a) (take n b) in
+    let w = bit_and (get_or a n 0) (get_or b n 0) in
+    let zs : zip_words bit_and (take (n + 1) a) (take (n + 1) b) ≡ Zn ++ [ w ] =
+        ap (λ l. zip_words bit_and l (take (n + 1) b)) (take_next a n fa)
+        ∙ ap (λ l. zip_words bit_and (take n a ++ [ get_or a n 0 ]) l) (take_next b n fb)
+        ∙ zip_snoc bit_and (take n a) (take n b) (get_or a n 0) (get_or b n 0) same in
+    let L : length (words_values 0 (Zn ++ [ w ])) ≡ length (words_values 0 Zn) + count_ones 64 w =
+        ap length (words_snoc 0 Zn w) ∙ length-append (words_values 0 Zn) (word_values (0 + 64 * length Zn) w 64)
+        ∙ ap (λ k. length (words_values 0 Zn) + k) (length_word (0 + 64 * length Zn) w 64) in
+    let e1 : suc n ≡ n + 1 = omega in
+    let r = ap (λ k. length (words_values 0 (zip_words bit_and (take k a) (take k b)))) e1 in
+    omega only (ih, L, ap (λ l. length (words_values 0 l)) zs, r)
+
+abbrev pub sum8 : List ℕ → List ℕ → ℕ → ℕ
+sum8 a b M = S a b M 0 + S a b M 1 + S a b M 2 + S a b M 3 + S a b M 4 + S a b M 5 + S a b M 6 + S a b M 7
+
+pub tot : (a b : List ℕ) (M : ℕ) → sum8 a b M ≡ T a b (8 * M)
+unfolding S T
+tot a b zero = let e : 8 * zero ≡ zero = omega in omega only (ap (T a b) e)
+tot a b (suc M) =
+    let ih = tot a b M in
+    let n = 8 * M in
+    let c0 : cnt a b (8 * M + 0) ≡ cnt a b n = ap (cnt a b) (omega) in
+    let e : 8 * suc M ≡ n + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 = omega in
+    let t1 = T_suc a b n in
+    let t2 = T_suc a b (n + 1) in
+    let t3 = T_suc a b (n + 1 + 1) in
+    let t4 = T_suc a b (n + 1 + 1 + 1) in
+    let t5 = T_suc a b (n + 1 + 1 + 1 + 1) in
+    let t6 = T_suc a b (n + 1 + 1 + 1 + 1 + 1) in
+    let t7 = T_suc a b (n + 1 + 1 + 1 + 1 + 1 + 1) in
+    let t8 = T_suc a b (n + 1 + 1 + 1 + 1 + 1 + 1 + 1) in
+    let d2 : cnt a b (n + 1) ≡ cnt a b (8 * M + 1) = refl in
+    let d3 : cnt a b (n + 1 + 1) ≡ cnt a b (8 * M + 2) = ap (cnt a b) (omega) in
+    let d4 : cnt a b (n + 1 + 1 + 1) ≡ cnt a b (8 * M + 3) = ap (cnt a b) (omega) in
+    let d5 : cnt a b (n + 1 + 1 + 1 + 1) ≡ cnt a b (8 * M + 4) = ap (cnt a b) (omega) in
+    let d6 : cnt a b (n + 1 + 1 + 1 + 1 + 1) ≡ cnt a b (8 * M + 5) = ap (cnt a b) (omega) in
+    let d7 : cnt a b (n + 1 + 1 + 1 + 1 + 1 + 1) ≡ cnt a b (8 * M + 6) = ap (cnt a b) (omega) in
+    let d8 : cnt a b (n + 1 + 1 + 1 + 1 + 1 + 1 + 1) ≡ cnt a b (8 * M + 7) = ap (cnt a b) (omega) in
+    omega only (ih, c0, ap (T a b) e, t1, t2, t3, t4, t5, t6, t7, t8, d2, d3, d4, d5, d6, d7, d8)
+
+-- ---- The reduction after the loop
+
+abbrev V2 : ℕ → ℕ
+V2 Z = joined size64 4 λ k. lane size64 k Z + lane size64 k (cut bits256 (Z / 2 ^ 256))
+
+abbrev V4 : ℕ → ℕ
+V4 Z = joined size64 2 λ k. lane size64 k (V2 Z) + lane size64 k (cut bits128 (V2 Z / 2 ^ 128))
+
+abbrev V6 : ℕ → ℕ
+V6 Z = joined size64 2 λ k.
+    lane size64 k (V4 Z) + lane size64 k (joined size64 2 (in_blocks (interleave true size64) (V4 Z) (V4 Z)))
+
+-- The lanes from `first` up.
+hi : (n first k Z : ℕ) → k < n → lane size64 k (Z / 2 ^ (64 * first) % 2 ^ (64 * n)) ≡ lane size64 (first + k) Z
+hi n first k Z h =
+    ap (lane size64 k) (sym (joined-lanes size64 first n Z)) ∙ lane-joined size64 k n _ h
+    ∙ mod-eq_of_lt (lane-lt size64 (first + k) Z)
+
+pub reduce : (Z : ℕ) (z : ℕ → ℕ) → ((k : ℕ) → k < 8 → lane size64 k Z ≡ z k) → ((k : ℕ) → k < 8 → z k ≤ 8192)
+    → lane size64 0 (V6 Z) ≡ z 0 + z 1 + z 2 + z 3 + z 4 + z 5 + z 6 + z 7
+reduce Z z hz bz =
+    let two : (k : ℕ) → k < 4 → lane size64 k (V2 Z) ≡ z k + z (4 + k) = λ k h.
+        lane-joined size64 k 4 _ h
+        ∙ ap (λ x. (lane size64 k Z + x) % 2 ^ 64) (hi 4 4 k Z h)
+        ∙ ap (λ x. (x + lane size64 (4 + k) Z) % 2 ^ 64) (hz k (omega))
+        ∙ ap (λ x. (z k + x) % 2 ^ 64) (hz (4 + k) (omega))
+        ∙ mod-eq_of_lt (omega only (bz k (omega), bz (4 + k) (omega))) in
+    let four : (k : ℕ) → k < 2 → lane size64 k (V4 Z) ≡ z k + z (4 + k) + (z (2 + k) + z (4 + (2 + k))) = λ k h.
+        lane-joined size64 k 2 _ h
+        ∙ ap (λ x. (lane size64 k (V2 Z) + x) % 2 ^ 64) (hi 2 2 k (V2 Z) h)
+        ∙ ap (λ x. (x + lane size64 (2 + k) (V2 Z)) % 2 ^ 64) (two k (omega))
+        ∙ ap (λ x. (z k + z (4 + k) + x) % 2 ^ 64) (two (2 + k) (omega))
+        ∙ mod-eq_of_lt (omega only (bz k (omega), bz (4 + k) (omega), bz (2 + k) (omega), bz (4 + (2 + k)) (omega))) in
+    let f0 = four 0 (omega) in
+    let f1 = four 1 (omega) in
+    let up : lane size64 0 (joined size64 2 (in_blocks (interleave true size64) (V4 Z) (V4 Z))) ≡ lane size64 1 (V4 Z) =
+        lane-joined size64 0 2 _ (omega) ∙ mod-eq_of_lt (lane-lt size64 1 (V4 Z)) in
+    lane-joined size64 0 2 _ (omega)
+    ∙ ap (λ x. (lane size64 0 (V4 Z) + x) % 2 ^ 64) up
+    ∙ ap (λ x. (x + lane size64 1 (V4 Z)) % 2 ^ 64) f0
+    ∙ ap (λ x. (z 0 + z (4 + 0) + (z (2 + 0) + z (4 + (2 + 0))) + x) % 2 ^ 64) f1
+    ∙ omega only (bz 0 (omega), bz 1 (omega), bz 2 (omega), bz 3 (omega), bz 4 (omega), bz 5 (omega), bz 6 (omega),
+        bz 7 (omega))
+
+mod _ (a b : List ℕ) where
+  abbrev pub C : ℕ
+  C = length (words_values 0 (zip_words bit_and a b))
+
+  abbrev pub arguments : List Argument
+  arguments = [ shared_slice (unsigned size64) a, shared_slice (unsigned size64) b ]
+
+  record Progress (entry : Entry) (m : ℕ) (s : Registers) (c : Contents) : Type 0 where
+    kept : saved s ≡ saved (registers_at entry)
+    registers :
+        (s.general rdi ≡ entry.general rdi)
+        × (s.general rdx ≡ entry.general rdx)
+        × (s.general rax ≡ 8 * m)
+    sums : (k : ℕ) → k < 8 → lane size64 k (s.vector 1) ≡ S a b m k
+    has_a : (j : ℕ) → c 0 j ≡ get_or a j 0
+    has_b : (j : ℕ) → c 1 j ≡ get_or b j 0
+
+  mod _ {𝓁} (entry : Entry)
+      (bounds : (length a ≡ 1024) × (length b ≡ 1024)
+        × entry.general rdi + 8 * 1024 < 2 ^ 64
+        × entry.general rdx + 8 * 1024 < 2 ^ 64)
+      (ba : (j : ℕ) → j < 1024 → get_or a j 0 < 2 ^ 64)
+      (bb : (j : ℕ) → j < 1024 → get_or b j 0 < 2 ^ 64) where
+    abbrev this : Job
+    this = job (assembly.kernels-and_count_v4-body {𝓁}).code (passed arguments tt)
+        (returned (some (unsigned size32)) C) entry
+
+    abbrev tail : List Instruction
+    tail =
+        vextracti64x4 ymm0 zmm1 1 ∷ vpaddq ymm1 ymm1 ymm0 ∷ vextracti128 xmm0 ymm1 1 ∷ vpaddq xmm1 xmm1 xmm0
+        ∷ vpunpckhqdq xmm0 xmm1 xmm1 ∷ vpaddq xmm1 xmm1 xmm0 ∷ vmovq R.rax xmm1 ∷ vzeroupper ∷ ret ∷ []
+
+    -- After the loop: the eight sums, added, are the count.
+    block : (m : ℕ) (s : Registers) (c : Contents) → m ≡ 128
+        → Progress entry m s c
+        → Block this tail s c
+    block m s c e now =
+        let kept = now.kept in
+        let sums = now.sums in
+        let bz : (k : ℕ) → k < 8 → S a b m k ≤ 8192 = λ k h. omega only (S_le a b m k, e) in
+        let r = reduce (s.vector 1) (λ k. S a b m k) sums bz in
+        let t = tot a b m in
+        let tc = T_count a b (8 * m) bounds.0 bounds.1 (omega only (e)) in
+        let ta : take (8 * m) a ≡ a = take_of_length-le a (omega only (e, bounds.0)) in
+        let tb : take (8 * m) b ≡ b = take_of_length-le b (omega only (e, bounds.1)) in
+        let z : length (words_values 0 (zip_words bit_and (take (8 * m) a) (take (8 * m) b))) ≡ C =
+            ap (λ l. length (words_values 0 (zip_words bit_and l (take (8 * m) b)))) ta
+            ∙ ap (λ l. length (words_values 0 (zip_words bit_and a l))) tb in
+        (kept,
+         ap (λ x. x % 2 ^ 32) r
+         ∙ omega only (t, tc, z, bz 0 (omega), bz 1 (omega), bz 2 (omega), bz 3 (omega), bz 4 (omega),
+             bz 5 (omega), bz 6 (omega), bz 7 (omega)),
+         tt)
+
+    exit : (m : ℕ) (s : Registers) (c : Contents) → m ≡ 128
+        → Progress entry m s c
+        → From this finish s c
+    exit m s c e now = run (block m s c e now)
+
+    by_turns : (left m : ℕ) (s : Registers) (c : Contents)
+        → m + left ≡ 128 → m < 128
+        → Progress entry m s c
+        → From this turn s c
+    by_turns zero m s c count lt now = absurd (omega)
+    by_turns (suc left) m s c count lt now =
+        let registers = now.registers in
+        run
+          (within 0 (8 * m) omega (
+            within 1 (8 * m) omega
+              (λ has_more. by_turns left (m + 1) _ _ omega grind_qf (record {
+                kept = now.kept;
+                registers = omega;
+                sums = λ k h.
+                    simp (lane-joined, now.has_a, now.has_b, now.sums k h)
+                      (step_eq a b m k lt (ba (8 * m + k) (omega)) (bb (8 * m + k) (omega)));
+                has_a = now.has_a;
+                has_b = now.has_b;
+              }),
+               λ is_done. exit (m + 1) _ _ grind_qf (record {
+                kept = now.kept;
+                registers = omega;
+                sums = λ k h.
+                    simp (lane-joined, now.has_a, now.has_b, now.sums k h)
+                      (step_eq a b m k lt (ba (8 * m + k) (omega)) (bb (8 * m + k) (omega)));
+                has_a = now.has_a;
+                has_b = now.has_b;
+              }))))
+
+  pub C_le : length a ≡ 1024 → length b ≡ 1024 → C ≤ 65536
+  C_le la lb =
+      let t = tot a b 128 in
+      let tc = T_count a b (8 * 128) la lb (omega) in
+      let ta : take (8 * 128) a ≡ a = take_of_length-le a {i = 8 * 128} (omega only (la)) in
+      let tb : take (8 * 128) b ≡ b = take_of_length-le b {i = 8 * 128} (omega only (lb)) in
+      let z : length (words_values 0 (zip_words bit_and (take (8 * 128) a) (take (8 * 128) b))) ≡ C =
+          ap (λ l. length (words_values 0 (zip_words bit_and l (take (8 * 128) b)))) ta
+          ∙ ap (λ l. length (words_values 0 (zip_words bit_and a l))) tb in
+      omega only (t, tc, z, S_le a b 128 0, S_le a b 128 1, S_le a b 128 2, S_le a b 128 3, S_le a b 128 4,
+          S_le a b 128 5, S_le a b 128 6, S_le a b 128 7)
+
+S_zero : (a b : List ℕ) (k : ℕ) → S a b 0 k ≡ 0
+unfolding S
+S_zero a b k = refl
+
+pub kernels-and_count_v4-asm-by_hand {𝓁} : assembly.kernels-and_count_v4 {𝓁}
+kernels-and_count_v4-asm-by_hand _ a b valid req =
+    let A = a.now in
+    let B = b.now in
+    let cb : C A B < 2 ^ 32 = omega only (C_le A B req.a_len req.b_len) in
+    record {
+      result = C A B;
+      left = tt;
+      is_valid = (cb, tt);
+      is_allowed = record { count = refl };
+      is_only = λ other others fit allows. (allows.count, refl);
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          by_turns {𝓁} A B entry (req.a_len, req.b_len, omega, omega)
+            (λ j h. valid.0.1 j (omega only (h, req.a_len))) (λ j h. valid.1.0.1 j (omega only (h, req.b_len)))
+            128 0 _ _ omega omega (record {
+              kept = refl;
+              registers = omega;
+              sums = λ k h. lane-joined size64 k 8 _ h ∙ rw bit_xor_self (sym (S_zero A B k));
+              has_a = λ _. refl;
+              has_b = λ _. refl;
+            });
+    }

@@ -9,7 +9,7 @@ and each brief says which files are its own:
 - **06f, runs and mixed pairs:** step 4.
 
 "The order of work" below was written for one task; each brief gives its own
-part of it. 06g then measures everything together.
+part of it. 06h then measures everything together.
 
 Tasks 06b and 06c take on two of the protocol's workloads: building from
 sorted IDs, and bitset with bitset. These notes are about the rest, where the

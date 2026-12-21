@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Task 06c: the bitset-with-bitset kernels, with `Simd<u64, 4>`.
+//!
+//! Each kernel reads each input word once: four words at a time it applies
+//! the operation, stores the result and feeds it to a carry-save adder tree
+//! (Harley-Seal, eight vectors to a step), so that only one vector in eight
+//! is counted with `popcnt`. The kernels meet the contracts of task 04's word
+//! loops: the words are `zip_words` of the operation, and the count is that
+//! of their values.
+
+use core::simd::prelude::*;
+
+ghost { from Rattle.roarproof.specs.Lemmas.Words use zip_words };
+
+/// One carry-save adder, lane by lane: the bits of three vectors in, their
+/// sum bits (`.1`) and carry bits (`.0`) out. Counts are kept: the three
+/// inputs hold as many set bits as the sum and twice the carry.
+#[total]
+fn csa(a: u64x4, b: u64x4, c: u64x4) -> (u64x4, u64x4)
+    ensures {
+        length (specs.words_values 0 a) + length (specs.words_values 0 b) + length (specs.words_values 0 c)
+        ≡ length (specs.words_values 0 result.1) + 2 * length (specs.words_values 0 result.0)
+    }
+{
+    let u = a ^ b;
+    ((a & b) | (u & c), u ^ c)
+}
+
+/// The set bits of a vector's four lanes, by `popcnt` on each.
+#[total]
+fn lanes(v: u64x4) -> u64
+    ensures count { result ≡ length (specs.words_values 0 v) }
+    ensures bound { result ≤ 256 }
+{
+    let w = v.to_array();
+    let c = w[0].count_ones() + w[1].count_ones() + w[2].count_ones() + w[3].count_ones();
+    c as u64
+}
+
+/// Four words of `a & b` from word `i`, stored over those of `out`.
+#[total]
+fn and_at(out: &mut [u64], a: &[u64], b: &[u64], i: usize) -> u64x4
+    requires { i + 4 ≤ length out.old }
+    requires { i + 4 ≤ length a.now }
+    requires { i + 4 ≤ length b.now }
+    ensures value { result ≡ zip_words bit_and (take 4 (drop i a.now)) (take 4 (drop i b.now)) }
+    ensures stored { out.new ≡ take i out.old ++ result ++ drop (i + 4) out.old }
+{
+    let w = u64x4::from_slice(&a[i..]) & u64x4::from_slice(&b[i..]);
+    w.copy_to_slice(&mut out[i..]);
+    w
+}
+
+/// The 1,024 words of `a & b` into `out`, and the count of their values.
+pub(crate) fn and_words(out: &mut [u64], a: &[u64], b: &[u64]) -> u32
+    requires out_len { length out.old ≡ 1024 }
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures words { out.new ≡ zip_words bit_and a.now b.now }
+    ensures count { result ≡ length (specs.words_values 0 out.new) }
+{
+    // Of known length, so that the compiler drops the loads' and stores' tests.
+    let out = &mut out[..1024];
+    let a = &a[..1024];
+    let b = &b[..1024];
+    let z = u64x4::splat(0);
+    let mut ones = z;
+    let mut twos = z;
+    let mut fours = z;
+    let mut total: u64 = 0;
+    let mut i: usize = 0;
+    while i < 1024 {
+        let v0 = and_at(out, a, b, i);
+        let v1 = and_at(out, a, b, i + 4);
+        let v2 = and_at(out, a, b, i + 8);
+        let v3 = and_at(out, a, b, i + 12);
+        let v4 = and_at(out, a, b, i + 16);
+        let v5 = and_at(out, a, b, i + 20);
+        let v6 = and_at(out, a, b, i + 24);
+        let v7 = and_at(out, a, b, i + 28);
+        let (ta, o1) = csa(ones, v0, v1);
+        let (tb, o2) = csa(o1, v2, v3);
+        let (fa, t1) = csa(twos, ta, tb);
+        let (tc, o3) = csa(o2, v4, v5);
+        let (td, o4) = csa(o3, v6, v7);
+        let (fb, t2) = csa(t1, tc, td);
+        let (eights, f1) = csa(fours, fa, fb);
+        ones = o4;
+        twos = t2;
+        fours = f1;
+        total += lanes(eights);
+        i += 32;
+    }
+    (8 * total + 4 * lanes(fours) + 2 * lanes(twos) + lanes(ones)) as u32
+}
+
+/// Four words of `a | b` from word `i`, stored over those of `out`.
+#[total]
+fn or_at(out: &mut [u64], a: &[u64], b: &[u64], i: usize) -> u64x4
+    requires { i + 4 ≤ length out.old }
+    requires { i + 4 ≤ length a.now }
+    requires { i + 4 ≤ length b.now }
+    ensures value { result ≡ zip_words bit_or (take 4 (drop i a.now)) (take 4 (drop i b.now)) }
+    ensures stored { out.new ≡ take i out.old ++ result ++ drop (i + 4) out.old }
+{
+    let w = u64x4::from_slice(&a[i..]) | u64x4::from_slice(&b[i..]);
+    w.copy_to_slice(&mut out[i..]);
+    w
+}
+
+/// The 1,024 words of `a | b` into `out`, and the count of their values.
+pub(crate) fn or_words(out: &mut [u64], a: &[u64], b: &[u64]) -> u32
+    requires out_len { length out.old ≡ 1024 }
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures words { out.new ≡ zip_words bit_or a.now b.now }
+    ensures count { result ≡ length (specs.words_values 0 out.new) }
+{
+    let out = &mut out[..1024];
+    let a = &a[..1024];
+    let b = &b[..1024];
+    let z = u64x4::splat(0);
+    let mut ones = z;
+    let mut twos = z;
+    let mut fours = z;
+    let mut total: u64 = 0;
+    let mut i: usize = 0;
+    while i < 1024 {
+        let v0 = or_at(out, a, b, i);
+        let v1 = or_at(out, a, b, i + 4);
+        let v2 = or_at(out, a, b, i + 8);
+        let v3 = or_at(out, a, b, i + 12);
+        let v4 = or_at(out, a, b, i + 16);
+        let v5 = or_at(out, a, b, i + 20);
+        let v6 = or_at(out, a, b, i + 24);
+        let v7 = or_at(out, a, b, i + 28);
+        let (ta, o1) = csa(ones, v0, v1);
+        let (tb, o2) = csa(o1, v2, v3);
+        let (fa, t1) = csa(twos, ta, tb);
+        let (tc, o3) = csa(o2, v4, v5);
+        let (td, o4) = csa(o3, v6, v7);
+        let (fb, t2) = csa(t1, tc, td);
+        let (eights, f1) = csa(fours, fa, fb);
+        ones = o4;
+        twos = t2;
+        fours = f1;
+        total += lanes(eights);
+        i += 32;
+    }
+    (8 * total + 4 * lanes(fours) + 2 * lanes(twos) + lanes(ones)) as u32
+}
+
+/// Four words of `a ^ b` from word `i`, stored over those of `out`.
+#[total]
+fn xor_at(out: &mut [u64], a: &[u64], b: &[u64], i: usize) -> u64x4
+    requires { i + 4 ≤ length out.old }
+    requires { i + 4 ≤ length a.now }
+    requires { i + 4 ≤ length b.now }
+    ensures value { result ≡ zip_words bit_xor (take 4 (drop i a.now)) (take 4 (drop i b.now)) }
+    ensures stored { out.new ≡ take i out.old ++ result ++ drop (i + 4) out.old }
+{
+    let w = u64x4::from_slice(&a[i..]) ^ u64x4::from_slice(&b[i..]);
+    w.copy_to_slice(&mut out[i..]);
+    w
+}
+
+/// The 1,024 words of `a ^ b` into `out`, and the count of their values.
+pub(crate) fn xor_words(out: &mut [u64], a: &[u64], b: &[u64]) -> u32
+    requires out_len { length out.old ≡ 1024 }
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures words { out.new ≡ zip_words bit_xor a.now b.now }
+    ensures count { result ≡ length (specs.words_values 0 out.new) }
+{
+    let out = &mut out[..1024];
+    let a = &a[..1024];
+    let b = &b[..1024];
+    let z = u64x4::splat(0);
+    let mut ones = z;
+    let mut twos = z;
+    let mut fours = z;
+    let mut total: u64 = 0;
+    let mut i: usize = 0;
+    while i < 1024 {
+        let v0 = xor_at(out, a, b, i);
+        let v1 = xor_at(out, a, b, i + 4);
+        let v2 = xor_at(out, a, b, i + 8);
+        let v3 = xor_at(out, a, b, i + 12);
+        let v4 = xor_at(out, a, b, i + 16);
+        let v5 = xor_at(out, a, b, i + 20);
+        let v6 = xor_at(out, a, b, i + 24);
+        let v7 = xor_at(out, a, b, i + 28);
+        let (ta, o1) = csa(ones, v0, v1);
+        let (tb, o2) = csa(o1, v2, v3);
+        let (fa, t1) = csa(twos, ta, tb);
+        let (tc, o3) = csa(o2, v4, v5);
+        let (td, o4) = csa(o3, v6, v7);
+        let (fb, t2) = csa(t1, tc, td);
+        let (eights, f1) = csa(fours, fa, fb);
+        ones = o4;
+        twos = t2;
+        fours = f1;
+        total += lanes(eights);
+        i += 32;
+    }
+    (8 * total + 4 * lanes(fours) + 2 * lanes(twos) + lanes(ones)) as u32
+}
+
+/// Four words of `a ^ (a & b)` (`a` and not `b`) from word `i`, stored over those of `out`.
+#[total]
+fn andnot_at(out: &mut [u64], a: &[u64], b: &[u64], i: usize) -> u64x4
+    requires { i + 4 ≤ length out.old }
+    requires { i + 4 ≤ length a.now }
+    requires { i + 4 ≤ length b.now }
+    ensures value {
+        result ≡ zip_words (λ x y. bit_xor x (bit_and x y)) (take 4 (drop i a.now)) (take 4 (drop i b.now))
+    }
+    ensures stored { out.new ≡ take i out.old ++ result ++ drop (i + 4) out.old }
+{
+    // `x & !y`, one `vpandn`: the same words as `x ^ (x & y)`.
+    let x = u64x4::from_slice(&a[i..]);
+    let w = x & !u64x4::from_slice(&b[i..]);
+    w.copy_to_slice(&mut out[i..]);
+    w
+}
+
+/// The 1,024 words of `a ^ (a & b)` into `out`, and the count of their values.
+pub(crate) fn andnot_words(out: &mut [u64], a: &[u64], b: &[u64]) -> u32
+    requires out_len { length out.old ≡ 1024 }
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures words { out.new ≡ zip_words (λ x y. bit_xor x (bit_and x y)) a.now b.now }
+    ensures count { result ≡ length (specs.words_values 0 out.new) }
+{
+    let out = &mut out[..1024];
+    let a = &a[..1024];
+    let b = &b[..1024];
+    let z = u64x4::splat(0);
+    let mut ones = z;
+    let mut twos = z;
+    let mut fours = z;
+    let mut total: u64 = 0;
+    let mut i: usize = 0;
+    while i < 1024 {
+        let v0 = andnot_at(out, a, b, i);
+        let v1 = andnot_at(out, a, b, i + 4);
+        let v2 = andnot_at(out, a, b, i + 8);
+        let v3 = andnot_at(out, a, b, i + 12);
+        let v4 = andnot_at(out, a, b, i + 16);
+        let v5 = andnot_at(out, a, b, i + 20);
+        let v6 = andnot_at(out, a, b, i + 24);
+        let v7 = andnot_at(out, a, b, i + 28);
+        let (ta, o1) = csa(ones, v0, v1);
+        let (tb, o2) = csa(o1, v2, v3);
+        let (fa, t1) = csa(twos, ta, tb);
+        let (tc, o3) = csa(o2, v4, v5);
+        let (td, o4) = csa(o3, v6, v7);
+        let (fb, t2) = csa(t1, tc, td);
+        let (eights, f1) = csa(fours, fa, fb);
+        ones = o4;
+        twos = t2;
+        fours = f1;
+        total += lanes(eights);
+        i += 32;
+    }
+    (8 * total + 4 * lanes(fours) + 2 * lanes(twos) + lanes(ones)) as u32
+}
+
+/// Four words of `a & b` from word `i`, nothing stored.
+#[total]
+fn and_get(a: &[u64], b: &[u64], i: usize) -> u64x4
+    requires { i + 4 ≤ length a.now }
+    requires { i + 4 ≤ length b.now }
+    ensures value { result ≡ zip_words bit_and (take 4 (drop i a.now)) (take 4 (drop i b.now)) }
+{
+    u64x4::from_slice(&a[i..]) & u64x4::from_slice(&b[i..])
+}
+
+/// The count of the values of the 1,024 words of `a & b`, which it doesn't store.
+#[total]
+pub(crate) fn and_count(a: &[u64], b: &[u64]) -> u32
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures count { result ≡ length (specs.words_values 0 (zip_words bit_and a.now b.now)) }
+{
+    let a = &a[..1024];
+    let b = &b[..1024];
+    let z = u64x4::splat(0);
+    let mut ones = z;
+    let mut twos = z;
+    let mut fours = z;
+    let mut total: u64 = 0;
+    let mut i: usize = 0;
+    while i < 1024 {
+        let v0 = and_get(a, b, i);
+        let v1 = and_get(a, b, i + 4);
+        let v2 = and_get(a, b, i + 8);
+        let v3 = and_get(a, b, i + 12);
+        let v4 = and_get(a, b, i + 16);
+        let v5 = and_get(a, b, i + 20);
+        let v6 = and_get(a, b, i + 24);
+        let v7 = and_get(a, b, i + 28);
+        let (ta, o1) = csa(ones, v0, v1);
+        let (tb, o2) = csa(o1, v2, v3);
+        let (fa, t1) = csa(twos, ta, tb);
+        let (tc, o3) = csa(o2, v4, v5);
+        let (td, o4) = csa(o3, v6, v7);
+        let (fb, t2) = csa(t1, tc, td);
+        let (eights, f1) = csa(fours, fa, fb);
+        ones = o4;
+        twos = t2;
+        fours = f1;
+        total += lanes(eights);
+        i += 32;
+    }
+    (8 * total + 4 * lanes(fours) + 2 * lanes(twos) + lanes(ones)) as u32
+}
+
+ghost { from Rattle.roarproof.specs.Lemmas.Kernels use finish, turn };
+ghost {
+  from RattleAssembly.Mnemonics use
+    add, cmp, imm, indexed, jb, label, machine_code, mov, rax, rdi, rdx, ret, vextracti128,
+    vextracti64x4, vmovdqu64, vmovq, vpaddq, vpandq, vpopcntq, vpunpckhqdq, vpxorq, vzeroupper,
+    xmm0, xmm1, ymm0, ymm1, zmm0, zmm1
+};
+
+/// `and_count` with AVX-512's `vpopcntq`, eight words to an instruction. Its
+/// code runs only in a build for that processor; elsewhere its reference,
+/// `and_count`, does.
+#[total]
+pub(crate) asm fn and_count_v4(a: &[u64], b: &[u64]) -> u32
+    requires a_len { length a.now ≡ 1024 }
+    requires b_len { length b.now ≡ 1024 }
+    ensures count { result ≡ length (specs.words_values 0 (zip_words bit_and a.now b.now)) }
+    for "x86-64-v4+vbmi2+vnni+vpopcntdq" {
+        machine_code [
+            -- `a` is at rdi, `b` at rdx; rax counts words. zmm1 keeps eight sums.
+            vpxorq zmm1 zmm1 zmm1,
+            mov rax (imm 0),
+            label turn,
+            vmovdqu64 zmm0 (indexed rdi rax 8 0),
+            vpandq zmm0 zmm0 (indexed rdx rax 8 0),
+            vpopcntq zmm0 zmm0,
+            vpaddq zmm1 zmm1 zmm0,
+            add rax (imm 8),
+            cmp rax (imm 1024),
+            jb turn,
+            -- The eight sums, added in halves.
+            label finish,
+            vextracti64x4 ymm0 zmm1 1,
+            vpaddq ymm1 ymm1 ymm0,
+            vextracti128 xmm0 ymm1 1,
+            vpaddq xmm1 xmm1 xmm0,
+            vpunpckhqdq xmm0 xmm1 xmm1,
+            vpaddq xmm1 xmm1 xmm0,
+            vmovq rax xmm1,
+            vzeroupper,
+            ret
+        ]
+    }
+{
+    and_count(a, b)
+}
