@@ -1,0 +1,45 @@
+PROFILE census1881 and 20.76 check 23
+PROFILE census1881 and_len 10.45 check 23
+PROFILE census1881 walk 2.64 check 61
+PROFILE census1881 pairs_and 15.77 check 23
+PROFILE census1881 pairs_or 21.32 check 50903
+PROFILE census1881 pairs_xor 18.95 check 50880
+PROFILE census1881 pairs_andnot 19.16 check 30214
+PROFILE census1881 pairs_count 5.05 check 23
+PROFILE census1881 aa_and 1.34 check 0
+PROFILE census1881 aa_count 1.25 check 0
+PROFILE census1881 aa_andnot 2.00 check 19792
+PROFILE census1881 aa_or 11.00 check 29163
+PROFILE census1881 aa_xor 9.67 check 29163
+PROFILE census1881 empty 0.03 check 0
+PAIRS census1881 61 matched of 199 bitmap pairs
+PROFILE census-income and 2990.30 check 1206089
+PROFILE census-income and_len 1210.07 check 1206089
+PROFILE census-income walk 0.70 check 735
+PROFILE census-income pairs_and 2953.92 check 1206089
+PROFILE census-income pairs_or 2648.32 check 12140314
+PROFILE census-income pairs_xor 2756.16 check 10934225
+PROFILE census-income pairs_andnot 3594.29 check 5546700
+PROFILE census-income pairs_count 1216.05 check 1206089
+PROFILE census-income aa_and 401.54 check 9113
+PROFILE census-income aa_count 308.62 check 9113
+PROFILE census-income aa_andnot 354.11 check 210220
+PROFILE census-income aa_or 1187.97 check 458784
+PROFILE census-income aa_xor 1165.11 check 449671
+PROFILE census-income empty 0.02 check 0
+PAIRS census-income 735 matched of 199 bitmap pairs
+PROFILE weather_sept_85 and 6135.28 check 715236
+PROFILE weather_sept_85 and_len 3774.61 check 715236
+PROFILE weather_sept_85 walk 2.81 check 2555
+PROFILE weather_sept_85 pairs_and 6039.36 check 715236
+PROFILE weather_sept_85 pairs_or 8577.01 check 24234131
+PROFILE weather_sept_85 pairs_xor 8434.38 check 23518895
+PROFILE weather_sept_85 pairs_andnot 5697.90 check 11770458
+PROFILE weather_sept_85 pairs_count 3869.09 check 715236
+PROFILE weather_sept_85 aa_and 2097.64 check 26891
+PROFILE weather_sept_85 aa_count 1686.82 check 26891
+PROFILE weather_sept_85 aa_andnot 1864.82 check 1310784
+PROFILE weather_sept_85 aa_or 6319.27 check 2614194
+PROFILE weather_sept_85 aa_xor 6137.93 check 2587303
+PROFILE weather_sept_85 empty 0.02 check 0
+PAIRS weather_sept_85 2555 matched of 199 bitmap pairs

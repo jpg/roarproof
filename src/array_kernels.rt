@@ -277,6 +277,7 @@ fn gallop(b: &[u16], j: usize, x: u16) -> usize
 /// The values in both lists, for a much longer `b`: each value of `a` is
 /// looked for by a gallop in `b` from where the last one ended. The output
 /// is reserved once, to the length of `a`.
+#[inline(never)]
 pub(crate) fn and_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
     requires { specs.Ascending a.now × specs.Ascending b.now }
     ensures values { result ≡ specs.and a.now b.now }
@@ -304,6 +305,7 @@ pub(crate) fn and_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
 }
 
 /// How many values both lists hold, for a much longer `b`, by gallops.
+#[inline(never)]
 pub(crate) fn and_len_gallop(a: &[u16], b: &[u16]) -> usize
     requires { specs.Ascending a.now × specs.Ascending b.now }
     ensures values { result ≡ length (specs.and a.now b.now) }
@@ -330,6 +332,7 @@ pub(crate) fn and_len_gallop(a: &[u16], b: &[u16]) -> usize
 
 /// The values in `a` and not in a much longer `b`, by gallops in `b`; once
 /// `b` runs out, the rest of `a` is copied whole.
+#[inline(never)]
 pub(crate) fn andnot_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
     requires { specs.Ascending a.now × specs.Ascending b.now }
     ensures values { result ≡ specs.andnot a.now b.now }
@@ -361,6 +364,7 @@ pub(crate) fn andnot_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
 
 /// The values in a much longer `a` and not in `b`: for each value of `b`, a
 /// gallop in `a` finds it, and what lies before it is copied whole.
+#[inline(never)]
 pub(crate) fn andnot_skip(a: &[u16], b: &[u16]) -> Vec<u16>
     requires { specs.Ascending a.now × specs.Ascending b.now }
     ensures values { result ≡ specs.andnot a.now b.now }
