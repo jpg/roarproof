@@ -17,3 +17,12 @@ KernelAt g a b out0 out i total ones twos fours =
         ≡ 8 * total + 4 * length (words_values 0 fours) + 2 * length (words_values 0 twos)
           + length (words_values 0 ones))
     × (total ≤ 8 * i)
+
+-- The count-only kernel (`and_count`): the same, with nothing stored.
+abbrev pub CountAt : (ℕ → ℕ → ℕ) → (a b : List ℕ) (i total : ℕ) (ones twos fours : List ℕ) → Type 0
+CountAt g a b i total ones twos fours =
+    (i ≤ 1024) × (i % 32 ≡ 0)
+    × (length (words_values 0 (zip_words g (take i a) (take i b)))
+        ≡ 8 * total + 4 * length (words_values 0 fours) + 2 * length (words_values 0 twos)
+          + length (words_values 0 ones))
+    × (total ≤ 8 * i)

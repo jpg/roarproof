@@ -12,7 +12,8 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], bit_and, cond, drop, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
-    bitset-impl-BitsetStore-and_len-loop-i-preserved-goal, bitset-impl-BitsetStore-and_len-returns-goal,
+    bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len-goal,
+    bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len-goal, bitset-impl-BitsetStore-and_len-returns-goal,
     array-impl-ArrayStore-count_in-loop-i-preserved-goal, array-impl-ArrayStore-count_in-returns-goal,
     run-impl-RunStore-count_in-loop-k-init-goal, run-impl-RunStore-count_in-cast-s-2-goal,
     run-impl-RunStore-count_in-overflow_add-count-goal, run-impl-RunStore-count_in-loop-k-preserved-goal,
@@ -79,63 +80,39 @@ snoc_skip p s x count count' hp h e =
 
 -- Bitsets: word by word.
 
-abbrev BitsInv : List ℕ → List ℕ → ℕ → ℕ → Type 0
-BitsInv ws vs count i =
-    (i ≤ 1024) × (count ≡ length (words_values 0 (zip_words bit_and (take i ws) (take i vs)))) × (count ≤ 64 * i)
-
-bits_step : (ws vs : List ℕ) (i i' a b w c count count' : ℕ) → length ws ≡ 1024 → length vs ≡ 1024 → i < 1024
-    → get_elem? ws i ≡ Some a → get_elem? vs i ≡ Some b → w ≡ bit_and a b → c ≡ count_ones 64 w → c ≤ 64
-    → count' ≡ count + c → i' ≡ i + 1 → BitsInv ws vs count i → BitsInv ws vs count' i'
-bits_step ws vs i i' a b w c count count' lw lv lt fa fb hw hc hc64 hcount hi inv =
-    let same : length (take i ws) ≡ length (take i vs) = length_take_same i ws vs (lw ∙ sym lv) in
-    let Z = zip_words bit_and (take i ws) (take i vs) in
-    let zs : zip_words bit_and (take (i + 1) ws) (take (i + 1) vs) ≡ Z ++ [ w ] =
-        ap (λ l. zip_words bit_and l (take (i + 1) vs)) (take_next ws i fa)
-        ∙ ap (λ l. zip_words bit_and (take i ws ++ [ a ]) l) (take_next vs i fb)
-        ∙ zip_snoc bit_and (take i ws) (take i vs) a b same
-        ∙ ap (λ x. Z ++ [ x ]) (sym hw) in
-    let L : length (words_values 0 (Z ++ [ w ])) ≡ length (words_values 0 Z) + count_ones 64 w =
-        ap length (words_snoc 0 Z w) ∙ length-append (words_values 0 Z) (word_values (0 + 64 * length Z) w 64)
-        ∙ ap (λ n. length (words_values 0 Z) + n) (length_word (0 + 64 * length Z) w 64) in
-    let e1 : length (words_values 0 (zip_words bit_and (take (i + 1) ws) (take (i + 1) vs)))
-          ≡ length (words_values 0 Z) + count_ones 64 w = ap (λ l. length (words_values 0 l)) zs ∙ L in
-    let next : BitsInv ws vs count' (i + 1) = (omega only (lt), omega only (e1, hc, hcount, inv.1), omega only (inv.2, hc64, hcount)) in
-    subst (λ k. BitsInv ws vs count' k) (sym hi) next
-
 bits_and : (a b j : ℕ) → test_bit (bit_and a b) j ≡ (test_bit a j && test_bit b j)
 bits_and a b j = test_bit-bit_and a b j
 
-bits_done : (ws vs : List ℕ) (count i : ℕ) (x y : Container) → length ws ≡ 1024 → length vs ≡ 1024 → 1024 ≤ i
-    → BitsInv ws vs count i → values x ≡ words_values 0 ws → values y ≡ words_values 0 vs
+-- Since task 06c: one call of `kernels::and_count`, whose count is that of
+-- the word-by-word AND of the words it was lent.
+bits_done : (ws vs ws' vs' : List ℕ) (count : ℕ) (x y : Container) → length ws ≡ 1024 → length vs ≡ 1024
+    → ws' ≡ ws → vs' ≡ vs → count ≡ length (words_values 0 (zip_words bit_and ws' vs'))
+    → values x ≡ words_values 0 ws → values y ≡ words_values 0 vs
     → count ≡ length (and (values x) (values y))
-bits_done ws vs count i x y lw lv ge inv ex ey =
-    let ta : take i ws ≡ ws = take_of_length-le ws (omega) in
-    let tb : take i vs ≡ vs = take_of_length-le vs (omega) in
-    inv.1
-    ∙ ap (λ l. length (words_values 0 l)) (ap (λ l. zip_words bit_and l (take i vs)) ta ∙ ap (zip_words bit_and ws) tb)
+bits_done ws vs ws' vs' count x y lw lv ea eb h ex ey =
+    h
+    ∙ ap (λ l. length (words_values 0 l)) (ap (λ l. zip_words bit_and l vs') ea ∙ ap (zip_words bit_and ws) eb)
     ∙ ap length (words_op and (λ p q. p && q) and_laws bit_and bits_and ws vs lw lv)
     ∙ ap (λ l. length (and l (words_values 0 vs))) (sym ex)
     ∙ ap (λ l. length (and (values x) l)) (sym ey)
 
-pub bitset-impl-BitsetStore-and_len-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-and_len-loop-i-preserved-goal {𝓁}
-bitset-impl-BitsetStore-and_len-loop-i-preserved known =
-    let ws = known.fields_of-self.words in
-    let vs = known.fields_of-other.words in
-    let i = known.loop-i.i in
-    let fa : get_elem? ws i ≡ Some known.element-value.value =
-        grind only (known.element-value.is, known.deref.ensures.value) in
-    let fb : get_elem? vs i ≡ Some known.element-value-2.value =
-        grind only (known.element-value-2.is, known.deref-2.ensures.value) in
-    bits_step ws vs i known.i.result known.element-value.value known.element-value-2.value known.w.result
-      known.count_ones.result known.loop-i.count known.count.result
-      known.invariant_of-self.shape known.invariant_of-other.shape known.loop-i-test.is fa fb known.w.is
-      known.count_ones.ensures.value.0 known.count_ones.ensures.value.1 known.count.is known.i.is known.loop-i.invariant
+pub bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len {𝓁}
+    : bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len-goal {𝓁}
+bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len known =
+    ap length known.deref.ensures.value ∙ known.invariant_of-self.shape
+
+pub bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len {𝓁}
+    : bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len-goal {𝓁}
+bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len known =
+    ap length known.deref-2.ensures.value ∙ known.invariant_of-other.shape
 
 pub bitset-impl-BitsetStore-and_len-returns {𝓁} : bitset-impl-BitsetStore-and_len-returns-goal {𝓁}
 bitset-impl-BitsetStore-and_len-returns known =
-    bits_done known.fields_of-self.words known.fields_of-other.words known.loop-i.count known.loop-i.i
-      known.args.self.now known.args.other.now known.invariant_of-self.shape known.invariant_of-other.shape
-      known.loop-i-test.is known.loop-i.invariant (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
+    bits_done known.fields_of-self.words known.fields_of-other.words known.deref.result.now known.deref-2.result.now
+      known.and_count.result known.args.self.now known.args.other.now known.invariant_of-self.shape
+      known.invariant_of-other.shape known.deref.ensures.value known.deref-2.ensures.value
+      known.and_count.ensures.count
+      (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
 
 -- Arrays: value by value.
 

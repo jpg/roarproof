@@ -13,9 +13,19 @@ from RattleGenerated.Prelude use
 from Rattle.roarproof.crate.needs use
     kernels-csa-returns-goal, kernels-lanes-returns-clause-count-goal, kernels-and_at-returns-goal,
     kernels-and_at-returns-clause-stored-goal, kernels-and_words-loop-i-preserved-goal,
-    kernels-and_words-returns-clause-words-goal, kernels-and_words-returns-clause-count-goal
+    kernels-and_words-returns-clause-words-goal, kernels-and_words-returns-clause-count-goal,
+    kernels-or_at-returns-goal, kernels-or_at-returns-clause-stored-goal,
+    kernels-xor_at-returns-goal, kernels-xor_at-returns-clause-stored-goal,
+    kernels-andnot_at-returns-goal, kernels-andnot_at-returns-clause-stored-goal, kernels-and_get-returns-goal,
+    kernels-and_count-loop-i-preserved-goal, kernels-and_count-returns-clause-count-goal,
+    kernels-or_words-loop-i-preserved-goal, kernels-or_words-returns-clause-words-goal,
+    kernels-or_words-returns-clause-count-goal,
+    kernels-xor_words-loop-i-preserved-goal, kernels-xor_words-returns-clause-words-goal,
+    kernels-xor_words-returns-clause-count-goal,
+    kernels-andnot_words-loop-i-preserved-goal, kernels-andnot_words-returns-clause-words-goal,
+    kernels-andnot_words-returns-clause-count-goal
 from Rattle.core.specs.Numbers.Bits use count_ones
-from Rattle.roarproof.specs.Lemmas.Kernels use KernelAt
+from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 from Rattle.roarproof.specs.Containers use word_values, words_values
 from Rattle.roarproof.specs.Lemmas.Words use length_word, length_zip, zip_words
 from native.Bits use
@@ -374,5 +384,326 @@ kernels-and_words-returns-clause-count known =
         known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
         known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
         known.loop-i.invariant in
+    omega only (t.1, ap Lw known.end-out-2, known.lanes-2.ensures.count, known.lanes-3.ensures.count,
+        known.lanes-4.ensures.count)
+
+-- ---- The other kernels: the same proofs, through these.
+
+-- A store of four words at `i`, through the borrow of `out[i..]`.
+pub stored4 : (out argnew bin pold pnew bnew w : List ℕ) (i : ℕ)
+    → argnew ≡ bin
+    → (pold ≡ drop i out) × (bin ≡ take i out ++ pnew)
+    → pnew ≡ bnew
+    → bnew ≡ w ++ drop 4 pold
+    → argnew ≡ take i out ++ w ++ drop (i + 4) out
+stored4 out argnew bin pold pnew bnew w i eo lend ev cs =
+    eo ∙ lend.1
+    ∙ ap (λ x. take i out ++ x) (ev ∙ cs)
+    ∙ ap (λ x. take i out ++ (w ++ drop 4 x)) lend.0
+    ∙ ap (λ x. take i out ++ (w ++ x)) (drop-drop 4 i out)
+    ∙ sym (append_assoc (take i out) w (drop (i + 4) out))
+
+-- Four words of `g` from word `i`, from two loads.
+pub value4 : (g : ℕ → ℕ → ℕ) (a b fa fb pa pb w : List ℕ) (i : ℕ)
+    → w ≡ zip_with g fa fb → fa ≡ take 4 pa → pa ≡ drop i a → fb ≡ take 4 pb → pb ≡ drop i b
+    → w ≡ zip_words g (take 4 (drop i a)) (take 4 (drop i b))
+value4 g a b fa fb pa pb w i ew efa epa efb epb =
+    ew ∙ zip_with_words g fa fb
+    ∙ ap (λ x. zip_words g x fb) (efa ∙ ap (take 4) epa)
+    ∙ ap (λ x. zip_words g (take 4 (drop i a)) x) (efb ∙ ap (take 4) epb)
+
+pub zip_andnot : (s t : List ℕ)
+    → zip_with bit_xor s (zip_with bit_and s t) ≡ zip_words (λ x y. bit_xor x (bit_and x y)) s t
+unfolding zip_with
+zip_andnot [] t = refl
+zip_andnot (x ∷ s) [] = refl
+zip_andnot (x ∷ s) (y ∷ t) = ap (λ l. bit_xor x (bit_and x y) ∷ l) (zip_andnot s t)
+
+pub kernels-or_at-returns {𝓁} : kernels-or_at-returns-goal {𝓁}
+kernels-or_at-returns known =
+    value4 bit_or known.args.a.now known.args.b.now known.from_slice.result known.from_slice-2.result
+      known.index.result.now known.index-2.result.now known.bitor-w.result known.args.i
+      known.bitor-w.ensures.value known.from_slice.ensures.value known.index.ensures.value
+      known.from_slice-2.ensures.value known.index-2.ensures.value
+
+pub kernels-or_at-returns-clause-stored {𝓁} : kernels-or_at-returns-clause-stored-goal {𝓁}
+kernels-or_at-returns-clause-stored known =
+    stored4 known.args.out.old known.args.out.new known.borrow-index.new known.index-3.result.old
+      known.index-3.result.new known.borrow.new known.bitor-w.result known.args.i
+      known.end-out known.index-3.ensures.value known.end-value known.copy_to_slice.ensures.value
+
+pub kernels-xor_at-returns {𝓁} : kernels-xor_at-returns-goal {𝓁}
+kernels-xor_at-returns known =
+    value4 bit_xor known.args.a.now known.args.b.now known.from_slice.result known.from_slice-2.result
+      known.index.result.now known.index-2.result.now known.bitxor-w.result known.args.i
+      known.bitxor-w.ensures.value known.from_slice.ensures.value known.index.ensures.value
+      known.from_slice-2.ensures.value known.index-2.ensures.value
+
+pub kernels-xor_at-returns-clause-stored {𝓁} : kernels-xor_at-returns-clause-stored-goal {𝓁}
+kernels-xor_at-returns-clause-stored known =
+    stored4 known.args.out.old known.args.out.new known.borrow-index.new known.index-3.result.old
+      known.index-3.result.new known.borrow.new known.bitxor-w.result known.args.i
+      known.end-out known.index-3.ensures.value known.end-value known.copy_to_slice.ensures.value
+
+pub kernels-andnot_at-returns {𝓁} : kernels-andnot_at-returns-goal {𝓁}
+kernels-andnot_at-returns known =
+    let x = known.from_slice-x.result in
+    let y = known.from_slice.result in
+    let i = known.args.i in
+    let ex : x ≡ take 4 (drop i known.args.a.now) =
+        known.from_slice-x.ensures.value ∙ ap (take 4) known.index.ensures.value in
+    let ey : y ≡ take 4 (drop i known.args.b.now) =
+        known.from_slice.ensures.value ∙ ap (take 4) known.index-2.ensures.value in
+    known.bitxor-w.ensures.value
+    ∙ ap (λ m. zip_with bit_xor x m) known.bitand.ensures.value
+    ∙ zip_andnot x y
+    ∙ ap (λ l. zip_words (λ p q. bit_xor p (bit_and p q)) l y) ex
+    ∙ ap (λ l. zip_words (λ p q. bit_xor p (bit_and p q)) (take 4 (drop i known.args.a.now)) l) ey
+
+pub kernels-andnot_at-returns-clause-stored {𝓁} : kernels-andnot_at-returns-clause-stored-goal {𝓁}
+kernels-andnot_at-returns-clause-stored known =
+    stored4 known.args.out.old known.args.out.new known.borrow-index.new known.index-3.result.old
+      known.index-3.result.new known.borrow.new known.bitxor-w.result known.args.i
+      known.end-out known.index-3.ensures.value known.end-value known.copy_to_slice.ensures.value
+
+pub kernels-and_get-returns {𝓁} : kernels-and_get-returns-goal {𝓁}
+kernels-and_get-returns known =
+    value4 bit_and known.args.a.now known.args.b.now known.from_slice.result known.from_slice-2.result
+      known.index.result.now known.index-2.result.now known.bitand.result known.args.i
+      known.bitand.ensures.value known.from_slice.ensures.value known.index.ensures.value
+      known.from_slice-2.ensures.value known.index-2.ensures.value
+
+-- The count of four more words.
+pub zc : (g : ℕ → ℕ → ℕ) (a b v : List ℕ) (j j' : ℕ) → length a ≡ 1024 → length b ≡ 1024 → j + 4 ≤ 1024
+    → j' ≡ j + 4 → v ≡ zip_words g (take 4 (drop j a)) (take 4 (drop j b))
+    → Lw (Z g a b j') ≡ Lw (Z g a b j) + Lw v
+zc g a b v j j' la lb lt e hv =
+    ap (λ n. Lw (Z g a b n)) e
+    ∙ ap Lw (z_next g a b j (omega) (omega) ∙ ap (λ x. Z g a b j ++ x) (sym hv))
+    ∙ L_append (Z g a b j) v
+
+-- One turn of the count-only loop.
+pub advance_count : (g : ℕ → ℕ → ℕ) (a b v0 v1 v2 v3 v4 v5 v6 v7 : List ℕ)
+    (i i' total total' n : ℕ) (ones twos fours ta0 ta1 tb0 tb1 fa0 fa1 tc0 tc1 td0 td1 fb0 fb1 e0 e1 : List ℕ)
+    → length a ≡ 1024 → length b ≡ 1024 → i < 1024 → i' ≡ i + 32
+    → CountAt g a b i total ones twos fours
+    → v0 ≡ zip_words g (take 4 (drop i a)) (take 4 (drop i b))
+    → v1 ≡ zip_words g (take 4 (drop (i + 4) a)) (take 4 (drop (i + 4) b))
+    → v2 ≡ zip_words g (take 4 (drop (i + 8) a)) (take 4 (drop (i + 8) b))
+    → v3 ≡ zip_words g (take 4 (drop (i + 12) a)) (take 4 (drop (i + 12) b))
+    → v4 ≡ zip_words g (take 4 (drop (i + 16) a)) (take 4 (drop (i + 16) b))
+    → v5 ≡ zip_words g (take 4 (drop (i + 20) a)) (take 4 (drop (i + 20) b))
+    → v6 ≡ zip_words g (take 4 (drop (i + 24) a)) (take 4 (drop (i + 24) b))
+    → v7 ≡ zip_words g (take 4 (drop (i + 28) a)) (take 4 (drop (i + 28) b))
+    → Lw ones + Lw v0 + Lw v1 ≡ Lw ta1 + 2 * Lw ta0
+    → Lw ta1 + Lw v2 + Lw v3 ≡ Lw tb1 + 2 * Lw tb0
+    → Lw twos + Lw ta0 + Lw tb0 ≡ Lw fa1 + 2 * Lw fa0
+    → Lw tb1 + Lw v4 + Lw v5 ≡ Lw tc1 + 2 * Lw tc0
+    → Lw tc1 + Lw v6 + Lw v7 ≡ Lw td1 + 2 * Lw td0
+    → Lw fa1 + Lw tc0 + Lw td0 ≡ Lw fb1 + 2 * Lw fb0
+    → Lw fours + Lw fa0 + Lw fb0 ≡ Lw e1 + 2 * Lw e0
+    → n ≡ Lw e0 → n ≤ 256 → total' ≡ total + n
+    → CountAt g a b i' total' td1 fb1 e1
+advance_count g a b v0 v1 v2 v3 v4 v5 v6 v7 i i' total total' n
+    ones twos fours ta0 ta1 tb0 tb1 fa0 fa1 tc0 tc1 td0 td1 fb0 fb1 e0 e1
+    la lb lt ei k h0 h1 h2 h3 h4 h5 h6 h7 cta ctb cfa ctc ctd cfb ce hn bn ht =
+    let q0 = zc g a b v0 i (i + 4) la lb (omega) refl h0 in
+    let q1 = zc g a b v1 (i + 4) (i + 8) la lb (omega) (omega) h1 in
+    let q2 = zc g a b v2 (i + 8) (i + 12) la lb (omega) (omega) h2 in
+    let q3 = zc g a b v3 (i + 12) (i + 16) la lb (omega) (omega) h3 in
+    let q4 = zc g a b v4 (i + 16) (i + 20) la lb (omega) (omega) h4 in
+    let q5 = zc g a b v5 (i + 20) (i + 24) la lb (omega) (omega) h5 in
+    let q6 = zc g a b v6 (i + 24) (i + 28) la lb (omega) (omega) h6 in
+    let q7 = zc g a b v7 (i + 28) i' la lb (omega) (omega) h7 in
+    ( omega only (k.0, k.1, lt, ei), omega only (k.1, ei)
+    , omega only (k.2, q0, q1, q2, q3, q4, q5, q6, q7, cta, ctb, cfa, ctc, ctd, cfb, ce, hn, ht)
+    , omega only (k.3, bn, ht, ei) )
+
+pub kernels-and_count-loop-i-preserved {𝓁} : kernels-and_count-loop-i-preserved-goal {𝓁}
+kernels-and_count-loop-i-preserved known =
+    let wa = whole known.args.a.now known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole known.args.b.now known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    advance_count bit_and known.index-a.result.now known.index-b.result.now
+      known.and_get-v0.result known.and_get-v1.result known.and_get-v2.result known.and_get-v3.result
+      known.and_get-v4.result known.and_get-v5.result known.and_get-v6.result known.and_get-v7.result
+      known.loop-i.i known.i.result known.loop-i.total known.total.result known.lanes.result
+      known.loop-i.ones known.loop-i.twos known.loop-i.fours
+      known.csa-ta.result.0 known.csa-ta.result.1 known.csa-tb.result.0 known.csa-tb.result.1
+      known.csa-fa.result.0 known.csa-fa.result.1 known.csa-tc.result.0 known.csa-tc.result.1
+      known.csa-td.result.0 known.csa-td.result.1 known.csa-fb.result.0 known.csa-fb.result.1
+      known.csa-eights.result.0 known.csa-eights.result.1
+      wa.1 wb.1 known.loop-i-test.is known.i.is known.loop-i.invariant
+      known.and_get-v0.ensures.value known.and_get-v1.ensures.value known.and_get-v2.ensures.value
+      known.and_get-v3.ensures.value known.and_get-v4.ensures.value known.and_get-v5.ensures.value
+      known.and_get-v6.ensures.value known.and_get-v7.ensures.value
+      known.csa-ta.ensures.value known.csa-tb.ensures.value known.csa-fa.ensures.value known.csa-tc.ensures.value
+      known.csa-td.ensures.value known.csa-fb.ensures.value known.csa-eights.ensures.value
+      known.lanes.ensures.count known.lanes.ensures.bound known.total.is
+
+pub kernels-and_count-returns-clause-count {𝓁} : kernels-and_count-returns-clause-count-goal {𝓁}
+kernels-and_count-returns-clause-count known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let wa = whole a known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole b known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    let k = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let ta : take i known.index-a.result.now ≡ a = take_of_length-le known.index-a.result.now (omega) ∙ wa.0 in
+    let tb : take i known.index-b.result.now ≡ b = take_of_length-le known.index-b.result.now (omega) ∙ wb.0 in
+    let z : Lw (zip_words bit_and (take i known.index-a.result.now) (take i known.index-b.result.now))
+        ≡ Lw (zip_words bit_and a b) =
+        ap (λ x. Lw (zip_words bit_and x (take i known.index-b.result.now))) ta ∙ ap (λ x. Lw (zip_words bit_and a x)) tb in
+    omega only (k.2, z, known.lanes-2.ensures.count, known.lanes-3.ensures.count, known.lanes-4.ensures.count)
+
+-- ---- or_words, xor_words, andnot_words: as and_words.
+
+pub kernels-or_words-loop-i-preserved {𝓁} : kernels-or_words-loop-i-preserved-goal {𝓁}
+kernels-or_words-loop-i-preserved known =
+    let wa = whole known.args.a.now known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole known.args.b.now known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    advance bit_or known.index-a.result.now known.index-b.result.now known.index-out.result.old known.loop-i.out
+      known.borrow-or_at.new
+      known.borrow-or_at-2.new known.borrow-or_at-3.new known.borrow-or_at-4.new known.borrow-or_at-5.new
+      known.borrow-or_at-6.new known.borrow-or_at-7.new known.borrow-or_at-8.new
+      known.or_at-v0.result known.or_at-v1.result known.or_at-v2.result known.or_at-v3.result
+      known.or_at-v4.result known.or_at-v5.result known.or_at-v6.result known.or_at-v7.result
+      known.loop-i.i known.i.result known.loop-i.total known.total.result known.lanes.result
+      known.loop-i.ones known.loop-i.twos known.loop-i.fours
+      known.csa-ta.result.0 known.csa-ta.result.1 known.csa-tb.result.0 known.csa-tb.result.1
+      known.csa-fa.result.0 known.csa-fa.result.1 known.csa-tc.result.0 known.csa-tc.result.1
+      known.csa-td.result.0 known.csa-td.result.1 known.csa-fb.result.0 known.csa-fb.result.1
+      known.csa-eights.result.0 known.csa-eights.result.1
+      wa.1 wb.1 known.loop-i-test.is known.i.is known.loop-i.invariant
+      known.or_at-v0.ensures.value known.or_at-v0.ensures.stored known.or_at-v1.ensures.value
+      known.or_at-v1.ensures.stored known.or_at-v2.ensures.value known.or_at-v2.ensures.stored
+      known.or_at-v3.ensures.value known.or_at-v3.ensures.stored known.or_at-v4.ensures.value
+      known.or_at-v4.ensures.stored known.or_at-v5.ensures.value known.or_at-v5.ensures.stored
+      known.or_at-v6.ensures.value known.or_at-v6.ensures.stored known.or_at-v7.ensures.value
+      known.or_at-v7.ensures.stored
+      known.csa-ta.ensures.value known.csa-tb.ensures.value known.csa-fa.ensures.value known.csa-tc.ensures.value
+      known.csa-td.ensures.value known.csa-fb.ensures.value known.csa-eights.ensures.value
+      known.lanes.ensures.count known.lanes.ensures.bound known.total.is
+
+pub kernels-or_words-returns-clause-words {𝓁} : kernels-or_words-returns-clause-words-goal {𝓁}
+kernels-or_words-returns-clause-words known =
+    let lend = known.index-out.ensures.value in
+    known.end-out-2
+    ∙ (through bit_or known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant).0
+
+pub kernels-or_words-returns-clause-count {𝓁} : kernels-or_words-returns-clause-count-goal {𝓁}
+kernels-or_words-returns-clause-count known =
+    let lend = known.index-out.ensures.value in
+    let t = through bit_or known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant in
+    omega only (t.1, ap Lw known.end-out-2, known.lanes-2.ensures.count, known.lanes-3.ensures.count,
+        known.lanes-4.ensures.count)
+
+pub kernels-xor_words-loop-i-preserved {𝓁} : kernels-xor_words-loop-i-preserved-goal {𝓁}
+kernels-xor_words-loop-i-preserved known =
+    let wa = whole known.args.a.now known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole known.args.b.now known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    advance bit_xor known.index-a.result.now known.index-b.result.now known.index-out.result.old known.loop-i.out
+      known.borrow-xor_at.new
+      known.borrow-xor_at-2.new known.borrow-xor_at-3.new known.borrow-xor_at-4.new known.borrow-xor_at-5.new
+      known.borrow-xor_at-6.new known.borrow-xor_at-7.new known.borrow-xor_at-8.new
+      known.xor_at-v0.result known.xor_at-v1.result known.xor_at-v2.result known.xor_at-v3.result
+      known.xor_at-v4.result known.xor_at-v5.result known.xor_at-v6.result known.xor_at-v7.result
+      known.loop-i.i known.i.result known.loop-i.total known.total.result known.lanes.result
+      known.loop-i.ones known.loop-i.twos known.loop-i.fours
+      known.csa-ta.result.0 known.csa-ta.result.1 known.csa-tb.result.0 known.csa-tb.result.1
+      known.csa-fa.result.0 known.csa-fa.result.1 known.csa-tc.result.0 known.csa-tc.result.1
+      known.csa-td.result.0 known.csa-td.result.1 known.csa-fb.result.0 known.csa-fb.result.1
+      known.csa-eights.result.0 known.csa-eights.result.1
+      wa.1 wb.1 known.loop-i-test.is known.i.is known.loop-i.invariant
+      known.xor_at-v0.ensures.value known.xor_at-v0.ensures.stored known.xor_at-v1.ensures.value
+      known.xor_at-v1.ensures.stored known.xor_at-v2.ensures.value known.xor_at-v2.ensures.stored
+      known.xor_at-v3.ensures.value known.xor_at-v3.ensures.stored known.xor_at-v4.ensures.value
+      known.xor_at-v4.ensures.stored known.xor_at-v5.ensures.value known.xor_at-v5.ensures.stored
+      known.xor_at-v6.ensures.value known.xor_at-v6.ensures.stored known.xor_at-v7.ensures.value
+      known.xor_at-v7.ensures.stored
+      known.csa-ta.ensures.value known.csa-tb.ensures.value known.csa-fa.ensures.value known.csa-tc.ensures.value
+      known.csa-td.ensures.value known.csa-fb.ensures.value known.csa-eights.ensures.value
+      known.lanes.ensures.count known.lanes.ensures.bound known.total.is
+
+pub kernels-xor_words-returns-clause-words {𝓁} : kernels-xor_words-returns-clause-words-goal {𝓁}
+kernels-xor_words-returns-clause-words known =
+    let lend = known.index-out.ensures.value in
+    known.end-out-2
+    ∙ (through bit_xor known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant).0
+
+pub kernels-xor_words-returns-clause-count {𝓁} : kernels-xor_words-returns-clause-count-goal {𝓁}
+kernels-xor_words-returns-clause-count known =
+    let lend = known.index-out.ensures.value in
+    let t = through bit_xor known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant in
+    omega only (t.1, ap Lw known.end-out-2, known.lanes-2.ensures.count, known.lanes-3.ensures.count,
+        known.lanes-4.ensures.count)
+
+pub kernels-andnot_words-loop-i-preserved {𝓁} : kernels-andnot_words-loop-i-preserved-goal {𝓁}
+kernels-andnot_words-loop-i-preserved known =
+    let wa = whole known.args.a.now known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole known.args.b.now known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    advance (λ x y. bit_xor x (bit_and x y)) known.index-a.result.now known.index-b.result.now
+      known.index-out.result.old known.loop-i.out known.borrow-andnot_at.new
+      known.borrow-andnot_at-2.new known.borrow-andnot_at-3.new known.borrow-andnot_at-4.new
+      known.borrow-andnot_at-5.new known.borrow-andnot_at-6.new known.borrow-andnot_at-7.new
+      known.borrow-andnot_at-8.new
+      known.andnot_at-v0.result known.andnot_at-v1.result known.andnot_at-v2.result known.andnot_at-v3.result
+      known.andnot_at-v4.result known.andnot_at-v5.result known.andnot_at-v6.result known.andnot_at-v7.result
+      known.loop-i.i known.i.result known.loop-i.total known.total.result known.lanes.result
+      known.loop-i.ones known.loop-i.twos known.loop-i.fours
+      known.csa-ta.result.0 known.csa-ta.result.1 known.csa-tb.result.0 known.csa-tb.result.1
+      known.csa-fa.result.0 known.csa-fa.result.1 known.csa-tc.result.0 known.csa-tc.result.1
+      known.csa-td.result.0 known.csa-td.result.1 known.csa-fb.result.0 known.csa-fb.result.1
+      known.csa-eights.result.0 known.csa-eights.result.1
+      wa.1 wb.1 known.loop-i-test.is known.i.is known.loop-i.invariant
+      known.andnot_at-v0.ensures.value known.andnot_at-v0.ensures.stored known.andnot_at-v1.ensures.value
+      known.andnot_at-v1.ensures.stored known.andnot_at-v2.ensures.value known.andnot_at-v2.ensures.stored
+      known.andnot_at-v3.ensures.value known.andnot_at-v3.ensures.stored known.andnot_at-v4.ensures.value
+      known.andnot_at-v4.ensures.stored known.andnot_at-v5.ensures.value known.andnot_at-v5.ensures.stored
+      known.andnot_at-v6.ensures.value known.andnot_at-v6.ensures.stored known.andnot_at-v7.ensures.value
+      known.andnot_at-v7.ensures.stored
+      known.csa-ta.ensures.value known.csa-tb.ensures.value known.csa-fa.ensures.value known.csa-tc.ensures.value
+      known.csa-td.ensures.value known.csa-fb.ensures.value known.csa-eights.ensures.value
+      known.lanes.ensures.count known.lanes.ensures.bound known.total.is
+
+pub kernels-andnot_words-returns-clause-words {𝓁} : kernels-andnot_words-returns-clause-words-goal {𝓁}
+kernels-andnot_words-returns-clause-words known =
+    let lend = known.index-out.ensures.value in
+    known.end-out-2
+    ∙ (through (λ x y. bit_xor x (bit_and x y)) known.args.a.now known.args.b.now known.index-a.result.now
+        known.index-b.result.now known.args.out.old known.index-out.result.old known.loop-i.out
+        known.index-out.result.new known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones
+        known.loop-i.twos known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len
+        known.loop-i-test.is known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1
+        known.end-out known.loop-i.invariant).0
+
+pub kernels-andnot_words-returns-clause-count {𝓁} : kernels-andnot_words-returns-clause-count-goal {𝓁}
+kernels-andnot_words-returns-clause-count known =
+    let lend = known.index-out.ensures.value in
+    let t = through (λ x y. bit_xor x (bit_and x y)) known.args.a.now known.args.b.now known.index-a.result.now
+        known.index-b.result.now known.args.out.old known.index-out.result.old known.loop-i.out
+        known.index-out.result.new known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones
+        known.loop-i.twos known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len
+        known.loop-i-test.is known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1
+        known.end-out known.loop-i.invariant in
     omega only (t.1, ap Lw known.end-out-2, known.lanes-2.ensures.count, known.lanes-3.ensures.count,
         known.lanes-4.ensures.count)
