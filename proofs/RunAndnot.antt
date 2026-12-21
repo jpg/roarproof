@@ -1,0 +1,535 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for runs less runs in one walk (task 06f): `RunStore::andnot_runs`.
+-- What is pushed, then the values from `x` on of the runs from `i` less the
+-- runs from `j`, is the whole answer. What is left of run `i` starts at `lo`,
+-- the higher of its start and `x`; a run of the other store that meets it
+-- keeps what lies before the run, drops what lies inside, and leaves what
+-- lies past it.
+from RattleGenerated.Prelude use ThisTarget
+mod RunAndnot ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, false, inl, inr, leb, length, not, refl, true, ℕ,
+    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-andnot_runs-loop-i-init-goal, run-impl-RunStore-andnot_runs-push_run-requires-goal,
+    run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires-goal,
+    run-impl-RunStore-andnot_runs-cast-lo-else-j-len-goal,
+    run-impl-RunStore-andnot_runs-push_run-else-j-len-requires-goal,
+    run-impl-RunStore-andnot_runs-loop-i-preserved-goal, run-impl-RunStore-andnot_runs-returns-goal
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from Rattle.roarproof.crate.proofs.AndLen use run_fits
+from Rattle.roarproof.crate.proofs.RunMerge use head_split, not_in, rest_above, whole_above
+from Rattle.roarproof.crate.proofs.RunFilter use andnot_past
+from Rattle.roarproof.specs.Containers use RunsOk, interval, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all
+from Rattle.roarproof.specs.Lemmas.Model use
+    all_always, all_append, all_contains, all_filter, all_mono, contains_andnot, contains_append, filter_all
+from Rattle.roarproof.specs.Lemmas.Normalize use contains_interval, filter_append, interval_append
+from Rattle.roarproof.specs.Model use All, andnot, contains, filter
+from native.List use drop_of_length-le, get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Lists
+
+filter_none : (p : ℕ → Bool) (s : List ℕ) → All (λ y. p y ≡ false) s → filter p s ≡ []
+filter_none p [] h = refl
+filter_none p (x ∷ r) h = ap (λ b. cond b (x ∷ filter p r) (filter p r)) h.0 ∙ filter_none p r h.1
+
+all_r : (P : ℕ → Type 0) (s t : List ℕ) → All P (s ++ t) → All P t
+all_r P [] t h = h
+all_r P (x ∷ r) t h = all_r P r t h.1
+
+-- Everything from `x` on is kept.
+from_all : (x : ℕ) (s : List ℕ) → All (λ z. x ≤ z) s → filter (λ y. leb x y) s ≡ s
+from_all x s h =
+    filter_all (λ y. leb x y) s (all_mono (λ z. x ≤ z) (λ y. leb x y ≡ true) (λ y g. (leb-eq-true_iff x y).1 g) s h)
+
+-- Where what is left of a run starts: the higher of its start and `x`.
+abbrev LoX : ℕ → ℕ → ℕ → Type 0
+LoX x a lo = ((a < x) × (lo ≡ x)) ⊎ ((x ≤ a) × (lo ≡ a))
+
+-- The part of an interval from `x` on, where `x` is at most its end.
+fil_iv : (x a n lo : ℕ) → LoX x a lo → x ≤ a + n → filter (λ y. leb x y) (interval a n) ≡ interval lo ((a + n) - lo)
+fil_iv x a n lo h le = elim h [
+    inl w ↦
+      let k1 = x - a in
+      let k2 = (a + n) - x in
+      let en : n ≡ k1 + k2 = omega only (w.0, le) in
+      let es : a + k1 ≡ lo = omega only (w.0, w.1) in
+      let e3 : k2 ≡ (a + n) - (a + k1) = omega only (w.0) in
+      let I1 = interval a k1 in
+      let I2 = interval (a + k1) k2 in
+      let none : filter (λ y. leb x y) I1 ≡ [] =
+          filter_none (λ y. leb x y) I1
+            (interval_all (λ y. leb x y ≡ false) a k1 (λ y p q. (leb-eq-false_iff x y).1 (omega only (q, w.0)))) in
+      let all : filter (λ y. leb x y) I2 ≡ I2 =
+          from_all x I2 (interval_all (λ z. x ≤ z) (a + k1) k2 (λ y p q. omega only (p, w.0))) in
+      ap (λ L. filter (λ y. leb x y) L) (ap (λ m. interval a m) en ∙ interval_append a k1 k2)
+      ∙ filter_append (λ y. leb x y) I1 I2
+      ∙ ap (λ L. L ++ filter (λ y. leb x y) I2) none
+      ∙ all
+      ∙ ap (λ m. interval (a + k1) m) e3
+      ∙ subst (λ s. interval (a + k1) ((a + n) - (a + k1)) ≡ interval s ((a + n) - s)) es refl
+  | inr w ↦
+      let e : n ≡ (a + n) - a = omega in
+      from_all x (interval a n) (interval_all (λ z. x ≤ z) a n (λ y p q. omega only (p, w.0)))
+      ∙ ap (λ m. interval a m) e
+      ∙ subst (λ s. interval a ((a + n) - a) ≡ interval s ((a + n) - s)) (sym w.1) refl
+  ]
+
+-- The values from `x` on of the runs from `i`: what is left of run `i`, then
+-- the runs after it.
+fsplit : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) (x lo : ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → LoX x r.0 lo → x ≤ r.0 + r.1
+    → filter (λ y. leb x y) (runs_values (drop i rs)) ≡ interval lo (suc (r.0 + r.1) - lo) ++ runs_values (drop (i + 1) rs)
+fsplit rs i r x lo ok f h le =
+    let XA' = runs_values (drop (i + 1) rs) in
+    let I = interval r.0 (suc r.1) in
+    let e : (r.0 + suc r.1) - lo ≡ suc (r.0 + r.1) - lo = omega in
+    ap (λ L. filter (λ y. leb x y) L) (head_split rs i r f)
+    ∙ filter_append (λ y. leb x y) I XA'
+    ∙ ap (λ L. L ++ filter (λ y. leb x y) XA') (fil_iv x r.0 (suc r.1) lo h (omega only (le)))
+    ∙ ap (λ m. interval lo m ++ filter (λ y. leb x y) XA') e
+    ∙ ap (λ L. interval lo (suc (r.0 + r.1) - lo) ++ L)
+        (from_all x XA' (all_mono (λ z. suc (r.0 + r.1) < z) (λ z. x ≤ z) (λ z g. omega only (g, le)) XA'
+          (rest_above rs i r ok f)))
+
+-- The next run starts past the end of this one.
+next_gt : (rs : List (ℕ × ℕ)) (i : ℕ) (r q : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r
+    → get_elem? rs (i + 1) ≡ Some q → suc (r.0 + r.1) < q.0
+next_gt rs i r q ok f g =
+    let X = runs_values (drop (i + 1) rs) in
+    let X2 = runs_values (drop ((i + 1) + 1) rs) in
+    all_contains (λ z. suc (r.0 + r.1) < z) X q.0 (rest_above rs i r ok f)
+      (ap (λ L. contains L q.0) (head_split rs (i + 1) q g) ∙ contains_append (interval q.0 (suc q.1)) X2 q.0
+       ∙ ap (λ c. c || contains X2 q.0) (contains_interval q.0 (suc q.1) q.0 (omega) (omega)))
+
+-- Less runs
+
+-- Below everything in `Y`: all of it stays.
+andnot_keep : (I Y : List ℕ) (q : ℕ) → All (λ y. y < q) I → All (λ z. q ≤ z) Y → andnot I Y ≡ I
+andnot_keep I Y q hI hY =
+    filter_all (λ y. not (contains Y y)) I
+      (all_mono (λ y. y < q) (λ y. not (contains Y y) ≡ true)
+        (λ y h. ap not (not_in Y y (λ z. q ≤ z) hY (λ g. omega only (h, g)))) I hI)
+
+-- Inside `Y`: all of it goes.
+andnot_gone : (M Y : List ℕ) → All (λ y. contains Y y ≡ true) M → andnot M Y ≡ []
+andnot_gone M Y h =
+    filter_none (λ y. not (contains Y y)) M
+      (all_mono (λ y. contains Y y ≡ true) (λ y. not (contains Y y) ≡ false) (λ y g. ap not g) M h)
+
+-- A run of `Y` from `b` to `q` cuts what is left of run `i`, from `lo` to
+-- `E`, and ends inside it: before `b` stays, inside goes, past `q` is left.
+cut_j : (lo b q E : ℕ) (XA' J Y : List ℕ) → lo ≤ q → b ≤ q → suc q < E
+    → All (λ z. b ≤ z) (J ++ Y) → All (λ z. z ≤ q) J → All (λ z. E < z) XA'
+    → ((y : ℕ) → b ≤ y → y ≤ q → contains J y ≡ true)
+    → andnot (interval lo (E - lo) ++ XA') (J ++ Y)
+      ≡ interval lo (b - lo) ++ andnot (interval (suc q) (E - suc q) ++ XA') Y
+cut_j lo b q E XA' J Y h1 h2 h3 hJY hJ hA hin =
+    let m = lo + (b - lo) in
+    let Q = interval lo (b - lo) in
+    let M = interval m (suc q - m) in
+    let Fr = interval (suc q) (E - suc q) in
+    let D = Fr ++ XA' in
+    let e1 : E - lo ≡ (b - lo) + ((suc q - m) + (E - suc q)) = omega only (h1, h2, h3) in
+    let e2 : m + (suc q - m) ≡ suc q = omega only (h1, h2) in
+    let sp : interval lo (E - lo) ≡ Q ++ (M ++ Fr) =
+        ap (λ k. interval lo k) e1 ∙ interval_append lo (b - lo) ((suc q - m) + (E - suc q))
+        ∙ ap (λ L. Q ++ L) (interval_append m (suc q - m) (E - suc q) ∙ ap (λ s. M ++ interval s (E - suc q)) e2) in
+    let hD : All (λ y. q < y) D =
+        all_append (λ y. q < y) Fr XA' (interval_all (λ y. q < y) (suc q) (E - suc q) (λ y p r. omega only (p)))
+          (all_mono (λ z. E < z) (λ y. q < y) (λ z g. omega only (g, h3)) XA' hA) in
+    let inM : All (λ y. contains (J ++ Y) y ≡ true) M =
+        interval_all (λ y. contains (J ++ Y) y ≡ true) m (suc q - m)
+          (λ y p r. contains_append J Y y ∙ ap (λ c. c || contains Y y) (hin y (omega only (p)) (omega only (r, e2)))) in
+    let keep : andnot Q (J ++ Y) ≡ Q =
+        andnot_keep Q (J ++ Y) b (interval_all (λ y. y < b) lo (b - lo) (λ y p r. omega only (p, r))) hJY in
+    ap (λ L. andnot (L ++ XA') (J ++ Y)) sp
+    ∙ ap (λ L. andnot L (J ++ Y)) (append_assoc Q (M ++ Fr) XA')
+    ∙ filter_append (λ y. not (contains (J ++ Y) y)) Q ((M ++ Fr) ++ XA')
+    ∙ ap (λ L. L ++ andnot ((M ++ Fr) ++ XA') (J ++ Y)) keep
+    ∙ ap (λ L. Q ++ andnot L (J ++ Y)) (append_assoc M Fr XA')
+    ∙ ap (λ L. Q ++ L) (filter_append (λ y. not (contains (J ++ Y) y)) M D)
+    ∙ ap (λ L. Q ++ (L ++ andnot D (J ++ Y))) (andnot_gone M (J ++ Y) inM)
+    ∙ ap (λ L. Q ++ L) (andnot_past D J Y q hD hJ)
+
+-- A run of `Y` from `b` on covers the rest of run `i`, from `lo` to `E`:
+-- before `b` stays, the rest goes.
+cut_i : (lo b E : ℕ) (XA' Y : List ℕ) → lo < E → b < E → All (λ z. b ≤ z) Y
+    → ((y : ℕ) → b ≤ y → y < E → contains Y y ≡ true)
+    → andnot (interval lo (E - lo) ++ XA') Y ≡ interval lo (b - lo) ++ andnot XA' Y
+cut_i lo b E XA' Y h1 h2 hY hin =
+    let m = lo + (b - lo) in
+    let Q = interval lo (b - lo) in
+    let M = interval m (E - m) in
+    let e1 : E - lo ≡ (b - lo) + (E - m) = omega only (h1, h2) in
+    let sp : interval lo (E - lo) ≡ Q ++ M = ap (λ k. interval lo k) e1 ∙ interval_append lo (b - lo) (E - m) in
+    let keep : andnot Q Y ≡ Q =
+        andnot_keep Q Y b (interval_all (λ y. y < b) lo (b - lo) (λ y p r. omega only (p, r))) hY in
+    let inM : All (λ y. contains Y y ≡ true) M =
+        interval_all (λ y. contains Y y ≡ true) m (E - m) (λ y p r. hin y (omega only (p)) (omega only (r, h1, h2))) in
+    ap (λ L. andnot (L ++ XA') Y) sp
+    ∙ ap (λ L. andnot L Y) (append_assoc Q M XA')
+    ∙ filter_append (λ y. not (contains Y y)) Q (M ++ XA')
+    ∙ ap (λ L. L ++ andnot (M ++ XA') Y) keep
+    ∙ ap (λ L. Q ++ L) (filter_append (λ y. not (contains Y y)) M XA')
+    ∙ ap (λ L. Q ++ (L ++ andnot XA' Y)) (andnot_gone M Y inM)
+
+-- The loop's steps
+
+abbrev Gap : List ℕ → List ℕ → Type 0
+Gap R V = All (λ y. All (λ z. y + 1 < z) R) V
+
+skipped : (V R R' T : List ℕ) → V ++ R ≡ T → Gap R V → R ≡ R' → (V ++ R' ≡ T) × Gap R' V
+skipped V R R' T h1 h2 e = (ap (λ L. V ++ L) (sym e) ∙ h1, subst (λ L. Gap L V) e h2)
+
+pushed : (V V2 R P R' T : List ℕ) (lo k : ℕ) → V ++ R ≡ T → Gap R V → R ≡ P ++ R' → P ≡ interval lo k
+    → V2 ≡ V ++ P → All (λ z. lo + k < z) R' → (V2 ++ R' ≡ T) × Gap R' V2
+pushed V V2 R P R' T lo k h1 h2 eR eP hV2 hR =
+    ( ap (λ L. L ++ R') hV2 ∙ append_assoc V P R' ∙ ap (λ L. V ++ L) (sym eR) ∙ h1
+    , subst (λ L. Gap R' L) (sym hV2)
+        (all_append (λ y. All (λ z. y + 1 < z) R') V P
+          (all_mono (λ y. All (λ z. y + 1 < z) R) (λ y. All (λ z. y + 1 < z) R')
+            (λ y h. all_r (λ z. y + 1 < z) P R' (subst (λ L. All (λ z. y + 1 < z) L) eR h)) V h2)
+          (subst (λ L. All (λ y. All (λ z. y + 1 < z) R') L) (sym eP)
+            (interval_all (λ y. All (λ z. y + 1 < z) R') lo k
+              (λ y p q. all_mono (λ z. lo + k < z) (λ z. y + 1 < z) (λ z h. omega only (h, q)) R' hR)))) )
+
+-- What lies before the cut is pushed, if there is any.
+maybe_push : (V V2 R R' T : List ℕ) (lo b : ℕ) → V ++ R ≡ T → Gap R V → R ≡ interval lo (b - lo) ++ R'
+    → ((lo < b) × (V2 ≡ V ++ interval lo (b - lo))) ⊎ ((b ≤ lo) × (V2 ≡ V)) → All (λ z. b < z) R'
+    → (V2 ++ R' ≡ T) × Gap R' V2
+maybe_push V V2 R R' T lo b h1 h2 eR hp hR = elim hp [
+    inl w ↦
+      pushed V V2 R (interval lo (b - lo)) R' T lo (b - lo) h1 h2 eR refl w.1
+        (all_mono (λ z. b < z) (λ z. lo + (b - lo) < z) (λ z g. omega only (g, w.0)) R' hR)
+  | inr w ↦
+      let z : b - lo ≡ 0 = omega only (w.0) in
+      let e : R ≡ R' = eR ∙ ap (λ k. interval lo k ++ R') z in
+      subst (λ L. (L ++ R' ≡ T) × Gap R' L) (sym w.1) (skipped V R R' T h1 h2 e)
+  ]
+
+-- What is left of run `i` is pushed whole: nothing of `Y` meets it.
+tail_step : (V V2 R T XA' Y : List ℕ) (x lo E : ℕ) → V ++ R ≡ T → Gap R V
+    → R ≡ andnot (interval lo (E - lo) ++ XA') Y → All (λ z. E ≤ z) Y → All (λ z. E < z) XA'
+    → filter (λ y. leb x y) XA' ≡ XA' → V2 ≡ V ++ interval lo (E - lo) → lo ≤ E
+    → (V2 ++ andnot (filter (λ y. leb x y) XA') Y ≡ T) × Gap (andnot (filter (λ y. leb x y) XA') Y) V2
+tail_step V V2 R T XA' Y x lo E h1 h2 eR hY hA fA hV le =
+    let P = interval lo (E - lo) in
+    let R' = andnot (filter (λ y. leb x y) XA') Y in
+    let e : R ≡ P ++ R' =
+        eR ∙ filter_append (λ y. not (contains Y y)) P XA'
+        ∙ ap (λ L. L ++ andnot XA' Y)
+            (andnot_keep P Y E (interval_all (λ y. y < E) lo (E - lo) (λ y p q. omega only (q, le))) hY)
+        ∙ ap (λ L. P ++ andnot L Y) (sym fA) in
+    pushed V V2 R P R' T lo (E - lo) h1 h2 e refl hV
+      (all_filter (λ z. lo + (E - lo) < z) (λ y. not (contains Y y)) (filter (λ y. leb x y) XA')
+        (all_filter (λ z. lo + (E - lo) < z) (λ y. leb x y) XA'
+          (all_mono (λ z. E < z) (λ z. lo + (E - lo) < z) (λ z g. omega only (g, le)) XA' hA)))
+
+-- `lo` is in what is left, so what is pushed is below it, with a gap.
+below_lo : (V F Y XA' : List ℕ) (lo E : ℕ) → F ≡ interval lo (E - lo) ++ XA' → lo < E → All (λ z. lo < z) Y
+    → Gap (andnot F Y) V → All (λ y. y + 1 < lo) V
+below_lo V F Y XA' lo E sF lt hY g =
+    let cF : contains F lo ≡ true =
+        ap (λ L. contains L lo) sF ∙ contains_append (interval lo (E - lo)) XA' lo
+        ∙ ap (λ c. c || contains XA' lo) (contains_interval lo (E - lo) lo (omega) (omega only (lt))) in
+    let cY : contains Y lo ≡ false = not_in Y lo (λ z. lo < z) hY (λ g2. omega only (g2)) in
+    let mem : contains (andnot F Y) lo ≡ true =
+        contains_andnot F Y lo ∙ ap (λ c. c && not (contains Y lo)) cF ∙ ap not cY in
+    all_mono (λ y. All (λ z. y + 1 < z) (andnot F Y)) (λ y. y + 1 < lo)
+      (λ y h. all_contains (λ z. y + 1 < z) (andnot F Y) lo h mem) V g
+
+-- RunStore::andnot_runs
+
+pub run-impl-RunStore-andnot_runs-loop-i-init {𝓁} : run-impl-RunStore-andnot_runs-loop-i-init-goal {𝓁}
+run-impl-RunStore-andnot_runs-loop-i-init known =
+    let XA = runs_values known.fields_of-self.runs in
+    let f0 : filter (λ y. leb 0 y) XA ≡ XA = from_all 0 XA (all_always (λ z. 0 ≤ z) (λ z. omega) XA) in
+    rw (known.new-out.ensures.value)
+      (omega, omega, ap (λ L. andnot L (runs_values known.fields_of-other.runs)) f0, tt, λ r g. omega)
+
+pub run-impl-RunStore-andnot_runs-push_run-requires {𝓁} : run-impl-RunStore-andnot_runs-push_run-requires-goal {𝓁}
+run-impl-RunStore-andnot_runs-push_run-requires known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.loop-i.x in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let fb : get_elem? rsB j ≡ Some rb = grind only (known.element-value-2.is, known.deref-sb.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let xe : x ≤ ra.0 + ra.1 = inv.4 ra fa in
+    let ha = known.a.is in
+    let he = known.e.is in
+    let hb = known.b.is in
+    let lo = known.if-a-x.lo in
+    let hlo : LoX x ra.0 lo = elim known.if-a-x.branch [
+          inl w ↦ inl (omega only (w.if-a-x.is, ha), w.lo-is)
+        | inr w ↦ inr (omega only (w.if-a-x.is, ha), omega only (w.lo-is, ha))
+        ] in
+    let H : (ra.0 ≤ lo) × (lo ≤ ra.0 + ra.1) = elim hlo [ inl w ↦ omega only (w, xe) | inr w ↦ omega only (w, xe) ] in
+    let E = suc (ra.0 + ra.1) in
+    let XB = runs_values (drop j rsB) in
+    let sF = fsplit rsA i ra x lo okA fa hlo xe in
+    let hY : All (λ z. lo < z) XB =
+        all_mono (λ z. rb.0 ≤ z) (λ z. lo < z) (λ z g. omega only (g, H, known.if-e-b.is, he, ha, hb)) XB
+          (whole_above rsB j rb okB fb) in
+    record {
+      unnamed-1 = below_lo (values known.loop-i.out) (filter (λ y. leb x y) (runs_values (drop i rsA))) XB
+        (runs_values (drop (i + 1) rsA)) lo E sF (omega only (H)) hY inv.3;
+      unnamed-2 = omega only (H, he, ha, run_fits rsA i ra okA fa);
+    }
+
+pub run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires {𝓁}
+    : run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires-goal {𝓁}
+run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.loop-i.x in
+    let ra = known.element-value.value in
+    let rb = known.element-value-2.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let fb : get_elem? rsB j ≡ Some rb = grind only (known.element-value-2.is, known.deref-sb.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let xe : x ≤ ra.0 + ra.1 = inv.4 ra fa in
+    let ha = known.a.is in
+    let hb = known.b.is in
+    let lo = known.if-a-x.lo in
+    let hlo : LoX x ra.0 lo = elim known.if-a-x.branch [
+          inl w ↦ inl (omega only (w.if-a-x.is, ha), w.lo-is)
+        | inr w ↦ inr (omega only (w.if-a-x.is, ha), omega only (w.lo-is, ha))
+        ] in
+    let H : (ra.0 ≤ lo) × (lo ≤ ra.0 + ra.1) = elim hlo [ inl w ↦ omega only (w, xe) | inr w ↦ omega only (w, xe) ] in
+    let E = suc (ra.0 + ra.1) in
+    let XB = runs_values (drop j rsB) in
+    let sF = fsplit rsA i ra x lo okA fa hlo xe in
+    let hY : All (λ z. lo < z) XB =
+        all_mono (λ z. rb.0 ≤ z) (λ z. lo < z) (λ z g. omega only (g, known.if-lo-b.is, hb)) XB
+          (whole_above rsB j rb okB fb) in
+    record {
+      unnamed-1 = below_lo (values known.loop-i.out) (filter (λ y. leb x y) (runs_values (drop i rsA))) XB
+        (runs_values (drop (i + 1) rsA)) lo E sF (omega only (H)) hY inv.3;
+      unnamed-2 = omega only (known.if-lo-b.is, hb, run_fits rsB j rb okB fb);
+    }
+
+pub run-impl-RunStore-andnot_runs-cast-lo-else-j-len {𝓁} : run-impl-RunStore-andnot_runs-cast-lo-else-j-len-goal {𝓁}
+run-impl-RunStore-andnot_runs-cast-lo-else-j-len known =
+    let rsA = known.fields_of-self.runs in
+    let i = known.loop-i.i in
+    let x = known.loop-i.x in
+    let ra = known.element-value.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let xe : x ≤ ra.0 + ra.1 = known.loop-i.invariant.4 ra fa in
+    let ha = known.a.is in
+    let fit = run_fits rsA i ra known.invariant_of-self.ok fa in
+    let c : known.if-a-x.lo < 65536 = elim known.if-a-x.branch [
+          inl w ↦ omega only (w.lo-is, xe, fit)
+        | inr w ↦ omega only (w.lo-is, ha, fit)
+        ] in
+    c
+
+pub run-impl-RunStore-andnot_runs-push_run-else-j-len-requires {𝓁}
+    : run-impl-RunStore-andnot_runs-push_run-else-j-len-requires-goal {𝓁}
+run-impl-RunStore-andnot_runs-push_run-else-j-len-requires known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.loop-i.x in
+    let ra = known.element-value.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let xe : x ≤ ra.0 + ra.1 = inv.4 ra fa in
+    let ha = known.a.is in
+    let he = known.e.is in
+    let lo = known.if-a-x.lo in
+    let hlo : LoX x ra.0 lo = elim known.if-a-x.branch [
+          inl w ↦ inl (omega only (w.if-a-x.is, ha), w.lo-is)
+        | inr w ↦ inr (omega only (w.if-a-x.is, ha), omega only (w.lo-is, ha))
+        ] in
+    let H : (ra.0 ≤ lo) × (lo ≤ ra.0 + ra.1) = elim hlo [ inl w ↦ omega only (w, xe) | inr w ↦ omega only (w, xe) ] in
+    let E = suc (ra.0 + ra.1) in
+    let XB = runs_values (drop j rsB) in
+    let sF = fsplit rsA i ra x lo okA fa hlo xe in
+    let d : drop j rsB ≡ [] = drop_of_length-le rsB (omega only (known.if-j-len.is, known.len-3.ensures.value)) in
+    let hY : All (λ z. lo < z) XB = subst (λ L. All (λ z. lo < z) (runs_values L)) (sym d) tt in
+    record {
+      unnamed-1 = below_lo (values known.loop-i.out) (filter (λ y. leb x y) (runs_values (drop i rsA))) XB
+        (runs_values (drop (i + 1) rsA)) lo E sF (omega only (H)) hY inv.3;
+      unnamed-2 = omega only (H, he, ha, run_fits rsA i ra okA fa);
+    }
+
+pub run-impl-RunStore-andnot_runs-loop-i-preserved {𝓁} : run-impl-RunStore-andnot_runs-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-andnot_runs-loop-i-preserved known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let okA = known.invariant_of-self.ok in
+    let okB = known.invariant_of-other.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.loop-i.x in
+    let ra = known.element-value.value in
+    let fa : get_elem? rsA i ≡ Some ra = grind only (known.element-value.is, known.deref-sa.ensures.value) in
+    let la : i < length rsA = grind only (known.loop-i-test.is, known.len-2.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let xe : x ≤ ra.0 + ra.1 = inv.4 ra fa in
+    let ha = known.a.is in
+    let he = known.e.is in
+    let lo = known.if-a-x.lo in
+    let hlo : LoX x ra.0 lo = elim known.if-a-x.branch [
+          inl w ↦ inl (omega only (w.if-a-x.is, ha), w.lo-is)
+        | inr w ↦ inr (omega only (w.if-a-x.is, ha), omega only (w.lo-is, ha))
+        ] in
+    let H : (ra.0 ≤ lo) × (lo ≤ ra.0 + ra.1) = elim hlo [ inl w ↦ omega only (w, xe) | inr w ↦ omega only (w, xe) ] in
+    let E = suc (ra.0 + ra.1) in
+    let V = values known.loop-i.out in
+    let T = andnot (runs_values rsA) (runs_values rsB) in
+    let XA' = runs_values (drop (i + 1) rsA) in
+    let XB = runs_values (drop j rsB) in
+    let F = filter (λ y. leb x y) (runs_values (drop i rsA)) in
+    let P = interval lo (E - lo) in
+    let R = andnot F XB in
+    let sF : F ≡ P ++ XA' = fsplit rsA i ra x lo okA fa hlo xe in
+    let eR : R ≡ andnot (P ++ XA') XB = ap (λ L. andnot L XB) sF in
+    let aA' : All (λ z. E < z) XA' = rest_above rsA i ra okA fa in
+    let fA' : filter (λ y. leb x y) XA' ≡ XA' =
+        from_all x XA' (all_mono (λ z. E < z) (λ z. x ≤ z) (λ z g. omega only (g, xe)) XA' aA') in
+    let nx : (r : ℕ × ℕ) → get_elem? rsA (i + 1) ≡ Some r → x ≤ r.0 + r.1 =
+        λ r g. let n = next_gt rsA i ra r okA fa g in omega only (n, xe) in
+    elim known.if-j-len.branch [
+      inl way ↦
+        let rb = way.element-value-2.value in
+        let fb : get_elem? rsB j ≡ Some rb = grind only (way.element-value-2.is, way.deref-sb.ensures.value) in
+        let lb : j < length rsB = grind only (way.if-j-len.is, known.len-3.ensures.value) in
+        let hb = way.b.is in
+        let hf = way.f.is in
+        let q = rb.0 + rb.1 in
+        let IB = interval rb.0 (suc rb.1) in
+        let XB' = runs_values (drop (j + 1) rsB) in
+        let sB : XB ≡ IB ++ XB' = head_split rsB j rb fb in
+        let wB : All (λ z. rb.0 ≤ z) XB = whole_above rsB j rb okB fb in
+        let iB : All (λ y. y ≤ q) IB = interval_all (λ y. y ≤ q) rb.0 (suc rb.1) (λ y p r. omega only (r)) in
+        elim way.if-f-lo.branch [
+          inl w2 ↦
+            let hF : All (λ y. q < y) F =
+                subst (All (λ y. q < y)) (sym sF)
+                  (all_append (λ y. q < y) P XA'
+                    (interval_all (λ y. q < y) lo (E - lo) (λ y p r. omega only (p, w2.if-f-lo.is, hf, hb)))
+                    (all_mono (λ z. E < z) (λ y. q < y) (λ z g. omega only (g, H, w2.if-f-lo.is, hf, hb)) XA' aA')) in
+            let e : R ≡ andnot F XB' = ap (λ L. andnot F L) sB ∙ andnot_past F IB XB' q hF iB in
+            let S = skipped V R (andnot F XB') T inv.2 inv.3 e in
+            rw (way.out-is, way.x-is, way.i-is, way.j-is, w2.out-is, w2.x-is, w2.i-is, w2.j-is, w2.j.is)
+              (omega only (la), omega only (lb), S.0, S.1, inv.4)
+        | inr w2 ↦ elim w2.if-e-b.branch [
+              inl w3 ↦
+                let hY : All (λ z. E ≤ z) XB =
+                    all_mono (λ z. rb.0 ≤ z) (λ z. E ≤ z) (λ z g. omega only (g, w3.if-e-b.is, he, ha, hb)) XB wB in
+                let eV : ((known.e.result - 1) - lo) + 1 ≡ E - lo = omega only (he, ha, H) in
+                let hV : values w3.borrow-push_run.new ≡ V ++ P =
+                    w3.push_run.ensures.values ∙ ap (λ m. V ++ interval lo m) eV in
+                let S = tail_step V (values w3.borrow-push_run.new) R T XA' XB x lo E inv.2 inv.3 eR hY aA' fA' hV
+                    (omega only (H)) in
+                rw (way.out-is, way.x-is, way.i-is, way.j-is, w2.out-is, w2.x-is, w2.i-is, w2.j-is,
+                    w3.out-is, w3.x-is, w3.j-is, w3.i-is, w3.i.is)
+                  (omega only (la), omega only (lb), S.0, S.1, nx)
+            | inr w3 ↦
+                let V2 = values w3.if-lo-b.out in
+                let hp : ((lo < rb.0) × (V2 ≡ V ++ interval lo (rb.0 - lo))) ⊎ ((rb.0 ≤ lo) × (V2 ≡ V)) =
+                    elim w3.if-lo-b.branch [
+                      inl w ↦
+                        let eV : ((way.b.result - 1) - lo) + 1 ≡ rb.0 - lo = omega only (w.if-lo-b.is, hb) in
+                        inl (omega only (w.if-lo-b.is, hb),
+                          ap values w.out-is ∙ w.push_run-then-lo-b.ensures.values ∙ ap (λ m. V ++ interval lo m) eV)
+                    | inr w ↦ inr (omega only (w.if-lo-b.is, hb), ap values w.out-is)
+                    ] in
+                elim w3.if-f-e.branch [
+                  inl w5 ↦
+                    let fv = way.f.result in
+                    let ef : fv ≡ suc q = omega only (hf, hb) in
+                    let hlo2 : LoX fv ra.0 fv = inl (omega only (H, w2.if-f-lo.is), refl) in
+                    let xe2 : fv ≤ ra.0 + ra.1 = omega only (w5.if-f-e.is, he, ha) in
+                    let F2 = filter (λ y. leb fv y) (runs_values (drop i rsA)) in
+                    let Fr = interval (suc q) (E - suc q) in
+                    let sF2 : F2 ≡ Fr ++ XA' =
+                        fsplit rsA i ra fv fv okA fa hlo2 xe2 ∙ ap (λ s. interval s (E - s) ++ XA') ef in
+                    let R2 = andnot F2 XB' in
+                    let hJY : All (λ z. rb.0 ≤ z) (IB ++ XB') = subst (All (λ z. rb.0 ≤ z)) sB wB in
+                    let cut = cut_j lo rb.0 q E XA' IB XB' (omega only (H, w2.if-f-lo.is, hf, hb)) (omega)
+                        (omega only (w5.if-f-e.is, hf, hb, he, ha)) hJY iB aA'
+                        (λ y p r. contains_interval rb.0 (suc rb.1) y p (omega only (r))) in
+                    let e : R ≡ interval lo (rb.0 - lo) ++ R2 =
+                        eR ∙ ap (λ L. andnot (P ++ XA') L) sB ∙ cut ∙ ap (λ L. interval lo (rb.0 - lo) ++ andnot L XB') (sym sF2) in
+                    let hR : All (λ z. rb.0 < z) R2 =
+                        subst (λ L. All (λ z. rb.0 < z) (andnot L XB')) (sym sF2)
+                          (all_filter (λ z. rb.0 < z) (λ y. not (contains XB' y)) (Fr ++ XA')
+                            (all_append (λ z. rb.0 < z) Fr XA'
+                              (interval_all (λ z. rb.0 < z) (suc q) (E - suc q) (λ y p r. omega only (p)))
+                              (all_mono (λ z. E < z) (λ z. rb.0 < z) (λ z g. omega only (g, w3.if-e-b.is, he, ha, hb)) XA' aA'))) in
+                    let S = maybe_push V V2 R R2 T lo rb.0 inv.2 inv.3 e hp hR in
+                    let bound : (r : ℕ × ℕ) → get_elem? rsA i ≡ Some r → fv ≤ r.0 + r.1 =
+                        λ r g. let s : ra ≡ r = grind only (fa, g) in subst (λ p. fv ≤ p.0 + p.1) s xe2 in
+                    rw (way.out-is, way.x-is, way.i-is, way.j-is, w2.out-is, w2.x-is, w2.i-is, w2.j-is,
+                        w3.out-is, w3.x-is, w3.j-is, w3.i-is, w5.i-is, w5.x-is, w5.j-is, w5.j.is)
+                      (omega only (la), omega only (lb), S.0, S.1, bound)
+                | inr w5 ↦
+                    let inB : (y : ℕ) → rb.0 ≤ y → y < E → contains XB y ≡ true =
+                        λ y p r. ap (λ L. contains L y) sB ∙ contains_append IB XB' y
+                          ∙ ap (λ c. c || contains XB' y)
+                              (contains_interval rb.0 (suc rb.1) y p (omega only (r, w5.if-f-e.is, hf, hb, he, ha))) in
+                    let R2 = andnot (filter (λ y. leb x y) XA') XB in
+                    let cut = cut_i lo rb.0 E XA' XB (omega only (H)) (omega only (w3.if-e-b.is, he, ha, hb)) wB inB in
+                    let e : R ≡ interval lo (rb.0 - lo) ++ R2 =
+                        eR ∙ cut ∙ ap (λ L. interval lo (rb.0 - lo) ++ andnot L XB) (sym fA') in
+                    let hR : All (λ z. rb.0 < z) R2 =
+                        all_filter (λ z. rb.0 < z) (λ y. not (contains XB y)) (filter (λ y. leb x y) XA')
+                          (all_filter (λ z. rb.0 < z) (λ y. leb x y) XA'
+                            (all_mono (λ z. E < z) (λ z. rb.0 < z) (λ z g. omega only (g, w3.if-e-b.is, he, ha, hb)) XA' aA')) in
+                    let S = maybe_push V V2 R R2 T lo rb.0 inv.2 inv.3 e hp hR in
+                    rw (way.out-is, way.x-is, way.i-is, way.j-is, w2.out-is, w2.x-is, w2.i-is, w2.j-is,
+                        w3.out-is, w3.x-is, w3.j-is, w3.i-is, w5.i-is, w5.x-is, w5.j-is, w5.i.is)
+                      (omega only (la), omega only (lb), S.0, S.1, nx)
+                ]
+            ]
+        ]
+    | inr way ↦
+        let d : drop j rsB ≡ [] = drop_of_length-le rsB (omega only (way.if-j-len.is, known.len-3.ensures.value)) in
+        let hY : All (λ z. E ≤ z) XB = subst (λ L. All (λ z. E ≤ z) (runs_values L)) (sym d) tt in
+        let eV : ((known.e.result - 1) - lo) + 1 ≡ E - lo = omega only (he, ha, H) in
+        let hV : values way.borrow-push_run-else-j-len.new ≡ V ++ P =
+            way.push_run-else-j-len.ensures.values ∙ ap (λ m. V ++ interval lo m) eV in
+        let S = tail_step V (values way.borrow-push_run-else-j-len.new) R T XA' XB x lo E inv.2 inv.3 eR hY aA' fA' hV
+            (omega only (H)) in
+        rw (way.out-is, way.x-is, way.i-is, way.j-is, way.i.is)
+          (omega only (la), inv.1, S.0, S.1, nx)
+    ]
+
+pub run-impl-RunStore-andnot_runs-returns {𝓁} : run-impl-RunStore-andnot_runs-returns-goal {𝓁}
+run-impl-RunStore-andnot_runs-returns known =
+    let rsA = known.fields_of-self.runs in
+    let rsB = known.fields_of-other.runs in
+    let inv = known.loop-i.invariant in
+    let V = values known.loop-i.out in
+    let XB = runs_values (drop known.loop-i.j rsB) in
+    let d : drop known.loop-i.i rsA ≡ [] =
+        drop_of_length-le rsA (omega only (known.loop-i-test.is, known.len-2.ensures.value)) in
+    let sa : values known.args.self.now ≡ runs_values rsA = ap values known.fields_of-self.is in
+    let sb : values known.args.other.now ≡ runs_values rsB = ap values known.fields_of-other.is in
+    sym (append-nil V)
+    ∙ ap (λ L. V ++ andnot (filter (λ y. leb known.loop-i.x y) (runs_values L)) XB) (sym d)
+    ∙ inv.2
+    ∙ ap (λ l. andnot l (runs_values rsB)) (sym sa) ∙ ap (λ l. andnot (values known.args.self.now) l) (sym sb)

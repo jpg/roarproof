@@ -1,0 +1,242 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for filtering a sorted array by runs in one forward walk (task
+-- 06f): `RunStore::and_sorted` keeps the values the runs hold and
+-- `RunStore::andnot_sorted` those they lack. What is kept, then what the
+-- values from `i` keep against the runs from `j`, is the whole filter.
+from RattleGenerated.Prelude use ThisTarget
+mod RunFilter ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, false, inl, inr, length, not, refl, true, ℕ,
+    ◌++◌, ◌+◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-and_sorted-loop-i-preserved-goal, run-impl-RunStore-and_sorted-returns-goal,
+    run-impl-RunStore-andnot_sorted-loop-i-preserved-goal, run-impl-RunStore-andnot_sorted-loop-i-2-init-goal,
+    run-impl-RunStore-andnot_sorted-loop-i-2-preserved-goal, run-impl-RunStore-andnot_sorted-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.roarproof.crate.proofs.RunMerge use head_split, whole_above, not_in
+from Rattle.roarproof.specs.Containers use interval, runs_values, values
+from Rattle.roarproof.specs.Lemmas.Containers use interval_all
+from Rattle.roarproof.specs.Lemmas.Merge use and_nil, andnot_nil
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, contains_append
+from Rattle.roarproof.specs.Lemmas.Normalize use contains_interval
+from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter
+from native.List use drop_of_length-le, get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+filter_eq : (p q : ℕ → Bool) (s : List ℕ) → All (λ y. p y ≡ q y) s → filter p s ≡ filter q s
+filter_eq p q [] h = refl
+filter_eq p q (x ∷ r) h =
+    ap (λ b. cond b (x ∷ filter p r) (filter p r)) h.0
+    ∙ ap (λ l. cond (q x) (x ∷ l) l) (filter_eq p q r h.1)
+
+asc_drop : (s : List ℕ) (k : ℕ) → Ascending s → Ascending (drop k s)
+asc_drop s zero h = h
+asc_drop [] (suc k) h = tt
+asc_drop (x ∷ r) (suc k) h = asc_drop r k h.1
+
+drop_ge : (s : List ℕ) (i x : ℕ) → Ascending s → get_elem? s i ≡ Some x → All (λ y. x ≤ y) (drop i s)
+drop_ge s i x h f =
+    let d = drop_next s i f in
+    let a : Ascending (x ∷ drop (i + 1) s) = subst Ascending d (asc_drop s i h) in
+    subst (All (λ y. x ≤ y)) (sym d) (omega, all_mono (λ y. x < y) (λ y. x ≤ y) (λ y g. omega only (g)) (drop (i + 1) s) a.0)
+
+-- Past a run, the run no longer matters.
+past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J
+    → All (λ y. contains (J ++ X) y ≡ contains X y) D
+past D J X q hD hJ =
+    all_mono (λ y. q < y) (λ y. contains (J ++ X) y ≡ contains X y)
+      (λ y h. contains_append J X y ∙ ap (λ b. b || contains X y) (not_in J y (λ z. z ≤ q) hJ (λ g. omega only (g, h)))) D hD
+
+and_past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J → and D (J ++ X) ≡ and D X
+and_past D J X q hD hJ = filter_eq (λ y. contains (J ++ X) y) (λ y. contains X y) D (past D J X q hD hJ)
+
+pub andnot_past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J → andnot D (J ++ X) ≡ andnot D X
+andnot_past D J X q hD hJ =
+    filter_eq (λ y. not (contains (J ++ X) y)) (λ y. not (contains X y)) D
+      (all_mono (λ y. contains (J ++ X) y ≡ contains X y) (λ y. not (contains (J ++ X) y) ≡ not (contains X y))
+        (λ y h. ap not h) D (past D J X q hD hJ))
+
+-- The facts both walks share: the value, the run, and what the run says.
+abbrev Step : List ℕ → List (ℕ × ℕ) → ℕ → ℕ → ℕ → (ℕ × ℕ) → Type 0
+Step vs rs i j x r = (drop i vs ≡ x ∷ drop (i + 1) vs)
+    × (runs_values (drop j rs) ≡ interval r.0 (suc r.1) ++ runs_values (drop (j + 1) rs))
+
+pub run-impl-RunStore-and_sorted-loop-i-preserved {𝓁} : run-impl-RunStore-and_sorted-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-and_sorted-loop-i-preserved known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let ok = known.invariant_of-self.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.element-vals.value in
+    let r = known.element-value.value in
+    let fx = known.element-vals.is in
+    let fr : get_elem? rs j ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let li : i < length vs = omega only (known.if-i-len.is, known.len.ensures.value) in
+    let lj : j < length rs = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let O = known.loop-i.out in
+    let D = drop i vs in
+    let D' = drop (i + 1) vs in
+    let XB = runs_values (drop j rs) in
+    let XB' = runs_values (drop (j + 1) rs) in
+    let IB = interval r.0 (suc r.1) in
+    let d : D ≡ x ∷ D' = drop_next vs i fx in
+    let hx = known.x.is in
+    let ha = known.a.is in
+    let he = known.e.is in
+    elim known.if-e-x.branch [
+      inl way ↦
+        let hX : All (λ y. r.0 + r.1 < y) D =
+            all_mono (λ y. x ≤ y) (λ y. r.0 + r.1 < y) (λ y g. omega only (g, way.if-e-x.is, hx, ha, he)) D
+              (drop_ge vs i x known.requires fx) in
+        let iB : All (λ y. y ≤ r.0 + r.1) IB = interval_all (λ y. y ≤ r.0 + r.1) r.0 (suc r.1) (λ y p q. omega only (q)) in
+        let e : and D XB ≡ and D XB' = ap (λ L. and D L) (head_split rs j r fr) ∙ and_past D IB XB' (r.0 + r.1) hX iB in
+        rw (way.out-is, way.i-is, way.j-is, way.j.is)
+          (omega only (li), omega only (lj), ap (λ L. O ++ L) (sym e) ∙ inv.2)
+    | inr way ↦ elim way.if-a-x.branch [
+          inl w ↦
+            let cx : contains XB x ≡ true =
+                ap (λ L. contains L x) (head_split rs j r fr) ∙ contains_append IB XB' x
+                ∙ ap (λ b. b || contains XB' x)
+                    (contains_interval r.0 (suc r.1) x (omega only (w.if-a-x.is, ha, hx))
+                      (omega only (way.if-e-x.is, ha, he, hx))) in
+            let h : and D XB ≡ x ∷ and D' XB =
+                ap (λ L. and L XB) d ∙ ap (λ b. cond b (x ∷ and D' XB) (and D' XB)) cx in
+            rw (way.out-is, w.out-is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj),
+               ap (λ L. L ++ and D' XB) w.push.ensures.value ∙ append_assoc O [ x ] (and D' XB)
+               ∙ ap (λ L. O ++ L) (sym h) ∙ inv.2)
+        | inr w ↦
+            let cx : contains XB x ≡ false =
+                not_in XB x (λ z. r.0 ≤ z) (whole_above rs j r ok fr) (λ g. omega only (g, w.if-a-x.is, ha, hx)) in
+            let h : and D XB ≡ and D' XB =
+                ap (λ L. and L XB) d ∙ ap (λ b. cond b (x ∷ and D' XB) (and D' XB)) cx in
+            rw (way.out-is, w.out-is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj), ap (λ L. O ++ L) (sym h) ∙ inv.2)
+        ]
+    ]
+
+pub run-impl-RunStore-and_sorted-returns {𝓁} : run-impl-RunStore-and_sorted-returns-goal {𝓁}
+run-impl-RunStore-and_sorted-returns known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let inv = known.loop-i.invariant in
+    let O = known.loop-i.out in
+    let D = drop known.loop-i.i vs in
+    let XB = runs_values (drop known.loop-i.j rs) in
+    let rest : and D XB ≡ [] = elim known.not-then-i-len.branch [
+        inl w ↦
+          let d : D ≡ [] = drop_of_length-le vs (omega only (w.if-i-len.is, known.len.ensures.value)) in
+          ap (λ l. and l XB) d
+      | inr w ↦
+          let d : drop known.loop-i.j rs ≡ [] =
+              drop_of_length-le rs (omega only (w.if-j-len.is, w.len-then-i-len.ensures.value)) in
+          ap (λ l. and D (runs_values l)) d ∙ and_nil D
+      ] in
+    let sa : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    sym (append-nil O) ∙ ap (λ L. O ++ L) (sym rest) ∙ inv.2 ∙ ap (λ l. and vs l) (sym sa)
+
+pub run-impl-RunStore-andnot_sorted-loop-i-preserved {𝓁} : run-impl-RunStore-andnot_sorted-loop-i-preserved-goal {𝓁}
+run-impl-RunStore-andnot_sorted-loop-i-preserved known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let ok = known.invariant_of-self.ok in
+    let i = known.loop-i.i in
+    let j = known.loop-i.j in
+    let x = known.element-vals.value in
+    let r = known.element-value.value in
+    let fx = known.element-vals.is in
+    let fr : get_elem? rs j ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
+    let li : i < length vs = omega only (known.if-i-len.is, known.len.ensures.value) in
+    let lj : j < length rs = omega only (known.if-j-len.is, known.len-then-i-len.ensures.value) in
+    let inv = known.loop-i.invariant in
+    let O = known.loop-i.out in
+    let D = drop i vs in
+    let D' = drop (i + 1) vs in
+    let XB = runs_values (drop j rs) in
+    let XB' = runs_values (drop (j + 1) rs) in
+    let IB = interval r.0 (suc r.1) in
+    let d : D ≡ x ∷ D' = drop_next vs i fx in
+    let hx = known.x.is in
+    let ha = known.a.is in
+    let he = known.e.is in
+    elim known.if-e-x.branch [
+      inl way ↦
+        let hX : All (λ y. r.0 + r.1 < y) D =
+            all_mono (λ y. x ≤ y) (λ y. r.0 + r.1 < y) (λ y g. omega only (g, way.if-e-x.is, hx, ha, he)) D
+              (drop_ge vs i x known.requires fx) in
+        let iB : All (λ y. y ≤ r.0 + r.1) IB = interval_all (λ y. y ≤ r.0 + r.1) r.0 (suc r.1) (λ y p q. omega only (q)) in
+        let e : andnot D XB ≡ andnot D XB' =
+            ap (λ L. andnot D L) (head_split rs j r fr) ∙ andnot_past D IB XB' (r.0 + r.1) hX iB in
+        rw (way.out-is, way.i-is, way.j-is, way.j.is)
+          (omega only (li), omega only (lj), ap (λ L. O ++ L) (sym e) ∙ inv.2)
+    | inr way ↦ elim way.if-x-a.branch [
+          inl w ↦
+            let cx : contains XB x ≡ false =
+                not_in XB x (λ z. r.0 ≤ z) (whole_above rs j r ok fr) (λ g. omega only (g, w.if-x-a.is, ha, hx)) in
+            let h : andnot D XB ≡ x ∷ andnot D' XB =
+                ap (λ L. andnot L XB) d ∙ ap (λ b. cond (not b) (x ∷ andnot D' XB) (andnot D' XB)) cx in
+            rw (way.out-is, w.out-is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj),
+               ap (λ L. L ++ andnot D' XB) w.push.ensures.value ∙ append_assoc O [ x ] (andnot D' XB)
+               ∙ ap (λ L. O ++ L) (sym h) ∙ inv.2)
+        | inr w ↦
+            let cx : contains XB x ≡ true =
+                ap (λ L. contains L x) (head_split rs j r fr) ∙ contains_append IB XB' x
+                ∙ ap (λ b. b || contains XB' x)
+                    (contains_interval r.0 (suc r.1) x (omega only (w.if-x-a.is, ha, hx))
+                      (omega only (way.if-e-x.is, ha, he, hx))) in
+            let h : andnot D XB ≡ andnot D' XB =
+                ap (λ L. andnot L XB) d ∙ ap (λ b. cond (not b) (x ∷ andnot D' XB) (andnot D' XB)) cx in
+            rw (way.out-is, w.out-is, way.i-is, way.i.is, way.j-is)
+              (omega only (li), omega only (lj), ap (λ L. O ++ L) (sym h) ∙ inv.2)
+        ]
+    ]
+
+pub run-impl-RunStore-andnot_sorted-loop-i-2-init {𝓁} : run-impl-RunStore-andnot_sorted-loop-i-2-init-goal {𝓁}
+run-impl-RunStore-andnot_sorted-loop-i-2-init known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let inv = known.loop-i.invariant in
+    let O = known.loop-i.out in
+    let D = drop known.loop-i.i vs in
+    let XB = runs_values (drop known.loop-i.j rs) in
+    let rest : andnot D XB ≡ D = elim known.not-then-i-len.branch [
+        inl w ↦
+          let d : D ≡ [] = drop_of_length-le vs (omega only (w.if-i-len.is, known.len.ensures.value)) in
+          ap (λ l. andnot l XB) d ∙ sym d
+      | inr w ↦
+          let d : drop known.loop-i.j rs ≡ [] =
+              drop_of_length-le rs (omega only (w.if-j-len.is, w.len-then-i-len.ensures.value)) in
+          ap (λ l. andnot D (runs_values l)) d ∙ andnot_nil D
+      ] in
+    (inv.0, ap (λ L. O ++ L) (sym rest) ∙ inv.2)
+
+pub run-impl-RunStore-andnot_sorted-loop-i-2-preserved {𝓁} : run-impl-RunStore-andnot_sorted-loop-i-2-preserved-goal {𝓁}
+run-impl-RunStore-andnot_sorted-loop-i-2-preserved known =
+    let vs = known.args.vals.now in
+    let i = known.loop-i-2.i in
+    let x = known.element-vals.value in
+    let O = known.loop-i-2.out in
+    let inv = known.loop-i-2.invariant in
+    let d : drop i vs ≡ x ∷ drop (i + 1) vs = drop_next vs i known.element-vals.is in
+    rw known.i.is
+      (omega only (known.loop-i-2-test.is, known.len-2.ensures.value),
+       ap (λ L. L ++ drop (i + 1) vs) known.push-2.ensures.value ∙ append_assoc O [ x ] (drop (i + 1) vs)
+       ∙ ap (λ L. O ++ L) (sym d) ∙ inv.1)
+
+pub run-impl-RunStore-andnot_sorted-returns {𝓁} : run-impl-RunStore-andnot_sorted-returns-goal {𝓁}
+run-impl-RunStore-andnot_sorted-returns known =
+    let vs = known.args.vals.now in
+    let rs = known.fields_of-self.runs in
+    let O = known.loop-i-2.out in
+    let inv = known.loop-i-2.invariant in
+    let d : drop known.loop-i-2.i vs ≡ [] =
+        drop_of_length-le vs (omega only (known.loop-i-2-test.is, known.len-2.ensures.value)) in
+    let sa : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
+    sym (append-nil O) ∙ ap (λ L. O ++ L) (sym d) ∙ inv.1 ∙ ap (λ l. andnot vs l) (sym sa)

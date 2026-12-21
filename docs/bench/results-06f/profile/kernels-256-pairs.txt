@@ -1,0 +1,24 @@
+ALIGN a 0 b 0 vec 0
+ALIGN a 0 b 0 vec 0
+ALIGN a 0 b 0 vec 0
+ALIGN a 0 b 0 vec 0
+PROFILE S loads (xor-fold a, b)         498.7 [493.4-500.7] ns/pair check 13414105761805953404
+PROFILE S scalar and+count (06a)        531.6 [527.0-537.0] ns/pair check 419533700
+PROFILE S simd and, CSA8, no store      620.1 [617.0-623.0] ns/pair check 419533700
+PROFILE S simd CSA8, one array          315.2 [313.1-317.3] ns/pair check 838919800
+PROFILE S and+count+push (06a and)      687.8 [684.4-691.6] ns/pair check 419533700
+PROFILE S BitsetStore::and (lib)        669.4 [668.1-670.9] ns/pair check 419533700
+PROFILE S zeroed Vec + simd CSA8        705.1 [703.9-706.6] ns/pair check 419533700
+PROFILE S simd CSA8 into reused out     874.9 [874.4-876.5] ns/pair check 419533700
+PROFILE S zeroed Vec alone               52.2 [51.7-54.7] ns/pair check 0
+PROFILE S scalar and+count, reused      828.6 [826.2-829.9] ns/pair check 419533700
+PROFILE S simd and+store, reused        823.7 [822.0-825.5] ns/pair check 16745051411388627840
+PROFILE S reserve+push, no count        508.0 [506.2-509.3] ns/pair check 16745051411388627840
+PROFILE S simd and, lane popcnt         548.0 [546.3-549.2] ns/pair check 419533700
+PROFILE S simd and, CSA4, no store      556.9 [555.3-559.1] ns/pair check 419533700
+PROFILE S simd and, CSA4 x2 halves      586.1 [585.1-589.3] ns/pair check 419533700
+PROFILE L BitsetStore::and, kept        955.7 [953.2-963.5] ns/pair check 419533700
+PROFILE L and+count+push, kept          868.8 [866.6-871.3] ns/pair check 419533700
+PROFILE L zeroed + simd CSA4, kept      892.5 [891.7-894.3] ns/pair check 419533700
+PROFILE L zeroed + simd lanes, kept     883.0 [881.5-893.1] ns/pair check 419533700
+PROFILE L zeroed + simd CSA8, kept      950.5 [945.0-951.7] ns/pair check 419533700

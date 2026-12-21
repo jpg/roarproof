@@ -183,6 +183,26 @@ impl BitsetStore {
         BitsetStore { words, count: self.count }
     }
 
+    /// A copy of the 1,024 words, for kernels that set, flip or clear bits
+    /// a word at a time and rebuild with `from_words`.
+    pub(crate) fn to_words(&self) -> Vec<u64>
+        ensures shape { length result ≡ 1024 }
+        ensures values { specs.values self.now ≡ specs.words_values 0 result }
+    {
+        let mut words = Vec::new();
+        match words.try_extend_from_copies(&self.words) {
+            Ok(_) => return words,
+            Err(_) => {}
+        }
+        words.reserve_exact(1024);
+        let mut i = 0;
+        while i < self.words.len() {
+            words.push(self.words[i]);
+            i += 1;
+        }
+        words
+    }
+
     /// How many values both hold, word by word, allocating nothing:
     /// `kernels::and_count` (`Simd`).
     pub(crate) fn and_len(&self, other: &BitsetStore) -> usize
@@ -207,25 +227,27 @@ impl BitsetStore {
         crate::serial::put_words(out, &self.words);
     }
 
-    /// The values, in order, word by word: each word is halved until no set
-    /// bit is left, so an empty word costs one test.
+    /// The values, in order, word by word: in each word, the lowest set bit
+    /// is found by `trailing_zeros` and shifted out with the zeros below it,
+    /// until no set bit is left. So a word costs one step per value, and an
+    /// empty word one test.
     pub(crate) fn to_vec(&self) -> Vec<u16>
         ensures { result ≡ specs.values self.now }
         ensures sorted { specs.Ascending result }
     {
         let mut out = Vec::new();
+        out.reserve_exact(self.count as usize);
         // Reading a field lets the proof see the store's invariant.
         let _ = self.words.len();
         let mut i: usize = 0;
         while i < 1024 {
             let mut w = self.words[i];
             let mut b: u32 = 0;
-            while b < 64 && w != 0 {
-                if w % 2 == 1 {
-                    out.push((i as u32 * 64 + b) as u16);
-                }
-                w = w / 2;
-                b += 1;
+            while w != 0 {
+                let t = w.trailing_zeros();
+                out.push((i as u32 * 64 + b + t) as u16);
+                w = (w >> t) >> 1;
+                b += t + 1;
             }
             i += 1;
         }

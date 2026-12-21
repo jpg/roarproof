@@ -12,10 +12,7 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
     bitset-impl-BitsetStore-fill_word-overflow_add-count-goal, bitset-impl-BitsetStore-fill_word-invariant_of-self-goal,
-    bitset-impl-BitsetStore-fill_word-returns-clause-values-goal,
-    run-impl-RunStore-to_bitset-loop-x-init-goal, run-impl-RunStore-to_bitset-fill_word-requires-goal,
-    run-impl-RunStore-to_bitset-cast-x-else-x-eq0-goal, run-impl-RunStore-to_bitset-loop-x-preserved-goal,
-    run-impl-RunStore-to_bitset-loop-i-preserved-goal, run-impl-RunStore-to_bitset-returns-goal
+    bitset-impl-BitsetStore-fill_word-returns-clause-values-goal
 from Rattle.roarproof.crate.needs use
     bitset-impl-BitsetStore-word_count-returns-clause-values-goal,
     run-impl-RunStore-count_in_bits-loop-x-init-goal, run-impl-RunStore-count_in_bits-word_count-requires-goal,
@@ -161,97 +158,6 @@ below_x P s x hp le =
     all_append (λ y. y < x) P (interval s (x - s))
       (all_mono (λ y. y < s) (λ y. y < x) (λ y h. omega only (h, le)) P hp)
       (interval_all (λ y. y < x) s (x - s) (λ y a b. omega only (b, le)))
-
-pub run-impl-RunStore-to_bitset-loop-x-init {𝓁} : run-impl-RunStore-to_bitset-loop-x-init-goal {𝓁}
-run-impl-RunStore-to_bitset-loop-x-init known =
-    let s = known.element-value.value.0 in
-    let P = runs_values (take known.loop-i.i known.fields_of-self.runs) in
-    let e : 0 ≡ known.x.result - s = omega only (known.x.is) in
-    (omega only (known.x.is), omega only (known.x.is),
-     known.loop-i.invariant.1 ∙ sym (append-nil P) ∙ ap (λ n. P ++ interval s n) e)
-
-pub run-impl-RunStore-to_bitset-fill_word-requires {𝓁} : run-impl-RunStore-to_bitset-fill_word-requires-goal {𝓁}
-run-impl-RunStore-to_bitset-fill_word-requires known =
-    let rs = known.fields_of-self.runs in
-    let r = known.element-value.value in
-    let s = r.0 in
-    let x = known.loop-x.x in
-    let inv = known.loop-x.invariant in
-    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
-    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
-    let P = runs_values (take known.loop-i.i rs) in
-    let low = below_x P s x (prefix_below rs known.loop-i.i r known.invariant_of-self.ok found) inv.0 in
-    let e : x ≡ 64 * (x / 64) = omega only (known.if-x-eq0.is) in
-    record {
-      unnamed-1 = omega only (fits, known.if-x-end.is, known.end.is);
-      unnamed-2 = subst (λ m. All (λ y. y < m) (values known.loop-x.out)) e
-        (subst (All (λ y. y < x)) (sym inv.2) low);
-    }
-
-pub run-impl-RunStore-to_bitset-cast-x-else-x-eq0 {𝓁} : run-impl-RunStore-to_bitset-cast-x-else-x-eq0-goal {𝓁}
-run-impl-RunStore-to_bitset-cast-x-else-x-eq0 known =
-    let rs = known.fields_of-self.runs in
-    let r = known.element-value.value in
-    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
-    let fits = run_fits rs known.loop-i.i r known.invariant_of-self.ok found in
-    omega only (fits, known.loop-x-test.is, known.end.is)
-
-pub run-impl-RunStore-to_bitset-loop-x-preserved {𝓁} : run-impl-RunStore-to_bitset-loop-x-preserved-goal {𝓁}
-run-impl-RunStore-to_bitset-loop-x-preserved known =
-    let rs = known.fields_of-self.runs in
-    let r = known.element-value.value in
-    let s = r.0 in
-    let x = known.loop-x.x in
-    let out = known.loop-x.out in
-    let inv = known.loop-x.invariant in
-    let found : get_elem? rs known.loop-i.i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
-    let P = runs_values (take known.loop-i.i rs) in
-    let I = interval s (x - s) in
-    elim known.after-if-x-eq0.branch [
-      inl way ↦
-        let e1 : 64 * (x / 64) ≡ s + (x - s) = omega only (way.if-x-eq0.is, inv.0) in
-        let e2 : (x - s) + 64 ≡ known.after-if-x-eq0.x - s = omega only (way.x-is, way.x-2.is, inv.0) in
-        (omega only (way.x-is, way.x-2.is, inv.0), omega only (way.x-is, way.x-2.is, way.if-x-end.is, known.end.is),
-         ap values way.out-is ∙ way.fill_word.ensures.values
-         ∙ ap (λ L. L ++ interval (64 * (x / 64)) 64) inv.2
-         ∙ append_assoc P I (interval (64 * (x / 64)) 64)
-         ∙ ap (λ c. P ++ (I ++ interval c 64)) e1
-         ∙ ap (λ L. P ++ L) (sym (interval_append s (x - s) 64))
-         ∙ ap (λ n. P ++ interval s n) e2)
-    | inr way ↦
-        let low = below_x P s x (prefix_below rs known.loop-i.i r known.invariant_of-self.ok found) inv.0 in
-        let low2 : All (λ y. y < x) (values out) = subst (All (λ y. y < x)) (sym inv.2) low in
-        let e1 : [ x ] ≡ [ s + (x - s) ] = ap (λ c. [ c ]) (omega only (inv.0)) in
-        let e2 : (x - s) + 1 ≡ known.after-if-x-eq0.x - s = omega only (way.x-is, way.x-2.is, inv.0) in
-        (omega only (way.x-is, way.x-2.is, inv.0), omega only (way.x-is, way.x-2.is, known.loop-x-test.is, known.end.is),
-         ap values way.out-is ∙ way.insert.ensures.values ∙ add_last x (values out) low2
-         ∙ ap (λ L. L ++ [ x ]) inv.2
-         ∙ append_assoc P I [ x ]
-         ∙ ap (λ L. P ++ (I ++ L)) e1
-         ∙ ap (λ L. P ++ L) (sym (interval_next s (x - s)))
-         ∙ ap (λ n. P ++ interval s n) e2)
-    ]
-
-pub run-impl-RunStore-to_bitset-loop-i-preserved {𝓁} : run-impl-RunStore-to_bitset-loop-i-preserved-goal {𝓁}
-run-impl-RunStore-to_bitset-loop-i-preserved known =
-    let rs = known.fields_of-self.runs in
-    let i = known.loop-i.i in
-    let r = known.element-value.value in
-    let inv = known.loop-x.invariant in
-    let found : get_elem? rs i ≡ Some r = grind only (known.element-value.is, known.deref-s.ensures.value) in
-    let full : known.loop-x.x - r.0 ≡ suc r.1 = omega only (known.loop-x-test.is, known.end.is, inv.0, inv.1) in
-    let bound : i + 1 ≤ length rs = omega only (known.loop-i-test.is, known.len.ensures.value) in
-    rw known.i.is
-      (bound,
-       inv.2 ∙ ap (λ n. runs_values (take i rs) ++ interval r.0 n) full ∙ sym (runs_next rs i r found))
-
-pub run-impl-RunStore-to_bitset-returns {𝓁} : run-impl-RunStore-to_bitset-returns-goal {𝓁}
-run-impl-RunStore-to_bitset-returns known =
-    let rs = known.fields_of-self.runs in
-    let same : values known.args.self.now ≡ runs_values rs = ap values known.fields_of-self.is in
-    known.loop-i.invariant.1
-    ∙ ap runs_values (take_of_length-le rs (omega only (known.loop-i-test.is, known.len.ensures.value)))
-    ∙ sym same
 
 -- BitsetStore::word_count: the values of word `k` are its set bits.
 
