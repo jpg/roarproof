@@ -50,6 +50,78 @@ pub fn runs_has(bytes: &[u8], p: usize, n: usize, low: usize) -> bool
     found
 }
 
+// Task 06g: the searches that `contains` makes, by bisection, as the other
+// libraries do: the keys and an array's values ascend, and good runs are in
+// order.
+
+/// Whether `low` is one of the `n` ascending 16-bit values at `p`, `p + 2`, ...
+fn arr_find(bytes: &[u8], p: usize, n: usize, low: usize) -> bool
+    requires { p + 2 * n ≤ length bytes.now }
+    requires { specs.Ascending (vals_at (u16v bytes.now) p 2 n) }
+    ensures { result ≡ specs.contains (vals_at (u16v bytes.now) p 2 n) low }
+{
+    let mut lo = 0;
+    let mut hi = n;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let v = u16_at(bytes, p + 2 * mid) as usize;
+        if v < low {
+            lo = mid + 1;
+        } else if low < v {
+            hi = mid;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `low` is in one of the `n` good runs at `p`, `p + 4`, ...
+fn runs_find(bytes: &[u8], p: usize, n: usize, low: usize) -> bool
+    requires { p + 4 * n ≤ length bytes.now }
+    requires { specs.RunsOk (vals_at (pairv bytes.now) p 4 n) }
+    ensures { result ≡ specs.contains (specs.runs_values (vals_at (pairv bytes.now) p 4 n)) low }
+{
+    let mut lo = 0;
+    let mut hi = n;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let s = u16_at(bytes, p + 4 * mid) as usize;
+        let l = u16_at(bytes, p + 4 * mid + 2) as usize;
+        if low < s {
+            hi = mid;
+        } else if low - s <= l {
+            return true;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    false
+}
+
+/// Where key `key` is in the descriptive header at `p1`, if it is there: as
+/// `find_key`, by bisection over the ascending keys.
+fn find_key_sorted(bytes: &[u8], p1: usize, count: usize, key: usize) -> Option<usize>
+    requires { p1 + 4 * count ≤ length bytes.now }
+    requires { specs.Ascending (vals_at (u16v bytes.now) p1 4 count) }
+    ensures { KeyAt bytes.now p1 count key result }
+{
+    let mut lo = 0;
+    let mut hi = count;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let k = u16_at(bytes, p1 + 4 * mid) as usize;
+        if k < key {
+            lo = mid + 1;
+        } else if key < k {
+            hi = mid;
+        } else {
+            return Some(mid);
+        }
+    }
+    None
+}
+
 /// Whether bit `low` of the 1,024 words at `p` is set.
 pub fn bits_has(bytes: &[u8], p: usize, low: usize) -> bool
     requires { p + 8192 ≤ length bytes.now }
@@ -69,9 +141,9 @@ pub fn container_has(bytes: &[u8], p: usize, run: bool, card: usize, low: usize)
 {
     if run {
         let n = u16_at(bytes, p) as usize;
-        runs_has(bytes, p + 2, n, low)
+        runs_find(bytes, p + 2, n, low)
     } else if card <= 4096 {
-        arr_has(bytes, p, card, low)
+        arr_find(bytes, p, card, low)
     } else {
         bits_has(bytes, p, low)
     }
@@ -137,7 +209,7 @@ pub fn jump_has(bytes: &[u8], count: usize, has_runs: bool, flags_at: usize, p1:
 {
     let key = (x / 65536) as usize;
     let low = (x % 65536) as usize;
-    match find_key(bytes, p1, count, key) {
+    match find_key_sorted(bytes, p1, count, key) {
         None => false,
         Some(i) => {
             let pos = u32_at(bytes, p2 + 4 * i) as usize;

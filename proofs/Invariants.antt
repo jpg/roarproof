@@ -86,6 +86,7 @@ from native.List use get_or
 from Rattle.roarproof.crate.given use bitmap-impl-RoaringBitmap-advance-given
 from Rattle.roarproof.crate.given use serial-put_u32s-given, serial-put_u64s-given
 from Rattle.roarproof.crate.given use view-impl-View-a-len-given
+from Rattle.roarproof.crate.given use view-arr_find-given, view-runs_find-given, view-find_key_sorted-given
 from Rattle.roarproof.specs.Format use runs_cardinality
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
@@ -991,6 +992,34 @@ view-impl-View-a-len = record {
              now.fields_of-self.count))
          ≡ runs_cardinality (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4
              now.fields_of-self.count));
+}
+
+-- Task 06g: a view's searches by bisection, as `ArrayStore::search` and
+-- `RunStore::search`: what is before `lo` is below, what is from `hi` on is
+-- above.
+abbrev pub view-arr_find {𝓁} : view-arr_find-given {𝓁, _}
+view-arr_find = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.n)
+      × Below now.args.low now.lo (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n)
+      × ((j v : ℕ) → now.hi ≤ j → get_elem? (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n) j ≡ Some v
+         → now.args.low < v);
+}
+
+abbrev pub view-find_key_sorted {𝓁} : view-find_key_sorted-given {𝓁, _}
+view-find_key_sorted = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.count)
+      × Below now.args.key now.lo (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count)
+      × ((j v : ℕ) → now.hi ≤ j
+         → get_elem? (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count) j ≡ Some v
+         → now.args.key < v);
+}
+
+abbrev pub view-runs_find {𝓁} : view-runs_find-given {𝓁, _}
+view-runs_find = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.n)
+      × EndsBelow now.args.low (take now.lo (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n))
+      × ((j : ℕ) (r : ℕ × ℕ) → now.hi ≤ j
+         → get_elem? (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n) j ≡ Some r → now.args.low < r.0);
 }
 
 abbrev pub serial-put_u64s {𝓁} : serial-put_u64s-given {𝓁, _}

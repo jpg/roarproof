@@ -196,7 +196,6 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-arr_has-loop-j-preserved, view-arr_has-returns,
     view-runs_has-loop-j-preserved, view-runs_has-returns,
     view-bits_has-returns,
-    view-container_has-runs_has-requires, view-container_has-arr_has-requires,
     view-container_has-bits_has-requires, view-container_has-returns,
     view-impl-View-a-new-returns-then-len-count, view-impl-View-a-new-invariant_of-result,
     view-impl-View-a-new-returns,
@@ -425,6 +424,15 @@ pub from Rattle.roarproof.crate.proofs.Max use
     bitmap-impl-RoaringBitmap-max-max_value-m-requires, bitmap-impl-RoaringBitmap-max-returns
 pub mod ViewMore
 pub from Rattle.roarproof.crate.proofs.ViewMore use view-impl-View-a-len-loop-i-preserved, view-impl-View-a-len-returns
+pub mod ViewSearch
+pub from Rattle.roarproof.crate.proofs.ViewSearch use
+    view-container_has-runs_find-requires, view-container_has-arr_find-requires,
+    view-jump_has-find_key_sorted-requires,
+    view-arr_find-loop-lo-init, view-arr_find-loop-lo-preserved, view-arr_find-returns-else-low-v,
+    view-arr_find-returns,
+    view-find_key_sorted-loop-lo-init, view-find_key_sorted-loop-lo-preserved, view-find_key_sorted-returns,
+    view-runs_find-loop-lo-init, view-runs_find-loop-lo-preserved, view-runs_find-returns-then-low-l,
+    view-runs_find-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

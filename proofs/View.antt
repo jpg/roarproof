@@ -10,7 +10,6 @@ from Rattle.roarproof.crate.needs use
     view-arr_has-loop-j-preserved-goal, view-arr_has-returns-goal,
     view-runs_has-loop-j-preserved-goal, view-runs_has-returns-goal,
     view-bits_has-returns-goal,
-    view-container_has-runs_has-requires-goal, view-container_has-arr_has-requires-goal,
     view-container_has-bits_has-requires-goal, view-container_has-returns-goal
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, leb, not, refl, take, true, ℕ,
@@ -121,26 +120,6 @@ view-bits_has-returns known =
     ∙ mask_test w (low % 64)
     ∙ sym (member_at (vals_at (u64v bs) p 8 1024) low w (vals_get (u64v bs) p 8 1024 (low / 64) (omega)))
 
-pub view-container_has-runs_has-requires {𝓁} : view-container_has-runs_has-requires-goal {𝓁}
-view-container_has-runs_has-requires known =
-    let bs = known.args.bytes.now in
-    let p = known.args.p in
-    let card = known.args.card in
-    let E = cont_run bs p card known.args.run known.if-run.is in
-    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
-    let f = (run_val bs p card known.args.low known.ranges.bytes-items known.requires.unnamed-1 h).0 in
-    let e = known.n.is ∙ known.u16_at.ensures.value in
-    omega
-
-pub view-container_has-arr_has-requires {𝓁} : view-container_has-arr_has-requires-goal {𝓁}
-view-container_has-arr_has-requires known =
-    let bs = known.args.bytes.now in
-    let p = known.args.p in
-    let card = known.args.card in
-    let E = cont_arr bs p card known.args.run known.if-run.is known.if-card-le4096.is in
-    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
-    (arr_val bs p card known.args.low known.ranges.bytes-items known.requires.unnamed-1 h).0
-
 pub view-container_has-bits_has-requires {𝓁} : view-container_has-bits_has-requires-goal {𝓁}
 view-container_has-bits_has-requires known =
     let bs = known.args.bytes.now in
@@ -167,7 +146,7 @@ view-container_has-returns known =
       inl way ↦
         let E = cont_run bs p card run way.if-run.is in
         let h = ap is_some_b (sym E) ∙ some in
-        way.value-is ∙ way.runs_has.ensures.value
+        way.value-is ∙ way.runs_find.ensures.value
         ∙ ap (λ m. contains (runs_values (vals_at (pairv bs) (p + 2) 4 m)) low) (way.n.is ∙ way.u16_at.ensures.value)
         ∙ sym (run_val bs p card low B le h).1
         ∙ ap (λ o. has_in o low) (sym E)
@@ -176,7 +155,7 @@ view-container_has-returns known =
           inl w2 ↦
             let E = cont_arr bs p card run way.if-run.is w2.if-card-le4096.is in
             let h = ap is_some_b (sym E) ∙ some in
-            way.value-is ∙ w2.value-is ∙ w2.arr_has.ensures.value
+            way.value-is ∙ w2.value-is ∙ w2.arr_find.ensures.value
             ∙ sym (arr_val bs p card low B le h).1
             ∙ ap (λ o. has_in o low) (sym E)
         | inr w2 ↦
@@ -355,7 +334,7 @@ view-jump_has-container_has-requires known =
     let ok = known.requires in
     let i = known.in-Some.field-0 in
     let kf : KeyAt bs p1 count known.key.result (Some i) =
-        subst (KeyAt bs p1 count known.key.result) known.in-Some.is known.find_key.ensures.value in
+        subst (KeyAt bs p1 count known.key.result) known.in-Some.is known.find_key_sorted.ensures.value in
     let J = jump_fact bs count known.args.has_runs known.args.flags_at p1 p2 known.args.p3 i
         known.ranges.bytes-items ok kf.0 in
     let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
@@ -387,10 +366,10 @@ view-jump_has-returns known =
     let ok = known.requires in
     let ds = vals_at (pairv bs) p1 4 count in
     let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
-    elim known.match-find_key.branch [
+    elim known.match-find_key_sorted.branch [
       inl way ↦
         let kn : KeyAt bs p1 count known.key.result None =
-            subst (KeyAt bs p1 count known.key.result) way.in-None.is known.find_key.ensures.value in
+            subst (KeyAt bs p1 count known.key.result) way.in-None.is known.find_key_sorted.ensures.value in
         let ks : keys (entries ok.0) ≡ vals_at (u16v bs) p1 4 count =
             containers_keys (length bs) ds fl (drop known.args.p3 bs) (drop (length bs) bs) ok.0 ok.1
             ∙ firsts_vals bs p1 4 count in
@@ -400,7 +379,7 @@ view-jump_has-returns known =
     | inr way ↦
         let i = way.in-Some.field-0 in
         let kf : KeyAt bs p1 count known.key.result (Some i) =
-            subst (KeyAt bs p1 count known.key.result) way.in-Some.is known.find_key.ensures.value in
+            subst (KeyAt bs p1 count known.key.result) way.in-Some.is known.find_key_sorted.ensures.value in
         let J = jump_fact bs count known.args.has_runs known.args.flags_at p1 p2 known.args.p3 i
             known.ranges.bytes-items ok kf.0 in
         let epos : way.pos.result ≡ u32v bs (p2 + 4 * i) = way.pos.is ∙ way.u32_at.ensures.value in
