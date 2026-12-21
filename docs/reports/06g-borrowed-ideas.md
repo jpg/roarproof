@@ -289,8 +289,8 @@ and the reason for each:
 
 ## Time and proof runs
 
-- Wall clock: started 04:37 UTC, report written at about 06:25 UTC by `date`
-  (about 1 h 50 min).
+- Wall clock: started 04:37 UTC, report committed at 06:22 UTC by `date`
+  (about 1 h 45 min).
 - About 30 `.dev` trial runs (`bazel run //:roarproof.dev -- --only …`) and
   about 19 verdict builds (`infra/scripts/measure.sh warm //...`).
 - A typical verdict build took 36–41 s warm. Each timing round (two suite
