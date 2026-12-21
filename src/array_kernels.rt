@@ -9,6 +9,15 @@
 //! most the last value of `a`'s block can't meet a later block of `a`, so the
 //! walk over `b` moves past it. When either side has fewer than eight values
 //! left, a scalar merge finishes. See `proofs/ArrayKernels.antt`.
+//!
+//! When one list is 32 times the other (`skewed`), the gallop kernels look
+//! each value of the short list up in the long one, by steps of 1, 2, 4, ...
+//! from where the last lookup ended and then a binary search
+//! (`proofs/Gallop.antt`). They are kept out of line: inlined into the
+//! callers, they slowed the block kernels there.
+//!
+//! `or` is a scalar merge in which each step's two moves are independent
+//! tests rather than a three-way branch (`proofs/Unions.antt`).
 
 use core::simd::prelude::*;
 use std::vec::Vec;
