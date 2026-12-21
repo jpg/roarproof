@@ -40,6 +40,22 @@ tables; measure it again if anything about the box has changed.
 bytes one at a time, with `Vec::extend_from_bytes` and `Simd::to_le_bytes`, as
 the notes describe. Its contract doesn't change.
 
+**The encoder's bitsets, too.** `encode_sorted` loses to the C port of the
+same algorithm in one place: `write_block` (`src/encoder.rt`) builds a bitset
+through `BitsetStore::insert`, one ID at a time, then writes it word by word.
+In task 06b that made the C port 1.76 times faster on dense1 (0.837 ns per ID
+against our 1.47) and 1.43 times on real data (0.573 against 0.821). Build the
+1,024 words directly from the block's IDs, then write them with the block
+write above, as the notes describe.
+
+- The contracts of `write_block`, `encode_sorted` (`exact`, `smallest` and
+  `plan`) and `encode_sorted_checked` don't change.
+- **Target:** within 10% of the C port on dense1 and on real data, with no
+  loss on sparse and run-heavy IDs.
+- Time the build workload before and after, with the C port and every library
+  build beside it, and count each half (building the words, writing them) on
+  its own.
+
 ## Part 3: the scalar algorithms
 
 What task 06a left, as its report lists it: array with bitset `or`, `xor`

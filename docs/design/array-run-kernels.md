@@ -140,6 +140,32 @@ bytes.
    `serialize`'s contract doesn't change. If the compiler makes poor code of
    that, a copying `asm fn` with the contract `out.new ≡ all_le_bytes …` is the
    fallback.
+6. **The encoder's bitsets** (`write_block` in `src/encoder.rt`). Today each
+   ID goes through `BitsetStore::insert`, which loads its word, tests the bit,
+   stores the word and adds to the count, though the block's IDs are distinct
+   and its count is already known. Then `write_to` pushes the 1,024 words one
+   at a time. Two ways to build the words, in a zeroed `[u64; 1024]`:
+   - **per ID,** `words[low / 64] |= 1 << (low % 64)`, as the C port does by
+     bytes. No test and no count, but IDs in the same word wait for each
+     other's store;
+   - **per word:** the IDs ascend, so gather a word's bits in a local while
+     `low / 64` stays the same, and store it once when it changes. That
+     removes the wait, but adds a branch per word.
+
+   Which one wins depends on how many IDs fall in a word, so time both on
+   dense1 and on the real sets, and keep one. Then write the words as step 5
+   does.
+
+   The proof: `write_block`'s contract asks for `container_bytes` of
+   `plain_container`, which above 4,096 values is `bitset (to_bitset vs)`,
+   with `vs` the block's low parts. `EncoderRuns.bitset_words` gets there from
+   a `BitsetStore`; without one, use what it is made of: `words_unique` says
+   that 1,024 words below 2^64 with `words_values 0 ws ≡ vs` are
+   `to_bitset vs`, given `to_bitset_values`, `pack_words_length` and
+   `pack_words_all` (`specs/Lemmas/Normalize.antt`). The loop's invariant is
+   then that the words so far hold the IDs so far, which `set_bit_values`
+   (`specs/Lemmas/Bits.antt`) steps for the per-ID form. The per-word form
+   also has to say what the unfinished word holds.
 
 ## Getting a kernel's output into a store
 
@@ -169,7 +195,9 @@ spec definition changes; new lemmas go in new files.
    container kinds: the walk over keys, the choice of kernel, the kernels, the
    allocations, and building the result. Profile writing per container kind.
    Name the three largest costs before changing anything.
-2. **Block writes.** The cheapest proof, for up to 15 comparisons.
+2. **Block writes.** The cheapest proof, for up to 15 comparisons. Then the
+   encoder's bitsets, which use them, for the build workload's dense and real
+   inputs.
 3. **The scalar algorithms:** array with bitset by words, galloping, the
    array-with-run pass, single-walk run `andnot` and `xor`, and the
    branch-free merges. Measure each.
