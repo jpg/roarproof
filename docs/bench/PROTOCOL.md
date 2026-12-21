@@ -113,6 +113,35 @@ SHA-256 in the report.
 - Measures: nanoseconds per ID; output bytes, and their excess over the
   smallest output for the same input; allocations; peak resident memory.
 
+**4. Loading a file** (from task 06h)
+- Input: the bytes that `serialize` wrote for each of the fifteen inputs of
+  workload 2, in memory. The bytes are treated as untrusted, so every
+  implementation must check them. Timed: from the bytes to something that
+  answers queries, for every bitmap of the input.
+- **Load,** which checks the bytes and copies them into a bitmap that owns its
+  data. The same work for all, so its fifteen comparisons count towards the
+  overall number, which is then over 115.
+  - CRoaring: `roaring_bitmap_portable_deserialize_safe`, then
+    `roaring_bitmap_internal_validate`.
+  - roaring-rs: `deserialize_from`, which checks.
+  - Go: `ReadFrom`, then `Validate`.
+  - roarproof: `deserialize`.
+- **Open in place,** which checks the bytes and copies no container. Reported in
+  a table of its own and **not** counted, because one library can't do it and
+  the others differ in what they hand back.
+  - CRoaring: `roaring_bitmap_portable_deserialize_size` to bound the read, then
+    `roaring_bitmap_portable_deserialize_frozen` and
+    `roaring_bitmap_internal_validate`. Its header warns that the frozen call
+    alone can overflow on bad bytes.
+  - Go: `FromBuffer`, then `Validate`.
+  - roaring-rs has no such call: show its `deserialize_from`.
+  - roarproof: `View::new`.
+- **Open many, use one:** open every bitmap of a real set, then intersect two of
+  them. This is what an index does. Both ways, for every library that has both.
+- Say exactly what each check covers. They differ: the ascending order of arrays
+  and runs, the counts, the offsets, and trailing bytes.
+- Measures: time, and peak resident memory for the two ways.
+
 ## Measures
 
 - **Time:** as each workload says.

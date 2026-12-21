@@ -24,6 +24,15 @@ helper agent.
   Give task 06a's, 06b's and 06c's beside it.
 - Check each task's own claims (06c to 06g) against the merged code.
 
+- **Loading files,** the protocol's fourth workload. Task 06g's harnesses time the
+  copying loads. Add the calls that open a file in place, CRoaring's and Go's,
+  before comparing `View::new` with anything: set against a load that copies,
+  it isn't a fair race. Feed every library the same damaged files first
+  (truncated, a wrong count, unsorted values, trailing bytes) and record what
+  each one accepts.
+- **Two overall numbers:** over the 100 comparisons used so far, so that it can
+  be set beside the earlier tasks', and over 115 with loading.
+
 ## Part 2: AVX-512
 
 If task 06c left an AVX-512 build of roarproof, measure it against CRoaring's
