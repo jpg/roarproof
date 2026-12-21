@@ -298,26 +298,33 @@ which counts without building the result.
 
 | Implementation | bitset-heavy | array-heavy | run-heavy | real data |
 |---|---|---|---|---|
-| roarproof | 1.10 | 2.41 | 1.32 | 1.48 |
-| CRoaring (AVX2 build / default build) | 15.0 / 15.2 | 8.24 / 8.13 | 9.97 / 10.1 | 7.32 / 6.97 |
-| roaring-rs | 14.6 | 8.92 | 2.32 | 5.73 |
-| Roaring for Go | 3.38 | 2.16 | 1.24 | 2.45 |
-| `memcpy` of the same bytes | 16.3 | 15.7 | 47.0 | 13.7 |
+| roarproof | 14.5 | 8.08 | 6.63 | 7.20 |
+| CRoaring (AVX2 build / default build) | 16.5 / 16.4 | 8.46 / 8.56 | 11.6 / 11.9 | 8.05 / 7.72 |
+| roaring-rs | 15.8 | 9.67 | 2.16 | 6.21 |
+| Roaring for Go | 3.52 | 2.18 | 1.31 | 2.61 |
+| `memcpy` of the same bytes | 17.4 | 16.5 | 51.1 | 14.3 |
+
+Before task 06d roarproof wrote 1.1, 2.4, 1.3 and 1.5. Each library's
+x86-64-v3 build is within 7% of its row, except on run-heavy bitmaps, where
+roaring-rs reaches 2.70. The runs are in `docs/bench/results-06d/review/`.
 
 **Target:** within 10% of `memcpy` on bitset-heavy bitmaps, and within 10% of
 the fastest library on the others.
 
-**What we found:**
+**What we found** (task 06d, pinned rerun at review):
 
-- **We miss the target by a wide margin:** 15× slower than `memcpy` on
-  bitsets, and 3.7–7.7× slower than the fastest library on the rest.
-- **The output is the same:** all five write identical bytes for every
+- **Writing is 2.9× faster than it was,** over the 15 inputs. `serialize` now
+  copies each container's body a vector at a time. It takes 1.29× the fastest
+  library's time (geometric mean), from 3.7×.
+- **Close, but the target is missed:** we write 17% fewer bytes a second than
+  `memcpy` on bitsets, and 16% fewer than the fastest library on arrays and 11%
+  fewer on real data.
+- **Run-heavy bitmaps are the gap left,** at 1.9× (2.1× on census-income_srt).
+  CRoaring keeps its runs in memory as the format's bytes and copies them.
+  Ours converts each pair, and walks the runs once more for the count that
+  the header needs.
+- **The output is the same:** every library writes identical bytes for every
   input.
-- **Why we are slow:** our `serialize` pushes one byte at a time onto a
-  `Vec` that it sizes once up front. The others copy each container's
-  payload in bulk. Rattle's `Vec` has bulk appends with plain contracts
-  (`extend_from_bytes`, `extend_from_copies`), which `serialize` doesn't use
-  yet. This is the largest gap that task 06a left.
 
 #### 3. Building an index
 
@@ -327,19 +334,20 @@ per ID, allocations per bitmap, and output size relative to the smallest:
 
 | Implementation | Input | sparse | dense | run-heavy | real data | allocations | bytes |
 |---|---|---|---|---|---|---|---|
-| roarproof `encode_sorted` | proved by the caller | **0.863** | **1.47** | **0.833** | **0.821** | n/a (by design: the plan's `Vec` and the output, reserved once) | smallest (proved) |
-| roarproof `encode_sorted_checked` | checked | 1.13 | 1.74 | 1.24 | 1.07 | the same | smallest (proved) |
-| roarproof `from_slice` + `run_optimize` + `serialize` | any order | 6.00 | 5.91 | 8.03 | 7.70 | n/a (by design: a `Vec` per container) | +0 synthetic, up to +9.3% real |
-| our two-pass encoder in C | trusted | 0.834 | 0.837 | 0.854 | 0.573 | 1 | the same as `encode_sorted` |
-| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | 5.47 | 3.90 | 3.79 | 4.10 | 703,546 / 5,898 / 25,612 | +0 synthetic, up to +9.3% real |
-| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.92 | 3.03 | 3.11 | 3.54 | 457,203 / 3,336 / 19,103 | +0 synthetic, up to +9.3% real |
-| Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 5.95 | 3.22 | 3.25 | 3.69 | 522,804 / 4,131 / 19,496 | +0 synthetic, up to +9.3% real |
+| roarproof `encode_sorted` | proved by the caller | **0.975** | **0.758** | **0.939** | **0.602** | n/a (by design: the plan's `Vec` and the output, reserved once) | smallest (proved) |
+| roarproof `encode_sorted_checked` | checked | 1.16 | 1.02 | 1.44 | 0.868 | the same | smallest (proved) |
+| roarproof `from_slice` + `run_optimize` + `serialize` | any order | 6.01 | 6.00 | 8.34 | 7.78 | n/a (by design: a `Vec` per container) | +0 synthetic, up to +9.3% real |
+| our two-pass encoder in C | trusted | 0.889 | 0.843 | 1.06 | 0.617 | 1 | the same as `encode_sorted` |
+| CRoaring `roaring_bitmap_of_ptr`, `run_optimize`, `portable_serialize` | any order | 5.53 | 3.91 | 3.81 | 4.09 | 703,546 / 5,898 / 25,612 | +0 synthetic, up to +9.3% real |
+| roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.44 | 3.04 | 3.11 | 3.54 | 457,203 / 3,336 / 19,103 | +0 synthetic, up to +9.3% real |
+| Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 6.38 | 3.44 | 3.38 | 3.83 | 522,804 / 4,131 / 19,496 | +0 synthetic, up to +9.3% real |
 
 In this table:
 
-- CRoaring is its AVX2 build; its default build is within 1%.
+- CRoaring is its AVX2 build; its default build is within 2%.
 - Allocations are per bitmap, for sparse / dense / run-heavy.
-- Times are task 06b's runs (`docs/bench/results-06b/`), medians of 7 passes.
+- Times are from task 06d's review (`docs/bench/results-06d/review/`), medians
+  of 7 passes, pinned to one core.
 - "+0" means no byte more than the smallest output. On the real data sets
   every library writes the same bytes as our `from_slice` path, and the
   encoder's files are smaller: by 7 bytes on weather_sept_85, up to 23,359
@@ -372,23 +380,21 @@ reported beside them.
 **What the C port tells us:** if it runs as fast as `encode_sorted`, the gain
 comes from the design, which any language could adopt, and the proofs add
 safety rather than speed. If Rattle is slower, the gap is what verification
-costs here. Rattle ties the C port on sparse and run-heavy IDs. The C port is
-1.76× faster on dense IDs and 1.43× on real data, where it sets a bitset's
-words directly and `encode_sorted` inserts each value. So the gain is the
-design's, and the gap left is in one container writer.
+costs here. Until task 06d the C port was 1.76× faster on dense IDs, in one
+container writer. Now the two are level over the 15 inputs (geometric mean
+1.00). `encode_sorted` is 10% faster on dense IDs, and takes twice as long on
+dimension_003 and dimension_008, sets of many tiny bitmaps. So the gain is the
+design's, and the proofs cost no speed overall.
 
-**What we found** (task 06b):
+**What we found** (tasks 06b and 06d):
 
-- **The encoder is the fastest on every input.** `encode_sorted` is 2.1×
-  faster than the fastest library on dense IDs, 6.3× on sparse, 3.7× on
-  run-heavy and 4.3× on real data. `encode_sorted_checked` is 1.75–4.8×
-  faster.
-- **Against every library built for x86-64-v3 too,** the level Rattle
-  compiles ours for, it is still faster on all 15 inputs: by 1.8×
-  (weather_sept_85) to 22× (dimension_008), in a pinned rerun at review
-  (`docs/bench/results-06b/review/`).
+- **The encoder is the fastest on every input.** Against every build of every
+  library, the x86-64-v3 ones included, `encode_sorted` is 2.8× (wikileaks-noquotes)
+  to 22× (dimension_008) faster: 3.9× on dense IDs, 5.5× on sparse, 3.3× on
+  run-heavy and 5.7× on real data. `encode_sorted_checked` is 2.1–4.6× faster
+  on those four.
 - **The targets:** met on sparse and dense IDs and for the checked version.
-  Missed on run-heavy IDs (3.7× against 5×), and on allocations: the plan's
+  Missed on run-heavy IDs (3.3× against 5×), and on allocations: the plan's
   `Vec` grows as pass 1 goes, beside the one output buffer. Never larger is proved by its `smallest` clause.
 - **Our generic path** (`from_slice`, `run_optimize`, `serialize`) is still
   1.2–2.5× slower than the fastest library.
@@ -420,9 +426,9 @@ design's, and the gap left is in one container writer.
    *Done* ([report][serial]).
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
    benchmarks. *In progress:* [benchmarks](docs/tasks/06a-benchmarks.md),
-   [the direct encoder](docs/tasks/06b-direct-encoder.md) and
-   [dense kernels](docs/tasks/06c-dense-kernels.md) are done. Next, side by
-   side: [block writes](docs/tasks/06d-writing.md),
+   [the direct encoder](docs/tasks/06b-direct-encoder.md),
+   [dense kernels](docs/tasks/06c-dense-kernels.md) and
+   [block writes](docs/tasks/06d-writing.md) are done. Under way, side by side:
    [array kernels](docs/tasks/06e-array-kernels.md), and
    [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md). Then
    [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md), and
