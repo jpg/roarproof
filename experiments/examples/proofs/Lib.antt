@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.examples.crate.needs use encode-encode_sorted-requires-goal
+from Rattle.roarproof.specs.Lemmas.Checks use ascending_b_true
+from std.Path use sym, ◌∙◌
+
+-- Proves the other goals: array bounds and overflow.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- `increasing` returned true, so the IDs are in order.
+pub encode-encode_sorted-requires {𝓁} : encode-encode_sorted-requires-goal {𝓁}
+encode-encode_sorted-requires known =
+    ascending_b_true known.args.ids.now (sym known.increasing.ensures.value ∙ known.if-increasing.is)

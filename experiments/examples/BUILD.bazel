@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The examples in docs/using-roarproof.md: bazel run //experiments/examples
+rattle_binary(
+    name = "examples",
+    deps = [
+        "//:roarproof",
+        "@rattle//library/std",
+    ],
+)
