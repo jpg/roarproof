@@ -323,3 +323,33 @@ left it in place. A later task can remove the three together.
    prototype found.
 4. **Remove the unused `ArrayStore::and_search`** together with its answers in
    `FastPaths.antt`.
+
+## Review notes (added at review, 2026-12-21)
+
+The review built this branch merged with tasks 06c and 06d. The merge needed
+two fixes: this task's records in `proofs/Invariants.antt` go after 06d's, and
+its harness mode `profile` is now `profile-pairs`, because 06d added a `profile`
+too.
+
+- **Verdict, independently:** a fresh clone of `657d812`, with no disk cache,
+  `bazel build --define checked=off //...`: exit 0 in 5 min 10 s. Then
+  `//:roarproof.avx512`, also with `checked=off`: exit 0.
+- **Planted bugs:** all refused.
+  - `block_hits` comparing lane 6 twice and never lane 7;
+  - `block_mask` skipping the tail of `b`;
+  - `and` pushing the lanes that did not match;
+  - `probe` stepping one value too far;
+  - `or` keeping a value that both sides hold twice.
+  The first three fail because the proof names a step that is gone, the last
+  two because the goal is false.
+- **Contracts:** the 132 public functions of `main` are unchanged.
+- **Side by side, pinned** (`docs/bench/results-06e/review/`, the same code with
+  and without this task, three rounds each): the 60 real-data operations take
+  0.94 times what they did, and nothing else changed. 4,050 result checks, 0
+  mismatches. One comparison is slower in every round by more than 5%:
+  `and` on dimension_003, 1.15 times (0.58 to 0.67 of the fastest library's).
+- **Against the fastest library,** pinned: real data 1.42, from 1.50. The largest
+  gains are weather_sept_85 (`andnot` 4.5 to 2.6, count 4.0 to 2.5) and
+  census-income (count 4.2 to 3.0).
+- **The overall number:** 0.99 times the fastest rival's time, from 1.03 in the
+  same session, with 46 wins of 100.
