@@ -20,6 +20,7 @@
 //! `../c/profile_mixed.c` prints the same lines for CRoaring.
 
 use roarproof::bitmap::RoaringBitmap;
+use roarproof::bitset::BitsetStore;
 use std::time::Instant;
 use std::vec::Vec;
 
@@ -245,22 +246,127 @@ fn profile(path: &str, reps: usize) {
     }
 }
 
+/// Task 06f: two bitsets' `and`, taken apart. For every key where both
+/// successive bitmaps hold a bitset, the two bitset stores are built
+/// directly, and these are timed over all such pairs (median of `R`):
+/// `and` alone, `and` then `to_array` when the result fits an array, and
+/// `or`. Output lines: `BB set pairs small total what ns_median`, where
+/// `small` is how many results fit an array and `total` their values.
+fn bb(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let name = base_name(path);
+    let mut xs: Vec<BitsetStore> = Vec::new();
+    let mut ys: Vec<BitsetStore> = Vec::new();
+    let mut i = 0;
+    while i + 1 < sets.len() {
+        let a = blocks(&sets[i]);
+        let b = blocks(&sets[i + 1]);
+        let mut p = 0;
+        let mut q = 0;
+        while p < a.len() && q < b.len() {
+            if a[p].key < b[q].key {
+                p += 1;
+            } else if b[q].key < a[p].key {
+                q += 1;
+            } else {
+                if kind(&a[p].vals) == 1 && kind(&b[q].vals) == 1 {
+                    let mut x = BitsetStore::new();
+                    let mut k = 0;
+                    while k < a[p].vals.len() {
+                        x.insert((a[p].vals[k] & 65535) as u16);
+                        k += 1;
+                    }
+                    let mut y = BitsetStore::new();
+                    let mut k = 0;
+                    while k < b[q].vals.len() {
+                        y.insert((b[q].vals[k] & 65535) as u16);
+                        k += 1;
+                    }
+                    xs.push(x);
+                    ys.push(y);
+                }
+                p += 1;
+                q += 1;
+            }
+        }
+        i += 1;
+    }
+    let n = xs.len();
+    let mut small = 0;
+    let mut total = 0;
+    let mut k = 0;
+    while k < n {
+        let c = xs[k].and(&ys[k]).len();
+        if c <= 4096 {
+            small += 1;
+            total += c;
+        }
+        k += 1;
+    }
+    let mut o = 0;
+    while o < 3 {
+        let mut t = Vec::new();
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut s: usize = 0;
+            let mut k = 0;
+            while k < n {
+                if o == 0 {
+                    s += xs[k].and(&ys[k]).len();
+                } else if o == 1 {
+                    let z = xs[k].and(&ys[k]);
+                    if z.len() <= 4096 {
+                        s += z.to_array().len();
+                    } else {
+                        s += z.len();
+                    }
+                } else {
+                    s += xs[k].or(&ys[k]).len();
+                }
+                k += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            if s == 1 {
+                println!("");
+            }
+            r += 1;
+        }
+        let (m, _, _) = median(&mut t);
+        let what = if o == 0 { "and" } else if o == 1 { "and+to_array" } else { "or" };
+        println!("BB {} {} {} {} {} {}", name, n, small, total, what, m);
+        o += 1;
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        println!("usage: profile_mixed R SET.bin...");
+        println!("usage: profile_mixed [bb] R SET.bin...");
         std::process::exit(2);
     }
-    let first = args[1].as_bytes();
+    let mut at = 1;
+    let split = args[1].as_bytes() == b"bb";
+    if split {
+        at = 2;
+    }
+    let first = args[at].as_bytes();
     let mut reps: usize = 0;
     let mut i = 0;
     while i < first.len() {
         reps = reps * 10 + (first[i] - b'0') as usize;
         i += 1;
     }
-    let mut k = 2;
+    let mut k = at + 1;
     while k < args.len() {
-        profile(&args[k], reps);
+        if split {
+            bb(&args[k], reps);
+        } else {
+            profile(&args[k], reps);
+        }
         k += 1;
     }
 }
