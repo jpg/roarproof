@@ -223,12 +223,12 @@ impl ArrayStore {
         crate::merge::xor(&self.vals, &other.vals)
     }
 
-    /// How many values both arrays hold: one walk over both, allocating
-    /// nothing.
+    /// How many values both arrays hold: one walk over both, eight values at
+    /// a time, allocating nothing.
     pub(crate) fn and_len(&self, other: &ArrayStore) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
     {
-        crate::merge::and_len(&self.vals, &other.vals)
+        crate::array_kernels::and_len(&self.vals, &other.vals)
     }
 
     /// The values a much larger array also holds, by a binary search in it

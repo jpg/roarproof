@@ -70,6 +70,11 @@ from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, ian
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
 from Rattle.roarproof.specs.Containers use run
+-- Task 06e: the array kernels (src/array_kernels.rt).
+from Rattle.roarproof.crate.given use
+    array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given
+from native.Bits use test_bit
+from native.List use get_or
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -810,4 +815,38 @@ abbrev pub encoder-increasing {𝓁} : encoder-increasing-given {𝓁, _}
 encoder-increasing = record {
   loop-j = λ now. (now.j ≤ length now.args.ids.now)
       × (now.ok ≡ ascending_b (drop (now.j - 1) now.args.ids.now));
+}
+
+-- Task 06e: the array kernels. A lane's bit says whether `b` (or the part of
+-- it seen so far) holds that lane's value.
+abbrev pub array_kernels-tail_hits {𝓁} : array_kernels-tail_hits-given {𝓁, _}
+array_kernels-tail_hits = record {
+  loop-t = λ now. (now.j ≤ now.t) × (now.t ≤ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains (drop now.t now.b.now) (get_or now.va k 0));
+}
+
+-- A block of `a`: the blocks of `b` before `p` are at most its last value,
+-- and the mask has the matches among them.
+abbrev pub array_kernels-block_mask {𝓁} : array_kernels-block_mask-given {𝓁, _}
+array_kernels-block_mask = record {
+  scan = λ now. (now.j ≤ now.p) × (now.p + 8 ≤ length now.b.now) × (now.m ≡ length now.b.now)
+      × (now.va ≡ take 8 (drop now.i now.a.now)) × (now.last ≡ get_or now.a.now (now.i + 7) 0)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.p now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains (take now.p now.b.now) (get_or now.a.now (now.i + k) 0));
+}
+
+-- The count: what is counted so far plus the count of the rest of `a`
+-- against all of `b`; the values of `b` before `j` are below the rest of `a`.
+abbrev pub array_kernels-and_len {𝓁} : array_kernels-and_len-given {𝓁, _}
+array_kernels-and_len = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.count + length (and (drop now.i now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i + now.k)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.count + length (and (drop (now.i + now.k) now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
 }

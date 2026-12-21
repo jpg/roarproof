@@ -1,0 +1,507 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the block kernels of src/array_kernels.rt (task 06e), and the
+-- list lemmas they use.
+from RattleGenerated.Prelude use ThisTarget
+mod ArrayKernels ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_or, cond, drop, eqb, false, inl, inr, length, refl, take,
+    true, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌||◌, ◌&&◌, not
+from Rattle.roarproof.crate.needs use
+    array_kernels-hits-returns-clause-bits-goal, array_kernels-block_hits-returns-clause-bits-goal,
+    array_kernels-tail_hits-loop-t-preserved-goal, array_kernels-tail_hits-returns-clause-bits-goal,
+    array_kernels-block_mask-scan-init-goal, array_kernels-block_mask-returns-then-last-bl-clause-bits-goal,
+    array_kernels-block_mask-returns-then-bl-last-clause-bits-goal,
+    array_kernels-block_mask-returns-then-bl-last-clause-next-goal,
+    array_kernels-block_mask-returns-then-p-m-clause-bits-goal,
+    array_kernels-block_mask-returns-then-p-m-clause-next-goal, array_kernels-block_mask-scan-preserved-goal,
+    array_kernels-and_len-lanes-preserved-goal, array_kernels-and_len-loop-i-preserved-goal,
+    array_kernels-and_len-and_len-requires-goal, array_kernels-and_len-overflow_add-result-goal,
+    array_kernels-and_len-returns-goal
+from RattleGenerated.Prelude use bit_and, ◌^◌, ◌/◌
+from native.Bits use bit_and-one, test_bit-zero, test_bit_def
+from native.Decide use dec_lt
+from native.List use drop_of_length-le, length-drop
+from Rattle.roarproof.specs.Lemmas.Merge use ascending_drop
+from Rattle.roarproof.crate.proofs.AndLen use length_filter
+from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter
+from Rattle.roarproof.specs.Lemmas.Model use all_mono, not_contains_below
+from Rattle.roarproof.specs.Lemmas.Convert use above_get
+from Rattle.roarproof.crate.proofs.Search use asc_le
+from native.Bool use eqb-eq-false_iff
+from native.List use take-append-drop, drop-drop, take-add, get_elem?-eq-get_or
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, test_bit-bitmask
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.Bits use test_bit, test_bit-bit_or, zero-test_bit
+from native.List use get_elem?, get_or, get_or-replicate, get_or-take, get_or-drop, length-replicate, replicate
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- One lane against one value, and against a block of eight.
+
+lane_eq : (va : List ℕ) (y k : ℕ) → length va ≡ 8 → k < 8
+    → test_bit (Rattle.core.specs.Numbers.Simd.bitmask (Rattle.core.specs.Numbers.Simd.zip_with eqb va (replicate 8 y))) k
+      ≡ eqb (get_or va k 0) y
+lane_eq va y k long below =
+    test_bit-bitmask _ k
+    ∙ get_or-zip_with eqb va (replicate 8 y) k 0 0 false (omega only (below, long))
+        (omega only (below, length-replicate 8 y))
+    ∙ ap (eqb (get_or va k 0)) (get_or-replicate y 0 8 below)
+
+pub array_kernels-hits-returns-clause-bits {𝓁} : array_kernels-hits-returns-clause-bits-goal {𝓁}
+array_kernels-hits-returns-clause-bits known k below =
+    grind (lane_eq known.args.va known.args.y k known.ranges.va-length below)
+
+-- The first of the next `suc n` values from `p`.
+pub take_step : (b : List ℕ) (p n x v : ℕ) → get_elem? b p ≡ Some v
+    → contains (take (suc n) (drop p b)) x ≡ (eqb x v || contains (take n (drop (p + 1) b)) x)
+take_step b p n x v found = rw (drop_next b p found) refl
+
+-- Eight values from `j`, one at a time.
+pub block8 : (b : List ℕ) (j x y0 y1 y2 y3 y4 y5 y6 y7 : ℕ)
+    → get_elem? b j ≡ Some y0 → get_elem? b (j + 1) ≡ Some y1 → get_elem? b (j + 2) ≡ Some y2
+    → get_elem? b (j + 3) ≡ Some y3 → get_elem? b (j + 4) ≡ Some y4 → get_elem? b (j + 5) ≡ Some y5
+    → get_elem? b (j + 6) ≡ Some y6 → get_elem? b (j + 7) ≡ Some y7
+    → contains (take 8 (drop j b)) x
+      ≡ (eqb x y0 || (eqb x y1 || (eqb x y2 || (eqb x y3 || (eqb x y4 || (eqb x y5 || (eqb x y6 || (eqb x y7 || false))))))))
+block8 b j x y0 y1 y2 y3 y4 y5 y6 y7 e0 e1 e2 e3 e4 e5 e6 e7 =
+    let at : (q t : ℕ) (v : ℕ) → q ≡ j + t → get_elem? b (j + t) ≡ Some v → get_elem? b q ≡ Some v =
+        λ q t v h e. subst (λ r. get_elem? b r ≡ Some v) (sym h) e in
+    let s0 = take_step b j 7 x y0 e0 in
+    let s1 = take_step b (j + 1) 6 x y1 e1 in
+    let s2 = take_step b (j + 1 + 1) 5 x y2 (at _ 2 y2 omega e2) in
+    let s3 = take_step b (j + 1 + 1 + 1) 4 x y3 (at _ 3 y3 omega e3) in
+    let s4 = take_step b (j + 1 + 1 + 1 + 1) 3 x y4 (at _ 4 y4 omega e4) in
+    let s5 = take_step b (j + 1 + 1 + 1 + 1 + 1) 2 x y5 (at _ 5 y5 omega e5) in
+    let s6 = take_step b (j + 1 + 1 + 1 + 1 + 1 + 1) 1 x y6 (at _ 6 y6 omega e6) in
+    let s7 = take_step b (j + 1 + 1 + 1 + 1 + 1 + 1 + 1) 0 x y7 (at _ 7 y7 omega e7) in
+    rw (s0, s1, s2, s3, s4, s5, s6, s7) refl
+
+pub array_kernels-block_hits-returns-clause-bits {𝓁} : array_kernels-block_hits-returns-clause-bits-goal {𝓁}
+array_kernels-block_hits-returns-clause-bits known k below =
+    let x = get_or known.args.va k 0 in
+    let blk = block8 known.args.b.now known.args.j x _ _ _ _ _ _ _ _
+          known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is
+          known.element-b-5.is known.element-b-6.is known.element-b-7.is known.element-b-8.is in
+    grind (blk, test_bit-bit_or, known.hits.ensures.bits k below, known.hits-2.ensures.bits k below,
+        known.hits-3.ensures.bits k below, known.hits-4.ensures.bits k below, known.hits-5.ensures.bits k below,
+        known.hits-6.ensures.bits k below, known.hits-7.ensures.bits k below, known.hits-8.ensures.bits k below)
+
+-- ---- Lists
+
+pub got : (l : List ℕ) (n v : ℕ) → get_elem? l n ≡ Some v → get_or l n 0 ≡ v
+got [] n v e = absurd (grind only (e))
+got (x ∷ r) zero v e = grind only (e)
+got (x ∷ r) (suc n) v e = got r n v e
+
+pub lane_of : (a va : List ℕ) (i k : ℕ) → va ≡ take 8 (drop i a) → k < 8 → get_or va k 0 ≡ get_or a (i + k) 0
+lane_of a va i k h below = rw h (get_or-take 8 (drop i a) k 0 below ∙ get_or-drop i a k 0)
+
+pub contains_append : (s t : List ℕ) (y : ℕ) → contains (s ++ t) y ≡ (contains s y || contains t y)
+contains_append [] t y = refl
+contains_append (x ∷ s) t y = grind (contains_append s t y)
+
+-- `b` as the part before `p`, the block from `p`, and what follows.
+pub split3 : (b : List ℕ) (p x : ℕ)
+    → contains b x ≡ (contains (take p b) x || (contains (take 8 (drop p b)) x || contains (drop (p + 8) b) x))
+split3 b p x =
+    let e1 : take p b ++ drop p b ≡ b = take-append-drop p b in
+    let e2 : take 8 (drop p b) ++ drop 8 (drop p b) ≡ drop p b = take-append-drop 8 (drop p b) in
+    let e3 : drop 8 (drop p b) ≡ drop (p + 8) b = drop-drop 8 p b in
+    ap (λ l. contains l x) (sym e1)
+    ∙ contains_append (take p b) (drop p b) x
+    ∙ ap (λ l. contains (take p b) x || contains l x) (sym e2)
+    ∙ ap (λ c. contains (take p b) x || c) (contains_append (take 8 (drop p b)) (drop 8 (drop p b)) x)
+    ∙ ap (λ l. contains (take p b) x || (contains (take 8 (drop p b)) x || contains l x)) e3
+
+pub take8 : (b : List ℕ) (p x : ℕ)
+    → contains (take (p + 8) b) x ≡ (contains (take p b) x || contains (take 8 (drop p b)) x)
+take8 b p x = ap (λ l. contains l x) (take-add p 8 b) ∙ contains_append (take p b) (take 8 (drop p b)) x
+
+-- What follows position `q` of an ascending list is above its value there.
+pub after_above : (b : List ℕ) (q v : ℕ) → Ascending b → get_elem? b q ≡ Some v → All (λ y. v < y) (drop (q + 1) b)
+after_above [] q v h e = absurd (grind only (e))
+after_above (x ∷ r) zero v h e =
+    let same : x ≡ v = grind only (e) in
+    subst (λ w. All (λ y. w < y) r) same h.0
+after_above (x ∷ r) (suc q) v h e =
+    let n : suc q + 1 ≡ suc (q + 1) = omega in
+    subst (λ m. All (λ y. v < y) (drop m (x ∷ r))) (sym n) (after_above r q v h.1 e)
+
+pub absent_after : (b : List ℕ) (q v x : ℕ) → Ascending b → get_elem? b q ≡ Some v → x ≤ v
+    → contains (drop (q + 1) b) x ≡ false
+absent_after b q v x h e le =
+    not_contains_below x (drop (q + 1) b)
+      (all_mono (λ y. v < y) (λ y. x < y) (λ y lt. omega only (lt, le)) (drop (q + 1) b) (after_above b q v h e))
+
+-- Up to position `q` of an ascending list, every value is at most the one there.
+pub upto : (b : List ℕ) (q v : ℕ) → Ascending b → get_elem? b q ≡ Some v → All (λ y. y ≤ v) (take (q + 1) b)
+upto [] q v h e = absurd (grind only (e))
+upto (x ∷ r) zero v h e = let same : x ≡ v = grind only (e) in (omega only (same), tt)
+upto (x ∷ r) (suc q) v h e =
+    let n : suc q + 1 ≡ suc (q + 1) = omega in
+    let lt : x < v = above_get x r q v h.0 e in
+    subst (λ m. All (λ y. y ≤ v) (take m (x ∷ r))) (sym n) (omega only (lt), upto r q v h.1 e)
+
+pub below_absent : (s : List ℕ) (w x : ℕ) → All (λ y. y < w) s → w ≤ x → contains s x ≡ false
+below_absent [] w x h le = refl
+below_absent (y ∷ r) w x h le =
+    let ne : eqb x y ≡ false = (eqb-eq-false_iff x y).1 (λ e. let lt = h.0 in omega) in
+    ap (λ c. c || contains r x) ne ∙ below_absent r w x h.1 le
+
+pub asc_get : (a : List ℕ) (p q : ℕ) → Ascending a → p ≤ q → q < length a → get_or a p 0 ≤ get_or a q 0
+asc_get a p q h le lt =
+    asc_le a p q (get_or a p 0) (get_or a q 0) h le
+      (get_elem?-eq-get_or a 0 (omega only (le, lt))) (get_elem?-eq-get_or a 0 lt)
+
+-- ---- block_mask
+
+pub array_kernels-block_mask-scan-init {𝓁} : array_kernels-block_mask-scan-init-goal {𝓁}
+array_kernels-block_mask-scan-init known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.args.i in
+    let fits = known.requires.fits in
+    let first_last : get_or a i 0 ≤ get_or a (i + 7) 0 =
+        asc_get a i (i + 7) known.requires.asc.0 (omega) (omega only (fits.0)) in
+    ( omega
+    , fits.1
+    , known.len-m.ensures.value
+    , grind (known.from_slice-va.ensures.value, known.index.ensures.value)
+    , sym (got a (i + 7) known.element-a.value known.element-a.is)
+    , all_mono (λ y. y < get_or a i 0) (λ y. y ≤ get_or a (i + 7) 0) (λ y lt. omega only (lt, first_last))
+        (take known.args.j b) known.requires.before
+    , λ k below.
+        let le : get_or a i 0 ≤ get_or a (i + k) 0 =
+            asc_get a i (i + k) known.requires.asc.0 (omega) (omega only (below, fits.0)) in
+        zero-test_bit k
+        ∙ sym (below_absent (take known.args.j b) (get_or a i 0) (get_or a (i + k) 0) known.requires.before le)
+    )
+
+pub array_kernels-block_mask-returns-then-last-bl-clause-bits {𝓁}
+    : array_kernels-block_mask-returns-then-last-bl-clause-bits-goal {𝓁}
+array_kernels-block_mask-returns-then-last-bl-clause-bits known k below =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let x = get_or a (known.args.i + k) 0 in
+    let lane = lane_of a known.from_slice-va.result known.args.i k inv.3 below in
+    let blk = known.block_hits.ensures.bits k below in
+    let last = got a (known.args.i + 7) known.element-a.value known.element-a.is in
+    let xle : x ≤ known.element-a.value =
+        grind only (asc_get a (known.args.i + k) (known.args.i + 7) known.requires.asc.0 (omega only (below))
+          (omega only (known.requires.fits.0)), last) in
+    let rest = absent_after b (p + 7) known.element-b.value x known.requires.asc.1 known.element-b.is
+          (omega only (xle, known.if-last-bl.is)) in
+    let n8 : p + 7 + 1 ≡ p + 8 = omega in
+    let rest8 : contains (drop (p + 8) b) x ≡ false = subst (λ q. contains (drop q b) x ≡ false) n8 rest in
+    rw (known.mask.is, test_bit-bit_or, split3 b p x) (grind (inv.6 k below, blk, lane, rest8))
+
+pub array_kernels-block_mask-returns-then-bl-last-clause-bits {𝓁}
+    : array_kernels-block_mask-returns-then-bl-last-clause-bits-goal {𝓁}
+array_kernels-block_mask-returns-then-bl-last-clause-bits known k below =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let x = get_or a (known.args.i + k) 0 in
+    let lane = lane_of a known.from_slice-va.result known.args.i k inv.3 below in
+    let blk = known.block_hits.ensures.bits k below in
+    let last = got a (known.args.i + 7) known.element-a.value known.element-a.is in
+    let xle : x ≤ known.element-a.value =
+        grind only (asc_get a (known.args.i + k) (known.args.i + 7) known.requires.asc.0 (omega only (below))
+          (omega only (known.requires.fits.0)), last) in
+    let rest = absent_after b (p + 7) known.element-b.value x known.requires.asc.1 known.element-b.is
+          (omega only (xle, known.if-bl-last.is)) in
+    let n8 : p + 7 + 1 ≡ p + 8 = omega in
+    let rest8 : contains (drop (p + 8) b) x ≡ false = subst (λ q. contains (drop q b) x ≡ false) n8 rest in
+    rw (known.mask.is, test_bit-bit_or, split3 b p x) (grind (inv.6 k below, blk, lane, rest8))
+
+pub array_kernels-block_mask-returns-then-bl-last-clause-next {𝓁}
+    : array_kernels-block_mask-returns-then-bl-last-clause-next-goal {𝓁}
+array_kernels-block_mask-returns-then-bl-last-clause-next known =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let last = got a (known.args.i + 7) known.element-a.value known.element-a.is in
+    let up = upto b (p + 7) known.element-b.value known.requires.asc.1 known.element-b.is in
+    let n8 : p + 7 + 1 ≡ known.p.result = grind only (known.p.is) in
+    let up8 : All (λ y. y ≤ known.element-b.value) (take known.p.result b) =
+        subst (λ q. All (λ y. y ≤ known.element-b.value) (take q b)) n8 up in
+    ( grind only (known.p.is, inv.0)
+    , grind only (known.p.is, inv.1)
+    , all_mono (λ y. y ≤ known.element-b.value) (λ y. y ≤ get_or a (known.args.i + 7) 0)
+        (λ y le. omega only (le, last, known.if-bl-last.is)) (take known.p.result b) up8
+    )
+
+pub array_kernels-block_mask-returns-then-p-m-clause-bits {𝓁}
+    : array_kernels-block_mask-returns-then-p-m-clause-bits-goal {𝓁}
+array_kernels-block_mask-returns-then-p-m-clause-bits known k below =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let x = get_or a (known.args.i + k) 0 in
+    let lane = lane_of a known.from_slice-va.result known.args.i k inv.3 below in
+    let blk = known.block_hits.ensures.bits k below in
+    let tl = known.tail_hits.ensures.bits k below in
+    let n8 : known.p.result ≡ p + 8 = known.p.is in
+    let tl8 : test_bit known.tail_hits.result k ≡ contains (drop (p + 8) b) (get_or known.from_slice-va.result k 0) =
+        subst (λ q. test_bit known.tail_hits.result k ≡ contains (drop q b) (get_or known.from_slice-va.result k 0)) n8 tl in
+    rw (known.mask-2.is, known.mask.is, test_bit-bit_or, test_bit-bit_or, split3 b p x)
+      (grind (inv.6 k below, blk, lane, tl8))
+
+pub array_kernels-block_mask-returns-then-p-m-clause-next {𝓁}
+    : array_kernels-block_mask-returns-then-p-m-clause-next-goal {𝓁}
+array_kernels-block_mask-returns-then-p-m-clause-next known =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let last = got a (known.args.i + 7) known.element-a.value known.element-a.is in
+    let up = upto b (p + 7) known.element-b.value known.requires.asc.1 known.element-b.is in
+    let n8 : p + 7 + 1 ≡ known.p.result = grind only (known.p.is) in
+    let up8 : All (λ y. y ≤ known.element-b.value) (take known.p.result b) =
+        subst (λ q. All (λ y. y ≤ known.element-b.value) (take q b)) n8 up in
+    ( grind only (known.p.is, inv.0)
+    , grind only (known.p.is, inv.1)
+    , all_mono (λ y. y ≤ known.element-b.value) (λ y. y ≤ get_or a (known.args.i + 7) 0)
+        (λ y le. omega only (le, last, known.if-last-bl.is)) (take known.p.result b) up8
+    )
+
+pub array_kernels-block_mask-scan-preserved {𝓁} : array_kernels-block_mask-scan-preserved-goal {𝓁}
+array_kernels-block_mask-scan-preserved known =
+    let inv = known.scan.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let p = known.scan.p in
+    let last = got a (known.args.i + 7) known.element-a.value known.element-a.is in
+    let up = upto b (p + 7) known.element-b.value known.requires.asc.1 known.element-b.is in
+    let n8 : p + 7 + 1 ≡ known.p.result = grind only (known.p.is) in
+    let up8 : All (λ y. y ≤ known.element-b.value) (take known.p.result b) =
+        subst (λ q. All (λ y. y ≤ known.element-b.value) (take q b)) n8 up in
+    ( grind only (known.p.is, inv.0)
+    , grind only (known.if-p-m.is, inv.2)
+    , inv.2
+    , inv.3
+    , inv.4
+    , all_mono (λ y. y ≤ known.element-b.value) (λ y. y ≤ get_or a (known.args.i + 7) 0)
+        (λ y le. omega only (le, last, known.if-last-bl.is)) (take known.p.result b) up8
+    , λ k below.
+        let x = get_or a (known.args.i + k) 0 in
+        let lane = lane_of a known.from_slice-va.result known.args.i k inv.3 below in
+        let blk = known.block_hits.ensures.bits k below in
+        let n : known.p.result ≡ p + 8 = known.p.is in
+        rw (known.mask.is, test_bit-bit_or, n, take8 b p x) (grind (inv.6 k below, blk, lane))
+    )
+
+pub array_kernels-tail_hits-loop-t-preserved {𝓁} : array_kernels-tail_hits-loop-t-preserved-goal {𝓁}
+array_kernels-tail_hits-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let b = known.args.b.now in
+    let t1 = known.t.result in
+    let back : t1 + 1 ≡ known.loop-t.t = grind only (known.t.is, known.loop-t-test.is) in
+    let d = drop_next b t1 known.element-b.is in
+    let d2 : drop t1 b ≡ known.element-b.value ∷ drop known.loop-t.t b = d ∙ ap (λ q. known.element-b.value ∷ drop q b) back in
+    ( grind only (known.t.is, known.loop-t-test.is)
+    , grind only (known.t.is, known.loop-t-test.is, inv.1)
+    , λ k below.
+        let old = inv.2 k below in
+        let h = known.hits.ensures.bits k below in
+        rw (known.mask.is, test_bit-bit_or, d2) (grind (old, h))
+    )
+
+pub array_kernels-tail_hits-returns-clause-bits {𝓁} : array_kernels-tail_hits-returns-clause-bits-goal {𝓁}
+array_kernels-tail_hits-returns-clause-bits known k below =
+    let inv = known.loop-t.invariant in
+    let e : known.loop-t.t ≡ known.args.j = grind only (inv.0, known.loop-t-test.is) in
+    subst (λ q. test_bit known.loop-t.mask k ≡ contains (drop q known.args.b.now) (get_or known.args.va k 0)) e
+      (inv.2 k below)
+
+-- ---- The walk over the blocks of `a`
+
+-- The bit test of the code, `(mask >> k) & 1 != 0`.
+pub lane_bit : (m k : ℕ) → bit_and (m / 2 ^ k) 1 ≡ cond (test_bit m k) 1 0
+lane_bit m k = bit_and-one (m / 2 ^ k) ∙ ap (λ c. cond c 1 0) (test_bit-zero (m / 2 ^ k) ∙ sym (test_bit_def m k))
+
+pub and_cons_false : (b r : List ℕ) (v : ℕ) → contains b v ≡ false → and (v ∷ r) b ≡ and r b
+and_cons_false b r v e = rw e refl
+
+pub and_cons_true : (b r : List ℕ) (v : ℕ) → contains b v ≡ true → and (v ∷ r) b ≡ v ∷ and r b
+and_cons_true b r v e = rw e refl
+
+-- One value of `a`, kept or not.
+pub len_step : (a b : List ℕ) (q v : ℕ) → get_elem? a q ≡ Some v
+    → length (and (drop q a) b) ≡ cond (contains b v) 1 0 + length (and (drop (q + 1) a) b)
+len_step a b q v found = rw (drop_next a q found) (go (contains b v) refl)
+  where
+    go : (c : Bool) → contains b v ≡ c
+        → length (and (v ∷ drop (q + 1) a) b) ≡ cond (contains b v) 1 0 + length (and (drop (q + 1) a) b)
+    go true e = rw (and_cons_true b (drop (q + 1) a) v e, e) omega
+    go false e = rw (and_cons_false b (drop (q + 1) a) v e, e) omega
+
+-- Values of `a` from `s` that `b` lacks change nothing.
+pub skip_none : (a b : List ℕ) (s d : ℕ) → s + d ≤ length a
+    → ((t : ℕ) → s ≤ t → t < s + d → contains b (get_or a t 0) ≡ false)
+    → and (drop s a) b ≡ and (drop (s + d) a) b
+skip_none a b s zero le h =
+    let e : s ≡ s + zero = omega in
+    ap (λ q. and (drop q a) b) e
+skip_none a b s (suc d) le h =
+    let found = get_elem?-eq-get_or a 0 {n = s} (omega only (le)) in
+    let miss = h s (omega) (omega) in
+    let ih = skip_none a b (s + 1) d (omega only (le)) (λ t lo hi. h t (omega only (lo)) (omega only (hi))) in
+    let e : s + 1 + d ≡ s + suc d = omega in
+    let step : and (drop s a) b ≡ and (drop (s + 1) a) b =
+        ap (λ l. and l b) (drop_next a s found) ∙ and_cons_false b (drop (s + 1) a) (get_or a s 0) miss in
+    step ∙ ih ∙ ap (λ q. and (drop q a) b) e
+
+pub asc_lt : (s : List ℕ) (p q v w : ℕ) → Ascending s → p < q → get_elem? s p ≡ Some v → get_elem? s q ≡ Some w
+    → v < w
+asc_lt [] p q v w h lt e1 e2 = absurd (grind only (e1))
+asc_lt (y ∷ r) p zero v w h lt e1 e2 = absurd (omega only (lt))
+asc_lt (y ∷ r) zero (suc q) v w h lt e1 e2 =
+    let same : y ≡ v = grind only (e1) in
+    subst (λ z. z < w) same (above_get y r q w h.0 e2)
+asc_lt (y ∷ r) (suc p) (suc q) v w h lt e1 e2 = asc_lt r p q v w h.1 (omega only (lt)) e1 e2
+
+pub asc_get_lt : (a : List ℕ) (p q : ℕ) → Ascending a → p < q → q < length a → get_or a p 0 < get_or a q 0
+asc_get_lt a p q h lt lq =
+    asc_lt a p q (get_or a p 0) (get_or a q 0) h lt
+      (get_elem?-eq-get_or a 0 (omega only (lt, lq))) (get_elem?-eq-get_or a 0 lq)
+
+-- Every value from position `i` on is at least the one there.
+pub from_i : (a : List ℕ) (i : ℕ) → Ascending a → i < length a → All (λ x. get_or a i 0 ≤ x) (drop i a)
+from_i a i h lt =
+    let found = get_elem?-eq-get_or a 0 {n = i} lt in
+    let rest = after_above a i (get_or a i 0) h found in
+    subst (λ l. All (λ x. get_or a i 0 ≤ x) l) (sym (drop_next a i found))
+      (omega, all_mono (λ y. get_or a i 0 < y) (λ x. get_or a i 0 ≤ x) (λ y lt2. omega only (lt2)) _ rest)
+
+-- Values of `b` below all of `s` change nothing.
+pub and_skip : (s b : List ℕ) (j w : ℕ) → All (λ x. w ≤ x) s → All (λ y. y < w) (take j b)
+    → and s b ≡ and s (drop j b)
+and_skip [] b j w hs hb = refl
+and_skip (x ∷ s) b j w hs hb =
+    let same : contains b x ≡ contains (drop j b) x =
+        ap (λ l. contains l x) (sym (take-append-drop j b))
+        ∙ contains_append (take j b) (drop j b) x
+        ∙ ap (λ c. c || contains (drop j b) x) (below_absent (take j b) w x hb hs.0) in
+    let ih = and_skip s b j w hs.1 hb in
+    rw (same, ih) refl
+
+pub and_rest : (a b : List ℕ) (i j : ℕ) → Ascending a
+    → ((i < length a) → All (λ y. y < get_or a i 0) (take j b))
+    → and (drop i a) b ≡ and (drop i a) (drop j b)
+and_rest a b i j h before =
+    let cases : (i < length a) ⊎ (length a ≤ i) = omega in
+    go cases
+  where
+    go : (i < length a) ⊎ (length a ≤ i) → and (drop i a) b ≡ and (drop i a) (drop j b)
+    go (inl lt) = and_skip (drop i a) b j (get_or a i 0) (from_i a i h lt) (before lt)
+    go (inr ge) = rw (drop_of_length-le a {i = i} ge) refl
+
+pub array_kernels-and_len-lanes-preserved {𝓁} : array_kernels-and_len-lanes-preserved-goal {𝓁}
+array_kernels-and_len-lanes-preserved known =
+    let inv = known.lanes.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.lanes.k in
+    let mask = known.block_mask-mask.result.0 in
+    let below : k < 8 = known.lanes-test.is in
+    let v = get_or a (i + k) 0 in
+    let e1 : i + k + 1 ≡ i + known.k.result = grind only (known.k.is) in
+    let st0 = len_step a b (i + k) v (get_elem?-eq-get_or a 0 (omega only (inv.1, below))) in
+    let st : length (and (drop (i + k) a) b) ≡ cond (contains b v) 1 0 + length (and (drop (i + known.k.result) a) b) =
+        st0 ∙ ap (λ q. cond (contains b v) 1 0 + length (and (drop q a) b)) e1 in
+    let lb = lane_bit mask k in
+    let bt = inv.6 k below in
+    let rest : (known.if-mask-ne0-then-mask-ne0.count ≡ known.lanes.count + cond (contains b v) 1 0) =
+        elim known.if-mask-ne0-then-mask-ne0.branch [
+          inl way ↦ grind (way.count-is, way.count.is, way.if-mask-ne0-then-mask-ne0.is, lb, bt)
+        | inr way ↦ grind (way.count-is, way.if-mask-ne0-then-mask-ne0.is, lb, bt)
+        ] in
+    ( grind only (known.k.is, below)
+    , inv.1, inv.2, inv.3, inv.4
+    , grind (inv.5, known.k.is, rest)
+    , inv.6, inv.7, inv.8, inv.9
+    , grind (inv.10, st, rest)
+    )
+
+pub array_kernels-and_len-loop-i-preserved {𝓁} : array_kernels-and_len-loop-i-preserved-goal {𝓁}
+array_kernels-and_len-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let res = known.block_mask-mask.ensures in
+    let mask = known.block_mask-mask.result.0 in
+    let fits : i + 8 ≤ length a = grind only (known.if-i-n.is, inv.2) in
+    let i8 : i + 8 ≡ known.i.result = sym known.i.is in
+    -- The count of the block's lanes, whichever way the test of the mask went.
+    let counted : (known.if-mask-ne0.count ≤ i + 8)
+          × (known.if-mask-ne0.count + length (and (drop (i + 8) a) b) ≡ length (and a b)) =
+        elim known.if-mask-ne0.branch [
+          inl way ↦
+            let li = way.lanes.invariant in
+            let k8 : way.lanes.k ≡ 8 = omega only (li.0, way.lanes-test.is) in
+            ( grind only (li.5, k8, way.count-is)
+            , rw (way.count-is) (subst (λ q. way.lanes.count + length (and (drop (i + q) a) b) ≡ length (and a b)) k8 li.10)
+            )
+        | inr way ↦
+            let zero_mask : mask ≡ 0 = grind only (way.if-mask-ne0.is) in
+            let none : (t : ℕ) → i ≤ t → t < i + 8 → contains b (get_or a t 0) ≡ false =
+                λ t lo hi.
+                  let bit = res.bits (t - i) (omega only (hi)) in
+                  let at : i + (t - i) ≡ t = omega only (lo) in
+                  sym (rw (zero_mask, zero-test_bit, at) at bit) in
+            let skip = skip_none a b i 8 fits none in
+            ( grind only (way.count-is, inv.4)
+            , rw (way.count-is, ← skip) inv.6
+            )
+        ] in
+    ( grind only (fits, i8)
+    , res.next.1
+    , inv.2, inv.3
+    , grind only (counted.0, i8)
+    , λ lt.
+        let up : get_or a (i + 7) 0 < get_or a (i + 8) 0 =
+            asc_get_lt a (i + 7) (i + 8) known.requires.0 (omega) (grind only (lt, i8)) in
+        subst (λ q. All (λ y. y < get_or a q 0) (take known.block_mask-mask.result.1 b)) i8
+          (all_mono (λ y. y ≤ get_or a (i + 7) 0) (λ y. y < get_or a (i + 8) 0) (λ y le. omega only (le, up))
+             (take known.block_mask-mask.result.1 b) res.next.2)
+    , subst (λ q. known.if-mask-ne0.count + length (and (drop q a) b) ≡ length (and a b)) i8 counted.1
+    )
+
+pub array_kernels-and_len-and_len-requires {𝓁} : array_kernels-and_len-and_len-requires-goal {𝓁}
+array_kernels-and_len-and_len-requires known =
+    let da : known.index.result.now ≡ drop known.loop-i.i known.args.a.now = grind (known.index.ensures.value) in
+    let db : known.index-2.result.now ≡ drop known.loop-i.j known.args.b.now = grind (known.index-2.ensures.value) in
+    ( subst Ascending (sym da) (ascending_drop known.loop-i.i known.args.a.now known.requires.0)
+    , subst Ascending (sym db) (ascending_drop known.loop-i.j known.args.b.now known.requires.1)
+    )
+
+pub array_kernels-and_len-overflow_add-result {𝓁} : array_kernels-and_len-overflow_add-result-goal {𝓁}
+array_kernels-and_len-overflow_add-result known =
+    let inv = known.loop-i.invariant in
+    let da : known.index.result.now ≡ drop known.loop-i.i known.args.a.now = grind (known.index.ensures.value) in
+    let r = known.and_len.ensures.value in
+    let lf = length_filter (λ y. contains known.index-2.result.now y) known.index.result.now in
+    let ld = length-drop known.loop-i.i known.args.a.now in
+    let short : known.and_len.result ≤ length known.args.a.now - known.loop-i.i =
+        grind only (r, lf, ld, da) in
+    grind only (short, inv.4, inv.0, known.ranges.a-length, known.wide_words.address_space)
+
+pub array_kernels-and_len-returns {𝓁} : array_kernels-and_len-returns-goal {𝓁}
+array_kernels-and_len-returns known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let da : known.index.result.now ≡ drop known.loop-i.i a = grind (known.index.ensures.value) in
+    let db : known.index-2.result.now ≡ drop known.loop-i.j b = grind (known.index-2.ensures.value) in
+    let skip = and_rest a b known.loop-i.i known.loop-i.j known.requires.0 inv.5 in
+    rw (known.and_len.ensures.value, da, db, ← skip) inv.6

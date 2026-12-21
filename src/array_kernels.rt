@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kernels on two strictly increasing arrays of 16-bit values (task 06e).
+//!
+//! The block kernels take `a` eight values at a time. Each block of `a` is
+//! compared, lane by lane, with the blocks of `b` that it meets (each value
+//! of `b` broadcast to all eight lanes), and the matches are ORed into a mask
+//! with a bit per lane of the block. A block of `b` whose last value is at
+//! most the last value of `a`'s block can't meet a later block of `a`, so the
+//! walk over `b` moves past it. When either side has fewer than eight values
+//! left, a scalar merge finishes. See `proofs/ArrayKernels.antt`.
+
+use core::simd::prelude::*;
+
+ghost { from native.Bits use test_bit };
+ghost { from native.List use get_or };
+ghost { from Rattle.roarproof.specs.Model use All };
+
+/// Bit `k` says whether lane `k` of `va` is `y`.
+fn hits(va: u16x8, y: u16) -> u64
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ eqb (get_or va k 0) y }
+{
+    va.simd_eq(u16x8::splat(y)).to_bitmask()
+}
+
+/// Bit `k` says whether lane `k` of `va` is among `b[j..j + 8]`.
+fn block_hits(va: u16x8, b: &[u16], j: usize) -> u64
+    requires { j + 8 ≤ length b.now }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ specs.contains (take 8 (drop j b.now)) (get_or va k 0) }
+{
+    hits(va, b[j])
+        | hits(va, b[j + 1])
+        | hits(va, b[j + 2])
+        | hits(va, b[j + 3])
+        | hits(va, b[j + 4])
+        | hits(va, b[j + 5])
+        | hits(va, b[j + 6])
+        | hits(va, b[j + 7])
+}
+
+/// Bit `k` says whether lane `k` of `va` is among `b[j..]`, one value at a
+/// time from the end.
+fn tail_hits(va: u16x8, b: &[u16], j: usize) -> u64
+    requires { j ≤ length b.now }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ specs.contains (drop j b.now) (get_or va k 0) }
+{
+    let mut mask: u64 = 0;
+    let mut t = b.len();
+    while t > j {
+        t -= 1;
+        mask |= hits(va, b[t]);
+    }
+    mask
+}
+
+/// Which of `a[i..i + 8]` `b` holds (bit `k` for `a[i + k]`), from the
+/// blocks of `b` from `j` on, given that the values before `j` are below
+/// `a[i]`. The second result is where the next block of `a` can start in
+/// `b`: every value before it is at most `a[i + 7]`.
+fn block_mask(a: &[u16], i: usize, b: &[u16], j: usize) -> (u64, usize)
+    requires asc { specs.Ascending a.now × specs.Ascending b.now }
+    requires fits { (i + 8 ≤ length a.now) × (j + 8 ≤ length b.now) }
+    requires before { All (λ y. y < get_or a.now i 0) (take j b.now) }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result.0 k ≡ specs.contains b.now (get_or a.now (i + k) 0) }
+    ensures next {
+        (j ≤ result.1) × (result.1 ≤ length b.now) × All (λ y. y ≤ get_or a.now (i + 7) 0) (take result.1 b.now)
+    }
+{
+    let m = b.len();
+    let va = u16x8::from_slice(&a[i..]);
+    let last = a[i + 7];
+    let mut mask: u64 = 0;
+    let mut p = j;
+    'scan: loop {
+        mask |= block_hits(va, b, p);
+        let bl = b[p + 7];
+        if last < bl {
+            return (mask, p);
+        }
+        p += 8;
+        if bl == last {
+            return (mask, p);
+        }
+        if p + 8 > m {
+            mask |= tail_hits(va, b, p);
+            return (mask, p);
+        }
+    }
+}
+
+/// How many values both lists hold, a block of eight at a time.
+pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures { result ≡ length (specs.and a.now b.now) }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask != 0 {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 != 0 {
+                    count += 1;
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    count + crate::merge::and_len(&a[i..], &b[j..])
+}
