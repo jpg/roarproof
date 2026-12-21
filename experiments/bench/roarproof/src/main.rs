@@ -597,6 +597,93 @@ fn decodebench(path: &str, reps: usize) {
     println!("DECODE {} library to_array {} values {:.2} ns/value", base_name(path), total, t[t.len() / 2] as f64 / total.max(1) as f64);
 }
 
+/// Task 06g: the first index from `i` on whose key is at least `k`, by
+/// galloping (1, 2, 4, ...), then a binary search (unproved prototype).
+fn advance_until(x: &[u16], k: u16, i: usize) -> usize {
+    let n = x.len();
+    let mut lo = i;
+    if lo >= n || x[lo] >= k {
+        return lo;
+    }
+    let mut step = 1;
+    let mut hi = lo + step;
+    while hi < n && x[hi] < k {
+        lo = hi;
+        step *= 2;
+        hi = lo + step;
+    }
+    if hi > n {
+        hi = n;
+    }
+    // x[lo] < k, and x[hi] >= k or hi = n.
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if x[mid] < k {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
+/// `walkbench SET...`: the key walk of `and` over successive pairs, step by
+/// step and by galloping, µs per pass, and the matches found.
+fn walkbench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut keys: Vec<Vec<u16>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let mut ks: Vec<u16> = Vec::new();
+        let mut i = 0;
+        while i < sets[s].len() {
+            let k = (sets[s][i] >> 16) as u16;
+            if ks.len() == 0 || ks[ks.len() - 1] != k {
+                ks.push(k);
+            }
+            i += 1;
+        }
+        keys.push(ks);
+        s += 1;
+    }
+    let mut shape = 0;
+    while shape < 3 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut s = 0;
+            while s + 1 < keys.len() {
+                let (x, y) = (&keys[s], &keys[s + 1]);
+                let (mut i, mut j) = (0, 0);
+                while i < x.len() && j < y.len() {
+                    if x[i] < y[j] {
+                        i = if shape == 0 { i + 1 } else if shape == 1 { advance_until(x, y[j], i + 1) } else if x[i + 1..].len() > 0 && x[i + 1] >= y[j] { i + 1 } else { advance_until(x, y[j], i + 1) };
+                    } else if y[j] < x[i] {
+                        j = if shape == 0 { j + 1 } else if shape == 1 { advance_until(y, x[i], j + 1) } else if y[j + 1..].len() > 0 && y[j + 1] >= x[i] { j + 1 } else { advance_until(y, x[i], j + 1) };
+                    } else {
+                        c += 1;
+                        i += 1;
+                        j += 1;
+                    }
+                }
+                s += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        t.sort();
+        println!("WALK {} shape {} {:.2} us matches {}", base_name(path), shape, t[t.len() / 2] as f64 / 1000.0, check);
+        shape += 1;
+    }
+}
+
 /// A container's kind as the harness can see it: 0 array, 1 bitset, 2 runs.
 fn kind_of(c: &roarproof::container::Container) -> usize {
     if c.is_run() {
@@ -2454,6 +2541,12 @@ fn main() {
         let mut i = 2;
         while i < n {
             profile_pairs(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "walkbench" {
+        let mut i = 2;
+        while i < n {
+            walkbench(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "decodebench" {

@@ -187,6 +187,8 @@ impl RoaringBitmap {
         let _ = self.entries.len();
         let _ = other.entries.len();
         let mut out: Vec<(u16, Container)> = Vec::new();
+        // Reserved at its largest size, so that the pushes never grow it.
+        out.reserve_exact(self.count() + other.count());
         let mut i = 0;
         let mut j = 0;
         while i < self.entries.len() && j < other.entries.len() {
@@ -280,6 +282,8 @@ impl RoaringBitmap {
         let _ = self.entries.len();
         let _ = other.entries.len();
         let mut out: Vec<(u16, Container)> = Vec::new();
+        // Reserved at its largest size, so that the pushes never grow it.
+        out.reserve_exact(self.count() + other.count());
         let mut i = 0;
         let mut j = 0;
         while i < self.entries.len() && j < other.entries.len() {
