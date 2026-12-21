@@ -374,6 +374,38 @@ pub mod BlockWords
 pub from Rattle.roarproof.crate.proofs.BlockWords use
     encoder-block_words-loop-t-init, encoder-block_words-loop-t-preserved, encoder-block_words-returns
 
+-- Task 06e: the array kernels.
+pub mod ArrayKernels
+pub from Rattle.roarproof.crate.proofs.ArrayKernels use
+    array_kernels-hits-returns-clause-bits, array_kernels-block_hits-returns-clause-bits,
+    array_kernels-tail_hits-loop-t-preserved, array_kernels-tail_hits-returns-clause-bits,
+    array_kernels-block_mask-scan-init, array_kernels-block_mask-returns-then-last-bl-clause-bits,
+    array_kernels-block_mask-returns-then-bl-last-clause-bits, array_kernels-block_mask-returns-then-bl-last-clause-next,
+    array_kernels-block_mask-returns-then-p-m-clause-bits, array_kernels-block_mask-returns-then-p-m-clause-next,
+    array_kernels-block_mask-scan-preserved,
+    array_kernels-and_len-lanes-preserved, array_kernels-and_len-loop-i-preserved,
+    array_kernels-and_len-and_len-requires, array_kernels-and_len-overflow_add-result, array_kernels-and_len-returns,
+    array_kernels-and-lanes-preserved, array_kernels-and-loop-i-preserved, array_kernels-and-rest-preserved,
+    array_kernels-andnot-lanes-preserved, array_kernels-andnot-loop-i-preserved,
+    array_kernels-andnot-returns-clause-values,
+    array_kernels-and-rest-init, array_kernels-and-returns-clause-values, array_kernels-and-returns-clause-sorted,
+    array_kernels-andnot-rest-init, array_kernels-andnot-rest-preserved, array_kernels-andnot-returns-clause-sorted
+pub mod Gallop
+pub from Rattle.roarproof.crate.proofs.Gallop use
+    array_kernels-probe-returns-then-x-b-clause-above, array_kernels-probe-probe-preserved,
+    array_kernels-gallop-bisect-preserved,
+    array_kernels-and_gallop-walk-preserved, array_kernels-and_gallop-returns-clause-values,
+    array_kernels-and_gallop-returns-clause-flipped, array_kernels-and_gallop-returns-clause-sorted,
+    array_kernels-and_len_gallop-walk-preserved, array_kernels-and_len_gallop-returns-clause-values,
+    array_kernels-and_len_gallop-returns-clause-flipped,
+    array_kernels-andnot_gallop-walk-preserved, array_kernels-andnot_gallop-returns-clause-values,
+    array_kernels-andnot_gallop-returns-clause-sorted,
+    array_kernels-andnot_skip-walk-preserved, array_kernels-andnot_skip-returns-clause-values,
+    array_kernels-andnot_skip-returns-clause-sorted
+pub mod Unions
+pub from Rattle.roarproof.crate.proofs.Unions use
+    array_kernels-or-walk-preserved, array_kernels-or-returns-clause-values, array_kernels-or-returns-clause-sorted
+
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
     add_present, insert_bit, length_add_absent, length_remove_present, mask_nonzero, mask_test, mask_zero, member_at,

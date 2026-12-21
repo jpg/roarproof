@@ -74,6 +74,15 @@ from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-
     serial-gather_pairs-given, serial-gather_values-given, encoder-block_words-given
 from Rattle.roarproof.specs.Format use all_le_bytes
 from native.List use replicate
+-- Task 06e: the array kernels (src/array_kernels.rt).
+from Rattle.roarproof.crate.given use
+    array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given,
+    array_kernels-and-given, array_kernels-andnot-given,
+    array_kernels-probe-given, array_kernels-gallop-given, array_kernels-and_gallop-given,
+    array_kernels-and_len_gallop-given, array_kernels-andnot_gallop-given, array_kernels-andnot_skip-given,
+    array_kernels-or-given
+from native.Bits use test_bit
+from native.List use get_or
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -838,4 +847,127 @@ abbrev pub serial-put_pairs {𝓁} : serial-put_pairs-given {𝓁, _}
 serial-put_pairs = record {
   loop-n = λ now. (now.i ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
       × (now.out.old ≡ now.args.out.old ++ runs_bytes (take now.i now.pairs.now));
+}
+
+-- Task 06e: the array kernels. A lane's bit says whether `b` (or the part of
+-- it seen so far) holds that lane's value.
+abbrev pub array_kernels-tail_hits {𝓁} : array_kernels-tail_hits-given {𝓁, _}
+array_kernels-tail_hits = record {
+  loop-t = λ now. (now.j ≤ now.t) × (now.t ≤ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains (drop now.t now.b.now) (get_or now.va k 0));
+}
+
+-- A block of `a`: the blocks of `b` before `p` are at most its last value,
+-- and the mask has the matches among them.
+abbrev pub array_kernels-block_mask {𝓁} : array_kernels-block_mask-given {𝓁, _}
+array_kernels-block_mask = record {
+  scan = λ now. (now.j ≤ now.p) × (now.p + 8 ≤ length now.b.now) × (now.m ≡ length now.b.now)
+      × (now.va ≡ take 8 (drop now.i now.a.now)) × (now.last ≡ get_or now.a.now (now.i + 7) 0)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.p now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains (take now.p now.b.now) (get_or now.a.now (now.i + k) 0));
+}
+
+-- The count: what is counted so far plus the count of the rest of `a`
+-- against all of `b`; the values of `b` before `j` are below the rest of `a`.
+abbrev pub array_kernels-and_len {𝓁} : array_kernels-and_len-given {𝓁, _}
+array_kernels-and_len = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.count + length (and (drop now.i now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i + now.k)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.count + length (and (drop (now.i + now.k) now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
+}
+
+-- The intersection and the difference: what is out, followed by the
+-- operation on the rest of `a` and all of `b` (in the blocks), or on the rest
+-- of both (in the scalar merge that finishes).
+abbrev pub array_kernels-and {𝓁} : array_kernels-and-given {𝓁, _}
+array_kernels-and = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.out ++ and (drop now.i now.a.now) now.b.now ≡ and now.a.now now.b.now);
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.out ++ and (drop (now.i + now.k) now.a.now) now.b.now ≡ and now.a.now now.b.now);
+  rest = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-andnot {𝓁} : array_kernels-andnot-given {𝓁, _}
+array_kernels-andnot = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.out ++ andnot (drop now.i now.a.now) now.b.now ≡ andnot now.a.now now.b.now);
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.out ++ andnot (drop (now.i + now.k) now.a.now) now.b.now ≡ andnot now.a.now now.b.now);
+  rest = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+-- The gallops: the values from `j` to before `lo` are below `x`; in the
+-- binary search, the value at `hi`, if there is one, is at least `x`.
+abbrev pub array_kernels-probe {𝓁} : array_kernels-probe-given {𝓁, _}
+array_kernels-probe = record {
+  probe = λ now. (now.j ≤ now.lo) × (now.lo ≤ now.hi) × (now.hi ≤ length now.b.now)
+      × (now.m ≡ length now.b.now) × (1 ≤ now.step)
+      × ((t : ℕ) → now.j ≤ t → t < now.lo → get_or now.b.now t 0 < now.x);
+}
+
+abbrev pub array_kernels-gallop {𝓁} : array_kernels-gallop-given {𝓁, _}
+array_kernels-gallop = record {
+  bisect = λ now. (now.j ≤ now.lo) × (now.lo ≤ now.hi) × (now.hi ≤ length now.b.now)
+      × ((t : ℕ) → now.j ≤ t → t < now.lo → get_or now.b.now t 0 < now.x)
+      × (now.hi < length now.b.now → now.x ≤ get_or now.b.now now.hi 0);
+}
+
+abbrev pub array_kernels-and_gallop {𝓁} : array_kernels-and_gallop-given {𝓁, _}
+array_kernels-and_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-and_len_gallop {𝓁} : array_kernels-and_len_gallop-given {𝓁, _}
+array_kernels-and_len_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i)
+      × (now.count + length (and (drop now.i now.a.now) (drop now.j now.b.now)) ≡ length (and now.a.now now.b.now));
+}
+
+abbrev pub array_kernels-andnot_gallop {𝓁} : array_kernels-andnot_gallop-given {𝓁, _}
+array_kernels-andnot_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-andnot_skip {𝓁} : array_kernels-andnot_skip-given {𝓁, _}
+array_kernels-andnot_skip = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.t ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.t now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+-- The select-shaped merges: what is out, then the merge of what is left.
+abbrev pub array_kernels-or {𝓁} : array_kernels-or-given {𝓁, _}
+array_kernels-or = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
 }

@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kernels on two strictly increasing arrays of 16-bit values (task 06e).
+//!
+//! The block kernels take `a` eight values at a time. Each block of `a` is
+//! compared, lane by lane, with the blocks of `b` that it meets (each value
+//! of `b` broadcast to all eight lanes), and the matches are ORed into a mask
+//! with a bit per lane of the block. A block of `b` whose last value is at
+//! most the last value of `a`'s block can't meet a later block of `a`, so the
+//! walk over `b` moves past it. When either side has fewer than eight values
+//! left, a scalar merge finishes. See `proofs/ArrayKernels.antt`.
+//!
+//! When one list is 32 times the other (`skewed`), the gallop kernels look
+//! each value of the short list up in the long one, by steps of 1, 2, 4, ...
+//! from where the last lookup ended and then a binary search
+//! (`proofs/Gallop.antt`). They are kept out of line: inlined into the
+//! callers, they slowed the block kernels there.
+//!
+//! `or` is a scalar merge in which each step's two moves are independent
+//! tests rather than a three-way branch (`proofs/Unions.antt`).
+
+use core::simd::prelude::*;
+use std::vec::Vec;
+
+ghost { from native.Bits use test_bit };
+ghost { from native.List use get_or };
+ghost { from Rattle.roarproof.specs.Model use All };
+
+/// Bit `k` says whether lane `k` of `va` is `y`.
+fn hits(va: u16x8, y: u16) -> u64
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ eqb (get_or va k 0) y }
+{
+    va.simd_eq(u16x8::splat(y)).to_bitmask()
+}
+
+/// Bit `k` says whether lane `k` of `va` is among `b[j..j + 8]`.
+fn block_hits(va: u16x8, b: &[u16], j: usize) -> u64
+    requires { j + 8 ≤ length b.now }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ specs.contains (take 8 (drop j b.now)) (get_or va k 0) }
+{
+    hits(va, b[j])
+        | hits(va, b[j + 1])
+        | hits(va, b[j + 2])
+        | hits(va, b[j + 3])
+        | hits(va, b[j + 4])
+        | hits(va, b[j + 5])
+        | hits(va, b[j + 6])
+        | hits(va, b[j + 7])
+}
+
+/// Bit `k` says whether lane `k` of `va` is among `b[j..]`, one value at a
+/// time from the end.
+fn tail_hits(va: u16x8, b: &[u16], j: usize) -> u64
+    requires { j ≤ length b.now }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result k ≡ specs.contains (drop j b.now) (get_or va k 0) }
+{
+    let mut mask: u64 = 0;
+    let mut t = b.len();
+    while t > j {
+        t -= 1;
+        mask |= hits(va, b[t]);
+    }
+    mask
+}
+
+/// Which of `a[i..i + 8]` `b` holds (bit `k` for `a[i + k]`), from the
+/// blocks of `b` from `j` on, given that the values before `j` are below
+/// `a[i]`. The second result is where the next block of `a` can start in
+/// `b`: every value before it is at most `a[i + 7]`.
+fn block_mask(a: &[u16], i: usize, b: &[u16], j: usize) -> (u64, usize)
+    requires asc { specs.Ascending a.now × specs.Ascending b.now }
+    requires fits { (i + 8 ≤ length a.now) × (j + 8 ≤ length b.now) }
+    requires before { All (λ y. y < get_or a.now i 0) (take j b.now) }
+    ensures bits { (k : ℕ) → k < 8 → test_bit result.0 k ≡ specs.contains b.now (get_or a.now (i + k) 0) }
+    ensures next {
+        (j ≤ result.1) × (result.1 ≤ length b.now) × All (λ y. y ≤ get_or a.now (i + 7) 0) (take result.1 b.now)
+    }
+{
+    let m = b.len();
+    let va = u16x8::from_slice(&a[i..]);
+    let last = a[i + 7];
+    let mut mask: u64 = 0;
+    let mut p = j;
+    'scan: loop {
+        mask |= block_hits(va, b, p);
+        let bl = b[p + 7];
+        if last < bl {
+            return (mask, p);
+        }
+        p += 8;
+        if bl == last {
+            return (mask, p);
+        }
+        if p + 8 > m {
+            mask |= tail_hits(va, b, p);
+            return (mask, p);
+        }
+    }
+}
+
+/// The values in both lists, a block of eight at a time; the output is
+/// reserved once, to the smaller length.
+pub(crate) fn and(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.and a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    if n < m {
+        out.reserve_exact(n);
+    } else {
+        out.reserve_exact(m);
+    }
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask != 0 {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 != 0 {
+                    out.push(a[i + k]);
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    'rest: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            out.push(x);
+            i += 1;
+            j += 1;
+        }
+    }
+    out
+}
+
+/// The values in the first list and not in the second, a block of eight at
+/// a time: a block with no match is copied whole. The output is reserved
+/// once, to the first length.
+pub(crate) fn andnot(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask == 0 {
+            out.extend_from_copies(&a[i..i + 8]);
+        } else {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 == 0 {
+                    out.push(a[i + k]);
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    'rest: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            out.push(x);
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    out.extend_from_copies(&a[i..]);
+    out
+}
+
+/// How many values both lists hold, a block of eight at a time.
+pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures { result ≡ length (specs.and a.now b.now) }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask != 0 {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 != 0 {
+                    count += 1;
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    count + crate::merge::and_len(&a[i..], &b[j..])
+}
+
+/// The values in either list, in one walk. Each step pushes the smaller head
+/// and then moves past it on each side that has it: two tests that don't
+/// depend on each other, which the compiler can make selects, in place of a
+/// three-way branch. What is left of either list is copied whole.
+pub(crate) fn or(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.or a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n + m);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        let v = if x <= y { x } else { y };
+        out.push(v);
+        if x <= y {
+            i += 1;
+        }
+        if y <= x {
+            j += 1;
+        }
+    }
+    out.extend_from_copies(&a[i..]);
+    out.extend_from_copies(&b[j..]);
+    out
+}
+
+/// Whether a list of `n` values is short enough beside one of `m` to look
+/// its values up by gallops: `n` is less than a 32nd of `m`.
+#[total]
+pub(crate) fn skewed(n: usize, m: usize) -> bool {
+    n < m / 32
+}
+
+/// From `j`, the first window of `b` whose end is at least `x`, by steps of
+/// 1, 2, 4, ... (capped at 4096): the values from `j` to before the first
+/// result are below `x`, and the value at the second result, if there is one,
+/// is at least `x`.
+fn probe(b: &[u16], j: usize, x: u16) -> (usize, usize)
+    requires asc { specs.Ascending b.now }
+    requires fits { j ≤ length b.now }
+    ensures within { (j ≤ result.0) × (result.0 ≤ result.1) × (result.1 ≤ length b.now) }
+    ensures below { (t : ℕ) → j ≤ t → t < result.0 → get_or b.now t 0 < x }
+    ensures above { result.1 < length b.now → x ≤ get_or b.now result.1 0 }
+{
+    let m = b.len();
+    let mut lo = j;
+    let mut hi = j;
+    let mut step: usize = 1;
+    'probe: loop {
+        if hi >= m {
+            return (lo, m);
+        }
+        if x <= b[hi] {
+            return (lo, hi);
+        }
+        lo = hi + 1;
+        if m - hi > step {
+            hi += step;
+        } else {
+            hi = m;
+        }
+        if step < 4096 {
+            step *= 2;
+        }
+    }
+}
+
+/// The first position from `j` on whose value is at least `x`, or the
+/// length of `b`: a probe from `j`, then a binary search in its window.
+fn gallop(b: &[u16], j: usize, x: u16) -> usize
+    requires asc { specs.Ascending b.now }
+    requires fits { j ≤ length b.now }
+    ensures within { (j ≤ result) × (result ≤ length b.now) }
+    ensures below { (t : ℕ) → j ≤ t → t < result → get_or b.now t 0 < x }
+    ensures above { result < length b.now → x ≤ get_or b.now result 0 }
+{
+    let (l, h) = probe(b, j, x);
+    let mut lo = l;
+    let mut hi = h;
+    'bisect: while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if b[mid] < x {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The values in both lists, for a much longer `b`: each value of `a` is
+/// looked for by a gallop in `b` from where the last one ended. The output
+/// is reserved once, to the length of `a`.
+#[inline(never)]
+pub(crate) fn and_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.and a.now b.now }
+    ensures flipped { result ≡ specs.and b.now a.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                out.push(x);
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// How many values both lists hold, for a much longer `b`, by gallops.
+#[inline(never)]
+pub(crate) fn and_len_gallop(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ length (specs.and a.now b.now) }
+    ensures flipped { result ≡ length (specs.and b.now a.now) }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                count += 1;
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    count
+}
+
+/// The values in `a` and not in a much longer `b`, by gallops in `b`; once
+/// `b` runs out, the rest of `a` is copied whole.
+#[inline(never)]
+pub(crate) fn andnot_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                j += 1;
+            } else {
+                out.push(x);
+            }
+        } else {
+            out.push(x);
+        }
+        i += 1;
+    }
+    out.extend_from_copies(&a[i..]);
+    out
+}
+
+/// The values in a much longer `a` and not in `b`: for each value of `b`, a
+/// gallop in `a` finds it, and what lies before it is copied whole.
+#[inline(never)]
+pub(crate) fn andnot_skip(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut t: usize = 0;
+    'walk: while t < m && i < n {
+        let y = b[t];
+        let p = gallop(a, i, y);
+        out.extend_from_copies(&a[i..p]);
+        i = p;
+        if i < n {
+            if a[i] == y {
+                i += 1;
+            }
+        }
+        t += 1;
+    }
+    out.extend_from_copies(&a[i..]);
+    out
+}

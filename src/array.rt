@@ -182,37 +182,49 @@ impl ArrayStore {
         }
     }
 
-    /// The values in both arrays, merged straight from the two stores.
+    /// The values in both arrays, straight from the two stores: by gallops
+    /// in the longer one when the lengths are far apart (`skewed`), and
+    /// otherwise a block of eight at a time.
     pub(crate) fn and_vec(&self, other: &ArrayStore) -> Vec<u16>
         ensures values { result ≡ specs.and (specs.values self.now) (specs.values other.now) }
         ensures sorted { specs.Ascending result }
     {
         let n = self.vals.len();
         let m = other.vals.len();
-        if n < m / 64 {
-            return self.and_search(other);
+        if crate::array_kernels::skewed(n, m) {
+            return crate::array_kernels::and_gallop(&self.vals, &other.vals);
         }
-        if m < n / 64 {
-            return other.and_search(self);
+        if crate::array_kernels::skewed(m, n) {
+            return crate::array_kernels::and_gallop(&other.vals, &self.vals);
         }
-        crate::merge::and(&self.vals, &other.vals)
+        crate::array_kernels::and(&self.vals, &other.vals)
     }
 
-    /// The values in this array and not in `other`, merged straight from the
-    /// two stores.
+    /// The values in this array and not in `other`, straight from the two
+    /// stores: by gallops in the longer one when the lengths are far apart
+    /// (`skewed`), and otherwise a block of eight at a time.
     pub(crate) fn andnot_vec(&self, other: &ArrayStore) -> Vec<u16>
         ensures values { result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
         ensures sorted { specs.Ascending result }
     {
-        crate::merge::andnot(&self.vals, &other.vals)
+        let n = self.vals.len();
+        let m = other.vals.len();
+        if crate::array_kernels::skewed(n, m) {
+            return crate::array_kernels::andnot_gallop(&self.vals, &other.vals);
+        }
+        if crate::array_kernels::skewed(m, n) {
+            return crate::array_kernels::andnot_skip(&self.vals, &other.vals);
+        }
+        crate::array_kernels::andnot(&self.vals, &other.vals)
     }
 
-    /// The values in either array, merged straight from the two stores.
+    /// The values in either array, merged straight from the two stores, with
+    /// no three-way branch per value (`array_kernels::or`).
     pub(crate) fn or_vec(&self, other: &ArrayStore) -> Vec<u16>
         ensures values { result ≡ specs.or (specs.values self.now) (specs.values other.now) }
         ensures sorted { specs.Ascending result }
     {
-        crate::merge::or(&self.vals, &other.vals)
+        crate::array_kernels::or(&self.vals, &other.vals)
     }
 
     /// The values in exactly one array, merged straight from the two stores.
@@ -223,12 +235,20 @@ impl ArrayStore {
         crate::merge::xor(&self.vals, &other.vals)
     }
 
-    /// How many values both arrays hold: one walk over both, allocating
-    /// nothing.
+    /// How many values both arrays hold, allocating nothing: by gallops when
+    /// the lengths are far apart, and otherwise eight values at a time.
     pub(crate) fn and_len(&self, other: &ArrayStore) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
     {
-        crate::merge::and_len(&self.vals, &other.vals)
+        let n = self.vals.len();
+        let m = other.vals.len();
+        if crate::array_kernels::skewed(n, m) {
+            return crate::array_kernels::and_len_gallop(&self.vals, &other.vals);
+        }
+        if crate::array_kernels::skewed(m, n) {
+            return crate::array_kernels::and_len_gallop(&other.vals, &self.vals);
+        }
+        crate::array_kernels::and_len(&self.vals, &other.vals)
     }
 
     /// The values a much larger array also holds, by a binary search in it
