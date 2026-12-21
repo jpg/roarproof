@@ -29,7 +29,11 @@ from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 from Rattle.roarproof.specs.Containers use word_values, words_values
 from Rattle.roarproof.specs.Lemmas.Words use length_word, length_zip, zip_words
 from native.Bits use
-    bit_and_step, bit_or_step, bit_xor_step, bit_and-div-two-pow, bit_or-div-two-pow, bit_xor-div-two-pow
+    bit_and_step, bit_or_step, bit_xor_step, bit_and-div-two-pow, bit_or-div-two-pow, bit_xor-div-two-pow,
+    bit_not, bit_not_of_lt, test_bit, test_bit-bit_and, test_bit-bit_not, test_bit-bit_xor, eq_of_test_bit-eq_of_lt,
+    bit_and-le_left, bit_xor-lt-two-pow
+from native.Bool use ltb, ltb-eq-true_iff
+from std.List use map
 from native.List use get_elem?, get_or, length-append, length-drop, length-take_of_le, drop-drop, take-add,
     take-append_of_le, drop-append_of_le, take_of_length-le, drop_of_length-le, drop_left
 from std.List use append-nil, append_assoc, zip_with
@@ -412,12 +416,48 @@ value4 g a b fa fb pa pb w i ew efa epa efb epb =
     ∙ ap (λ x. zip_words g x fb) (efa ∙ ap (take 4) epa)
     ∙ ap (λ x. zip_words g (take 4 (drop i a)) x) (efb ∙ ap (take 4) epb)
 
-pub zip_andnot : (s t : List ℕ)
-    → zip_with bit_xor s (zip_with bit_and s t) ≡ zip_words (λ x y. bit_xor x (bit_and x y)) s t
-unfolding zip_with
-zip_andnot [] t = refl
-zip_andnot (x ∷ s) [] = refl
-zip_andnot (x ∷ s) (y ∷ t) = ap (λ l. bit_xor x (bit_and x y) ∷ l) (zip_andnot s t)
+-- andnot as `x & !y` (`vpandn`): for words, the same as `x ^ (x & y)`.
+pub andn : (x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → bit_and x (2 ^ 64 - 1 - y) ≡ bit_xor x (bit_and x y)
+andn x y hx hy =
+    let n : bit_not 64 y ≡ 2 ^ 64 - 1 - y = bit_not_of_lt 64 y hy in
+    let l1 = bit_and-le_left x (2 ^ 64 - 1 - y) in
+    let l2 = bit_and-le_left x y in
+    let l3 = bit_xor-lt-two-pow 64 x (bit_and x y) hx (omega only (l2, hx)) in
+    eq_of_test_bit-eq_of_lt 64 (bit_and x (2 ^ 64 - 1 - y)) (bit_xor x (bit_and x y)) (omega only (l1, hx)) l3
+      (λ i lt.
+        let t1 = test_bit-bit_and x (2 ^ 64 - 1 - y) i in
+        let t2 : test_bit (2 ^ 64 - 1 - y) i ≡ (ltb i 64 && not (test_bit y i)) =
+            ap (λ z. test_bit z i) (sym n) ∙ test_bit-bit_not 64 y i in
+        let t3 = test_bit-bit_xor x (bit_and x y) i in
+        let t4 = test_bit-bit_and x y i in
+        let t5 : ltb i 64 ≡ true = (ltb-eq-true_iff i 64).1 lt in
+        grind only (t1, t2, t3, t4, t5))
+
+-- Every word below 2^64, as a slice's range facts say.
+abbrev pub Bounded : List ℕ → Type 0
+Bounded l = (k x : ℕ) → get_elem? l k ≡ Some x → x < 2 ^ 64
+
+pub bd_drop : (n : ℕ) (l : List ℕ) → Bounded l → Bounded (drop n l)
+bd_drop zero l h = h
+bd_drop (suc n) [] h = h
+bd_drop (suc n) (y ∷ l) h = bd_drop n l (λ k x e. h (suc k) x e)
+
+pub bd_take : (n : ℕ) (l : List ℕ) → Bounded l → Bounded (take n l)
+bd_take zero l h k x e = absurd (grind only (e))
+bd_take (suc n) [] h k x e = absurd (grind only (e))
+bd_take (suc n) (y ∷ l) h zero x e = h zero x e
+bd_take (suc n) (y ∷ l) h (suc k) x e = bd_take n l (λ k' x' e'. h (suc k') x' e') k x e
+
+pub zip_andn : (s t : List ℕ) → Bounded s → Bounded t
+    → zip_with bit_and s (map (λ y. 2 ^ 64 - 1 - y) t) ≡ zip_words (λ x y. bit_xor x (bit_and x y)) s t
+unfolding zip_with map
+zip_andn [] t hs ht = refl
+zip_andn (x ∷ s) [] hs ht = refl
+zip_andn (x ∷ s) (y ∷ t) hs ht =
+    let e = andn x y (hs 0 x refl) (ht 0 y refl) in
+    let r = zip_andn s t (λ k v q. hs (suc k) v q) (λ k v q. ht (suc k) v q) in
+    ap (λ h. h ∷ zip_with bit_and s (map (λ y. 2 ^ 64 - 1 - y) t)) e
+    ∙ ap (λ l. bit_xor x (bit_and x y) ∷ l) r
 
 pub kernels-or_at-returns {𝓁} : kernels-or_at-returns-goal {𝓁}
 kernels-or_at-returns known =
@@ -454,16 +494,20 @@ kernels-andnot_at-returns known =
         known.from_slice-x.ensures.value ∙ ap (take 4) known.index.ensures.value in
     let ey : y ≡ take 4 (drop i known.args.b.now) =
         known.from_slice.ensures.value ∙ ap (take 4) known.index-2.ensures.value in
-    known.bitxor-w.ensures.value
-    ∙ ap (λ m. zip_with bit_xor x m) known.bitand.ensures.value
-    ∙ zip_andnot x y
+    let ba : Bounded x =
+        subst Bounded (sym ex) (bd_take 4 (drop i known.args.a.now) (bd_drop i known.args.a.now known.ranges.a-items)) in
+    let bb : Bounded y =
+        subst Bounded (sym ey) (bd_take 4 (drop i known.args.b.now) (bd_drop i known.args.b.now known.ranges.b-items)) in
+    known.bitand-w.ensures.value
+    ∙ ap (λ m. zip_with bit_and x m) known.not.ensures.value
+    ∙ zip_andn x y ba bb
     ∙ ap (λ l. zip_words (λ p q. bit_xor p (bit_and p q)) l y) ex
     ∙ ap (λ l. zip_words (λ p q. bit_xor p (bit_and p q)) (take 4 (drop i known.args.a.now)) l) ey
 
 pub kernels-andnot_at-returns-clause-stored {𝓁} : kernels-andnot_at-returns-clause-stored-goal {𝓁}
 kernels-andnot_at-returns-clause-stored known =
     stored4 known.args.out.old known.args.out.new known.borrow-index.new known.index-3.result.old
-      known.index-3.result.new known.borrow.new known.bitxor-w.result known.args.i
+      known.index-3.result.new known.borrow.new known.bitand-w.result known.args.i
       known.end-out known.index-3.ensures.value known.end-value known.copy_to_slice.ensures.value
 
 pub kernels-and_get-returns {𝓁} : kernels-and_get-returns-goal {𝓁}

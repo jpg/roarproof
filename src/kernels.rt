@@ -218,8 +218,9 @@ fn andnot_at(out: &mut [u64], a: &[u64], b: &[u64], i: usize) -> u64x4
     }
     ensures stored { out.new ≡ take i out.old ++ result ++ drop (i + 4) out.old }
 {
+    // `x & !y`, one `vpandn`: the same words as `x ^ (x & y)`.
     let x = u64x4::from_slice(&a[i..]);
-    let w = x ^ (x & u64x4::from_slice(&b[i..]));
+    let w = x & !u64x4::from_slice(&b[i..]);
     w.copy_to_slice(&mut out[i..]);
     w
 }
