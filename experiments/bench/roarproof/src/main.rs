@@ -1532,6 +1532,7 @@ fn load_wl(path: &str, reps: usize) {
     let mut t_de = Vec::new();
     let mut t_view = Vec::new();
     let mut t_val = Vec::new();
+    let mut t_view_one = Vec::new();
     let mut sink: u64 = 0;
     let mut r = 0;
     while r <= reps {
@@ -1566,6 +1567,19 @@ fn load_wl(path: &str, reps: usize) {
         sink += vs.len() as u64;
         drop(vs);
 
+        // Open all, then use one: view all and decode the middle one.
+        let t0 = Instant::now();
+        let mut vs: Vec<View> = Vec::new();
+        let mut i = 0;
+        while i < blobs.len() {
+            vs.push(View::new(&blobs[i]).unwrap());
+            i += 1;
+        }
+        let one = vs[vs.len() / 2].to_bitmap();
+        t_view_one.push(nanos(&t0));
+        sink += one.len();
+        drop(vs);
+
         let t0 = Instant::now();
         let mut i = 0;
         while i < blobs.len() {
@@ -1578,13 +1592,14 @@ fn load_wl(path: &str, reps: usize) {
         r += 1;
     }
     println!(
-        "LOAD {} bitmaps {} bytes {} deserialize_ns {} view_ns {} validate_ns {} sink {}",
+        "LOAD {} bitmaps {} bytes {} deserialize_ns {} view_ns {} validate_ns {} view_all_decode_one_ns {} sink {}",
         base_name(path),
         blobs.len(),
         total,
         median(t_de),
         median(t_view),
         median(t_val),
+        median(t_view_one),
         sink
     );
 }

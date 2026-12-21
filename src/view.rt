@@ -6,6 +6,7 @@
 
 use crate::inplace::{ascending_at4, check_header, flag_in, offsets_end, skip_container, u16_at, u32_at, u64_at, walk_in};
 use crate::serial::both;
+use crate::bitmap::RoaringBitmap;
 use core::marker::Model;
 
 ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u64v, pairv, vals_at, is_some_b, FlagsFit };
@@ -187,6 +188,18 @@ impl<'a> View<'a> {
             jump_has(self.bytes, self.count, self.has_runs, self.flags_at, self.p1, self.p2, self.p3, x)
         } else {
             self.walk_contains(x)
+        }
+    }
+
+    /// The bitmap that `RoaringBitmap::deserialize` gives on these bytes, with
+    /// no `Option`: the view was made by a validation that succeeded (task
+    /// 06g).
+    pub fn to_bitmap(&self) -> RoaringBitmap
+        ensures { result ≡ specs.normalize self.now }
+    {
+        match RoaringBitmap::deserialize(self.bytes) {
+            Some(b) => b,
+            None => RoaringBitmap::new(),
         }
     }
 
