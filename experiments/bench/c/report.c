@@ -596,6 +596,8 @@ static void load_tables(void) {
 // Does library build `impl` belong to `against`? NULL: any library build;
 // "=NAME": that build only; else a family prefix ("croaring", "roaring-rs",
 // "go"), which takes in its -v3 build and, for CRoaring, both builds.
+static const char *op_filter;  // overall(): only rows of this op, if set
+
 static int belongs(const char *impl, const char *against) {
   if (!is_library(impl) || !strncmp(impl, "B:", 2)) return 0;
   if (!against) return 1;
@@ -621,6 +623,7 @@ static double overall(const char *ours, const char **ws, const char *against, in
     for (int w = 0; ws[w]; w++)
       if (!strcmp(o->workload, ws[w])) in = 1;
     if (!in) continue;
+    if (op_filter && strcmp(o->op, op_filter)) continue;
     int build = !strcmp(o->workload, "build");
     if (strcmp(o->impl, build ? ours_build : ours)) continue;
     if (!strcmp(o->workload, "dense") && strcmp(o->input, "synthetic") && strcmp(o->input, "hot")) continue;
@@ -682,6 +685,20 @@ static int overall_tables(const char *ours) {
     }
     printf("\n");
   }
+  // The successive rows by operation, usual calls and with in place.
+  printf("\nSuccessive operations on the 12 real sets, by operation:\n\n");
+  printf("| op | ÷ fastest | wins | ÷ fastest, with in place | wins | ÷ croaring | ÷ roaring-rs | ÷ go |\n");
+  printf("|---|---|---|---|---|---|---|---|\n");
+  for (int o = 0; OPS[o]; o++) {
+    op_filter = OPS[o];
+    int n, w, n2, w2, n3, w3;
+    double g = overall(ours, succ, 0, 0, &n, &w), h = overall(ours, succ, 0, 1, &n2, &w2);
+    printf("| %s | %.3f | %d/%d | %.3f | %d/%d |", OPS[o], g, w, n, h, w2, n2);
+    const char *fam[] = {"croaring", "roaring-rs", "go"};
+    for (int f = 0; f < 3; f++) printf(" %.3f |", overall(ours, succ, fam[f], 0, &n3, &w3));
+    printf("\n");
+  }
+  op_filter = 0;
   return 0;
 }
 
@@ -762,11 +779,52 @@ static int pair_table(const char *a, const char *b) {
   return 0;
 }
 
+// `report --inplace-gain FILE...`: per operation, the geometric mean over the
+// 12 sets of the fastest in-place time ÷ the fastest usual time, over every
+// library build, and per library (each at its faster build): what an
+// in-place call saves the libraries that have one.
+static double best_of(const char *fam, const char *w, const char *in, const char *op) {
+  double best = INFINITY;
+  for (int j = 0; j < nrows; j++) {
+    row *r = &rows[j];
+    if (!belongs(r->impl, fam) || strcmp(r->workload, w) || strcmp(r->input, in) || strcmp(r->op, op)) continue;
+    if (r->med < best) best = r->med;
+  }
+  return best;
+}
+
+static int inplace_gain(void) {
+  const char *fams[] = {0, "croaring", "roaring-rs", "go"};
+  printf("| op | all builds | croaring | roaring-rs | go |\n|---|---|---|---|---|\n");
+  for (int o = 0; OPS4[o]; o++) {
+    printf("| %s |", OPS4[o]);
+    for (int f = 0; f < 4; f++) {
+      double s = 0;
+      int n = 0;
+      for (int d = 0; REAL[d]; d++) {
+        double ip = best_of(fams[f], "inplace", REAL[d], OPS4[o]);
+        double us = best_of(fams[f], "successive", REAL[d], OPS4[o]);
+        if (isinf(ip) || isinf(us)) continue;
+        s += log(ip / us);
+        n++;
+      }
+      if (n) printf(" %.3f |", exp(s / n));
+      else printf(" — |");
+    }
+    printf("\n");
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "--best")) {
     best_mode = 1;
     argv++;
     argc--;
+  }
+  if (argc >= 3 && !strcmp(argv[1], "--inplace-gain")) {
+    for (int i = 2; i < argc; i++) parse(argv[i]);
+    return inplace_gain();
   }
   if (argc >= 4 && !strcmp(argv[1], "--overall")) {
     for (int i = 3; i < argc; i++) parse(argv[i]);
