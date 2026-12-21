@@ -581,11 +581,16 @@ fastest build):
 | **all 100** | 100 | 61 | **0.74** | 0.70 | 0.51 | 0.32 |
 | **all 115** | 115 | 74 | **0.74** | 0.70 | 0.52 | 0.32 |
 
-The earlier figures come from each task's review, most of them pinned; task
-06h's roarproof runs are not pinned (`taskset` is refused to the agent), and
-every implementation's figure is its better of two runs (three for loading).
-Two unpinned runs of roarproof agree within 3% on every workload. All the
-rows are in [`docs/bench/results-06h/`](docs/bench/results-06h/), with the
+The earlier figures come from each task's review, most of them pinned. Task
+06h's roarproof runs are not pinned (`taskset` was refused to the agent), and
+every implementation's figure is its better of two runs (three for loading). The
+review repeated everything
+[with roarproof pinned too](docs/bench/results-06h/review/overall.md): 0.75 over
+the 100 (59 wins) and 0.74 over the 115 (72 wins). Each library runs on its
+own default allocator: Rattle's for roarproof, glibc's for CRoaring and
+roaring-rs, and Go's runtime. Tuning glibc's for this workload
+[changes the result by less than 0.01](docs/bench/results-06h/review/overall-same-allocator.md).
+All the rows are in [`docs/bench/results-06h/`](docs/bench/results-06h/), with the
 commands in `make-tables.sh` there.
 
 **What we found:**

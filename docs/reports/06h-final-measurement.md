@@ -329,3 +329,35 @@ There are no open proof goals. Blockers and gaps:
    by timing `serialize` at `865a5cf^` and `865a5cf` side by side.
 4. Report Go's in-place `Xor` upstream, with `bench_go xorcheck` as the
    reproduction.
+
+## Review notes (added at review, 2026-12-21)
+
+- **Verdict, independently:** a fresh clone of `4581b3f`, with no disk cache,
+  `bazel build --define checked=off //...`: exit 0 in 5 min 36 s. Nothing in
+  `src/`, `specs/` or `proofs/` differs from `8403a73`, whose planted bugs and
+  AVX-512 verdict task 06g's review covers.
+- **Everything again, pinned** (`docs/bench/results-06h/review/`): two rounds of
+  each suite and three of loading, roarproof on core 2 like the others, the
+  lower median for every implementation. 12,090 result checks, 0 mismatches.
+
+  | Comparisons | this report | pinned at review |
+  |---|---|---|
+  | all 100 | 0.742, 61 wins | **0.746, 59 wins** |
+  | all 115 | 0.741, 74 wins | **0.744, 72 wins** |
+  | 100, in place allowed | 0.855, 51 | **0.861, 50** |
+  | 115, in place allowed | 0.838, 64 | **0.844, 63** |
+  | loading | 0.737, 13 of 15 | **0.734, 13 of 15** |
+  | real data | 0.893, 37 of 60 | **0.896, 36 of 60** |
+
+- **The allocator is not what wins the loading.** roarproof uses Rattle's own
+  allocator, and CRoaring and roaring-rs use glibc's, which can hand memory
+  back to the system and fault it in again on each pass. With glibc told never
+  to do that (`mmap_threshold` and `trim_threshold` raised), loading is 0.740
+  and all 115 are 0.739 (`review/overall-same-allocator.md`). Each library still
+  runs on its own default allocator in every table.
+- **The damaged files** gave the same table again.
+- **Go's in-place `Xor`** is confirmed in its source. For an array or a run
+  container with a bitset, `ixorBitmap` calls `value2.ixor`, which writes into
+  `value2`, the argument's own container. It is already known upstream:
+  RoaringBitmap/roaring#564, open at the time of writing, fixes it. So there is
+  nothing to report.
