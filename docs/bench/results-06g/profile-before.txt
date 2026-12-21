@@ -1,0 +1,708 @@
+PROF census-income op and 2851.43 n 0 check 1206089
+PROF census-income op or 2539.01 n 0 check 12536707
+PROF census-income op xor 2673.11 n 0 check 11330618
+PROF census-income op andnot 3486.84 n 0 check 5715898
+PROF census-income walk - 0.60 n 0 check 735
+PROF census-income copy and array 0.07 n 0 check 0
+PROF census-income copy and bitset 0.07 n 0 check 0
+PROF census-income copy and run 0.06 n 0 check 0
+PROF census-income copy or array 3.67 n 44 check 14360
+PROF census-income copy or bitset 1.56 n 10 check 369776
+PROF census-income copy or run 0.91 n 5 check 12257
+PROF census-income copy xor array 3.58 n 44 check 14360
+PROF census-income copy xor bitset 1.60 n 10 check 369776
+PROF census-income copy xor run 0.90 n 5 check 12257
+PROF census-income copy andnot array 1.46 n 22 check 4931
+PROF census-income copy andnot bitset 0.64 n 4 check 154762
+PROF census-income copy andnot run 0.75 n 4 check 9505
+PROF census-income pair and aa 399.03 n 389 check 9113
+PROF census-income pair and ab 353.04 n 110 check 67465
+PROF census-income pair and ar 264.75 n 29 check 9787
+PROF census-income pair and ba 259.70 n 118 check 44394
+PROF census-income pair and bb 1027.08 n 58 check 1047343
+PROF census-income pair and br 2.51 n 0 check 0
+PROF census-income pair and ra 184.22 n 24 check 9276
+PROF census-income pair and rb 223.73 n 3 check 12309
+PROF census-income pair and rr 22.29 n 4 check 6402
+PROF census-income pair or aa 1252.84 n 389 check 458784
+PROF census-income pair or ab 116.02 n 110 check 3633170
+PROF census-income pair or ar 523.39 n 29 check 443794
+PROF census-income pair or ba 98.02 n 118 check 4116929
+PROF census-income pair or bb 17.78 n 58 check 3036483
+PROF census-income pair or br 2.67 n 0 check 0
+PROF census-income pair or ra 338.63 n 24 check 245195
+PROF census-income pair or rb 153.77 n 3 check 194883
+PROF census-income pair or rr 15.80 n 4 check 11076
+PROF census-income pair xor aa 1197.04 n 389 check 449671
+PROF census-income pair xor ab 122.35 n 110 check 3565705
+PROF census-income pair xor ar 570.86 n 29 check 434007
+PROF census-income pair xor ba 99.41 n 118 check 4072535
+PROF census-income pair xor bb 17.26 n 58 check 1989140
+PROF census-income pair xor br 2.57 n 0 check 0
+PROF census-income pair xor ra 390.07 n 24 check 235919
+PROF census-income pair xor rb 153.65 n 3 check 182574
+PROF census-income pair xor rr 54.48 n 4 check 4674
+PROF census-income pair andnot aa 361.68 n 389 check 210220
+PROF census-income pair andnot ab 350.77 n 110 check 50359
+PROF census-income pair andnot ar 274.81 n 29 check 869
+PROF census-income pair andnot ba 232.18 n 118 check 4031906
+PROF census-income pair andnot bb 1534.40 n 58 check 834104
+PROF census-income pair andnot br 2.42 n 0 check 0
+PROF census-income pair andnot ra 382.37 n 24 check 235433
+PROF census-income pair andnot rb 156.17 n 3 check 182354
+PROF census-income pair andnot rr 13.84 n 4 check 1455
+PROF census-income decode and - 900.50 n 19 check 44096
+PROF census-income decode or - 0.02 n 0 check 0
+PROF census-income decode xor - 0.02 n 0 check 0
+PROF census-income decode andnot - 1447.28 n 30 check 69501
+PROF census-income alloc bb 2.27 n 58 check 0
+PAIRS census-income 735 matched, 59 lone, 58 bb, of 199 bitmap pairs
+PROF census-income_srt op and 1014.15 n 0 check 1119114
+PROF census-income_srt op or 2264.13 n 0 check 11066359
+PROF census-income_srt op xor 2743.39 n 0 check 9947245
+PROF census-income_srt op andnot 1693.58 n 0 check 4973748
+PROF census-income_srt walk - 0.67 n 0 check 614
+PROF census-income_srt copy and array 0.12 n 0 check 0
+PROF census-income_srt copy and bitset 0.12 n 0 check 0
+PROF census-income_srt copy and run 0.12 n 0 check 0
+PROF census-income_srt copy or array 3.63 n 64 check 8107
+PROF census-income_srt copy or bitset 0.28 n 0 check 0
+PROF census-income_srt copy or run 4.42 n 84 check 497375
+PROF census-income_srt copy xor array 3.52 n 64 check 8107
+PROF census-income_srt copy xor bitset 0.32 n 0 check 0
+PROF census-income_srt copy xor run 4.51 n 84 check 497375
+PROF census-income_srt copy andnot array 2.23 n 38 check 5561
+PROF census-income_srt copy andnot bitset 0.22 n 0 check 0
+PROF census-income_srt copy andnot run 2.25 n 37 check 170987
+PROF census-income_srt pair and aa 46.43 n 99 check 163
+PROF census-income_srt pair and ab 1.67 n 0 check 0
+PROF census-income_srt pair and ar 334.71 n 138 check 11685
+PROF census-income_srt pair and ba 2.27 n 3 check 93
+PROF census-income_srt pair and bb 1.59 n 0 check 0
+PROF census-income_srt pair and br 1.56 n 0 check 0
+PROF census-income_srt pair and ra 387.57 n 145 check 14092
+PROF census-income_srt pair and rb 10.46 n 3 check 656
+PROF census-income_srt pair and rr 161.66 n 226 check 1092425
+PROF census-income_srt pair or aa 84.28 n 99 check 57995
+PROF census-income_srt pair or ab 1.77 n 0 check 0
+PROF census-income_srt pair or ar 942.54 n 138 check 1743478
+PROF census-income_srt pair or ba 3.04 n 3 check 17360
+PROF census-income_srt pair or bb 1.74 n 0 check 0
+PROF census-income_srt pair or br 1.74 n 0 check 0
+PROF census-income_srt pair or ra 994.22 n 145 check 2370689
+PROF census-income_srt pair or rb 4.74 n 3 check 22015
+PROF census-income_srt pair or rr 161.43 n 226 check 6349340
+PROF census-income_srt pair xor aa 78.38 n 99 check 57832
+PROF census-income_srt pair xor ab 1.74 n 0 check 0
+PROF census-income_srt pair xor ar 976.46 n 138 check 1731793
+PROF census-income_srt pair xor ba 3.13 n 3 check 17267
+PROF census-income_srt pair xor bb 1.67 n 0 check 0
+PROF census-income_srt pair xor br 1.71 n 0 check 0
+PROF census-income_srt pair xor ra 1010.52 n 145 check 2356597
+PROF census-income_srt pair xor rb 4.63 n 3 check 21359
+PROF census-income_srt pair xor rr 549.03 n 226 check 5256915
+PROF census-income_srt pair andnot aa 42.50 n 99 check 29028
+PROF census-income_srt pair andnot ab 1.62 n 0 check 0
+PROF census-income_srt pair andnot ar 324.46 n 138 check 28396
+PROF census-income_srt pair andnot ba 2.94 n 3 check 16792
+PROF census-income_srt pair andnot bb 1.73 n 0 check 0
+PROF census-income_srt pair andnot br 1.73 n 0 check 0
+PROF census-income_srt pair andnot ra 989.21 n 145 check 2328188
+PROF census-income_srt pair andnot rb 13.36 n 3 check 5130
+PROF census-income_srt pair andnot rr 199.45 n 226 check 2389666
+PROF census-income_srt decode and - 0.02 n 0 check 0
+PROF census-income_srt decode or - 0.02 n 0 check 0
+PROF census-income_srt decode xor - 0.02 n 0 check 0
+PROF census-income_srt decode andnot - 0.02 n 0 check 0
+PROF census-income_srt alloc bb 0.03 n 0 check 0
+PAIRS census-income_srt 614 matched, 148 lone, 0 bb, of 199 bitmap pairs
+PROF census1881 op and 22.19 n 0 check 23
+PROF census1881 op or 401.88 n 0 check 2007688
+PROF census1881 op xor 388.02 n 0 check 2007665
+PROF census1881 op andnot 235.66 n 0 check 1003833
+PROF census1881 walk - 2.95 n 0 check 61
+PROF census1881 copy and array 1.80 n 0 check 0
+PROF census1881 copy and bitset 1.79 n 0 check 0
+PROF census1881 copy and run 1.79 n 0 check 0
+PROF census1881 copy or array 292.67 n 2556 check 1833824
+PROF census1881 copy or bitset 5.00 n 0 check 0
+PROF census1881 copy or run 10.43 n 245 check 122961
+PROF census1881 copy xor array 307.31 n 2556 check 1833824
+PROF census1881 copy xor bitset 4.88 n 0 check 0
+PROF census1881 copy xor run 10.48 n 245 check 122961
+PROF census1881 copy andnot array 146.53 n 1281 check 910450
+PROF census1881 copy andnot bitset 4.78 n 0 check 0
+PROF census1881 copy andnot run 6.25 n 121 check 63169
+PROF census1881 pair and aa 1.33 n 44 check 0
+PROF census1881 pair and ab 0.25 n 0 check 0
+PROF census1881 pair and ar 10.10 n 7 check 5
+PROF census1881 pair and ba 0.23 n 0 check 0
+PROF census1881 pair and bb 0.23 n 0 check 0
+PROF census1881 pair and br 0.23 n 0 check 0
+PROF census1881 pair and ra 6.47 n 9 check 18
+PROF census1881 pair and rb 0.23 n 0 check 0
+PROF census1881 pair and rr 0.24 n 1 check 0
+PROF census1881 pair or aa 13.06 n 44 check 29163
+PROF census1881 pair or ab 0.23 n 0 check 0
+PROF census1881 pair or ar 6.46 n 7 check 13745
+PROF census1881 pair or ba 0.23 n 0 check 0
+PROF census1881 pair or bb 0.23 n 0 check 0
+PROF census1881 pair or br 0.23 n 0 check 0
+PROF census1881 pair or ra 4.26 n 9 check 6140
+PROF census1881 pair or rb 0.23 n 0 check 0
+PROF census1881 pair or rr 0.29 n 1 check 1855
+PROF census1881 pair xor aa 10.10 n 44 check 29163
+PROF census1881 pair xor ab 0.23 n 0 check 0
+PROF census1881 pair xor ar 6.27 n 7 check 13740
+PROF census1881 pair xor ba 0.23 n 0 check 0
+PROF census1881 pair xor bb 0.23 n 0 check 0
+PROF census1881 pair xor br 0.23 n 0 check 0
+PROF census1881 pair xor ra 3.48 n 9 check 6122
+PROF census1881 pair xor rb 0.23 n 0 check 0
+PROF census1881 pair xor rr 0.39 n 1 check 1855
+PROF census1881 pair andnot aa 2.16 n 44 check 19792
+PROF census1881 pair andnot ab 0.23 n 0 check 0
+PROF census1881 pair andnot ar 11.39 n 7 check 6472
+PROF census1881 pair andnot ba 0.23 n 0 check 0
+PROF census1881 pair andnot bb 0.23 n 0 check 0
+PROF census1881 pair andnot br 0.23 n 0 check 0
+PROF census1881 pair andnot ra 4.87 n 9 check 2172
+PROF census1881 pair andnot rb 0.23 n 0 check 0
+PROF census1881 pair andnot rr 0.29 n 1 check 1778
+PROF census1881 decode and - 0.02 n 0 check 0
+PROF census1881 decode or - 0.02 n 0 check 0
+PROF census1881 decode xor - 0.02 n 0 check 0
+PROF census1881 decode andnot - 0.02 n 0 check 0
+PROF census1881 alloc bb 0.02 n 0 check 0
+PAIRS census1881 61 matched, 2801 lone, 0 bb, of 199 bitmap pairs
+PROF census1881_srt op and 18.29 n 0 check 137
+PROF census1881_srt op or 177.97 n 0 check 1361445
+PROF census1881_srt op xor 178.43 n 0 check 1361308
+PROF census1881_srt op andnot 88.50 n 0 check 680653
+PROF census1881_srt walk - 4.67 n 0 check 298
+PROF census1881_srt copy and array 2.40 n 0 check 0
+PROF census1881_srt copy and bitset 2.39 n 0 check 0
+PROF census1881_srt copy and run 2.39 n 0 check 0
+PROF census1881_srt copy or array 31.97 n 1751 check 48660
+PROF census1881_srt copy or bitset 6.70 n 0 check 0
+PROF census1881_srt copy or run 53.95 n 2725 check 1255713
+PROF census1881_srt copy xor array 35.16 n 1751 check 48660
+PROF census1881_srt copy xor bitset 7.79 n 0 check 0
+PROF census1881_srt copy xor run 55.71 n 2725 check 1255713
+PROF census1881_srt copy andnot array 20.04 n 886 check 24125
+PROF census1881_srt copy andnot bitset 5.76 n 0 check 0
+PROF census1881_srt copy andnot run 29.90 n 1351 check 617271
+PROF census1881_srt pair and aa 2.07 n 72 check 0
+PROF census1881_srt pair and ab 0.97 n 0 check 0
+PROF census1881_srt pair and ar 3.93 n 100 check 0
+PROF census1881_srt pair and ba 0.94 n 0 check 0
+PROF census1881_srt pair and bb 0.96 n 0 check 0
+PROF census1881_srt pair and br 0.96 n 0 check 0
+PROF census1881_srt pair and ra 2.66 n 123 check 1
+PROF census1881_srt pair and rb 0.96 n 0 check 0
+PROF census1881_srt pair and rr 1.83 n 3 check 136
+PROF census1881_srt pair or aa 2.06 n 72 check 290
+PROF census1881_srt pair or ab 0.96 n 0 check 0
+PROF census1881_srt pair or ar 16.26 n 100 check 7740
+PROF census1881_srt pair or ba 0.96 n 0 check 0
+PROF census1881_srt pair or bb 0.96 n 0 check 0
+PROF census1881_srt pair or br 0.96 n 0 check 0
+PROF census1881_srt pair or ra 15.73 n 123 check 13745
+PROF census1881_srt pair or rb 0.88 n 0 check 0
+PROF census1881_srt pair or rr 2.01 n 3 check 35297
+PROF census1881_srt pair xor aa 2.03 n 72 check 290
+PROF census1881_srt pair xor ab 0.97 n 0 check 0
+PROF census1881_srt pair xor ar 16.10 n 100 check 7740
+PROF census1881_srt pair xor ba 0.96 n 0 check 0
+PROF census1881_srt pair xor bb 0.96 n 0 check 0
+PROF census1881_srt pair xor br 0.96 n 0 check 0
+PROF census1881_srt pair xor ra 16.09 n 123 check 13744
+PROF census1881_srt pair xor rb 0.84 n 0 check 0
+PROF census1881_srt pair xor rr 5.21 n 3 check 35161
+PROF census1881_srt pair andnot aa 1.81 n 72 check 104
+PROF census1881_srt pair andnot ab 0.92 n 0 check 0
+PROF census1881_srt pair andnot ar 5.03 n 100 check 639
+PROF census1881_srt pair andnot ba 0.96 n 0 check 0
+PROF census1881_srt pair andnot bb 0.96 n 0 check 0
+PROF census1881_srt pair andnot br 0.96 n 0 check 0
+PROF census1881_srt pair andnot ra 15.18 n 123 check 13596
+PROF census1881_srt pair andnot rb 0.94 n 0 check 0
+PROF census1881_srt pair andnot rr 2.93 n 3 check 24918
+PROF census1881_srt decode and - 0.02 n 0 check 0
+PROF census1881_srt decode or - 0.02 n 0 check 0
+PROF census1881_srt decode xor - 0.02 n 0 check 0
+PROF census1881_srt decode andnot - 0.02 n 0 check 0
+PROF census1881_srt alloc bb 0.03 n 0 check 0
+PAIRS census1881_srt 298 matched, 4476 lone, 0 bb, of 199 bitmap pairs
+PROF dimension_003 op and 160.75 n 0 check 0
+PROF dimension_003 op or 915.88 n 0 check 7733676
+PROF dimension_003 op xor 915.87 n 0 check 7733676
+PROF dimension_003 op andnot 611.87 n 0 check 3866831
+PROF dimension_003 walk - 68.24 n 0 check 1542
+PROF dimension_003 copy and array 16.44 n 0 check 0
+PROF dimension_003 copy and bitset 16.44 n 0 check 0
+PROF dimension_003 copy and run 16.43 n 0 check 0
+PROF dimension_003 copy or array 309.86 n 9847 check 16421
+PROF dimension_003 copy or bitset 163.53 n 0 check 0
+PROF dimension_003 copy or run 330.64 n 20477 check 7449110
+PROF dimension_003 copy xor array 299.93 n 9847 check 16421
+PROF dimension_003 copy xor bitset 168.76 n 0 check 0
+PROF dimension_003 copy xor run 334.48 n 20477 check 7449110
+PROF dimension_003 copy andnot array 239.72 n 4904 check 8171
+PROF dimension_003 copy andnot bitset 160.86 n 0 check 0
+PROF dimension_003 copy andnot run 248.11 n 10258 check 3717174
+PROF dimension_003 pair and aa 17.32 n 276 check 0
+PROF dimension_003 pair and ab 6.71 n 0 check 0
+PROF dimension_003 pair and ar 15.99 n 379 check 0
+PROF dimension_003 pair and ba 7.16 n 0 check 0
+PROF dimension_003 pair and bb 5.23 n 0 check 0
+PROF dimension_003 pair and br 4.76 n 0 check 0
+PROF dimension_003 pair and ra 16.52 n 339 check 0
+PROF dimension_003 pair and rb 4.50 n 0 check 0
+PROF dimension_003 pair and rr 14.18 n 548 check 0
+PROF dimension_003 pair or aa 16.61 n 276 check 923
+PROF dimension_003 pair or ab 4.96 n 0 check 0
+PROF dimension_003 pair or ar 63.90 n 379 check 54211
+PROF dimension_003 pair or ba 4.61 n 0 check 0
+PROF dimension_003 pair or bb 4.26 n 0 check 0
+PROF dimension_003 pair or br 4.26 n 0 check 0
+PROF dimension_003 pair or ra 54.17 n 339 check 24764
+PROF dimension_003 pair or rb 4.61 n 0 check 0
+PROF dimension_003 pair or rr 20.14 n 548 check 188247
+PROF dimension_003 pair xor aa 17.80 n 276 check 923
+PROF dimension_003 pair xor ab 4.78 n 0 check 0
+PROF dimension_003 pair xor ar 64.05 n 379 check 54211
+PROF dimension_003 pair xor ba 4.76 n 0 check 0
+PROF dimension_003 pair xor bb 4.75 n 0 check 0
+PROF dimension_003 pair xor br 4.75 n 0 check 0
+PROF dimension_003 pair xor ra 56.77 n 339 check 24764
+PROF dimension_003 pair xor rb 4.57 n 0 check 0
+PROF dimension_003 pair xor rr 48.39 n 548 check 188247
+PROF dimension_003 pair andnot aa 16.51 n 276 check 453
+PROF dimension_003 pair andnot ab 5.36 n 0 check 0
+PROF dimension_003 pair andnot ar 22.21 n 379 check 638
+PROF dimension_003 pair andnot ba 5.10 n 0 check 0
+PROF dimension_003 pair andnot bb 4.99 n 0 check 0
+PROF dimension_003 pair andnot br 5.05 n 0 check 0
+PROF dimension_003 pair andnot ra 54.63 n 339 check 24224
+PROF dimension_003 pair andnot rb 8.95 n 0 check 0
+PROF dimension_003 pair andnot rr 24.77 n 548 check 116171
+PROF dimension_003 decode and - 0.02 n 0 check 0
+PROF dimension_003 decode or - 0.02 n 0 check 0
+PROF dimension_003 decode xor - 0.02 n 0 check 0
+PROF dimension_003 decode andnot - 0.02 n 0 check 0
+PROF dimension_003 alloc bb 0.02 n 0 check 0
+PAIRS dimension_003 1542 matched, 30324 lone, 0 bb, of 15481 bitmap pairs
+PROF dimension_008 op and 193.31 n 0 check 112317
+PROF dimension_008 op or 670.31 n 0 check 5555233
+PROF dimension_008 op xor 751.33 n 0 check 5442916
+PROF dimension_008 op andnot 459.10 n 0 check 2721459
+PROF dimension_008 walk - 36.01 n 0 check 4248
+PROF dimension_008 copy and array 5.29 n 0 check 0
+PROF dimension_008 copy and bitset 5.29 n 0 check 0
+PROF dimension_008 copy and run 5.28 n 0 check 0
+PROF dimension_008 copy or array 106.41 n 8705 check 9024
+PROF dimension_008 copy or bitset 26.97 n 0 check 0
+PROF dimension_008 copy or run 35.38 n 983 check 1181200
+PROF dimension_008 copy xor array 106.31 n 8705 check 9024
+PROF dimension_008 copy xor bitset 27.13 n 0 check 0
+PROF dimension_008 copy xor run 36.38 n 983 check 1181200
+PROF dimension_008 copy andnot array 79.04 n 4359 check 4505
+PROF dimension_008 copy andnot bitset 32.82 n 0 check 0
+PROF dimension_008 copy andnot run 29.32 n 485 check 509183
+PROF dimension_008 pair and aa 39.95 n 773 check 285
+PROF dimension_008 pair and ab 17.89 n 0 check 0
+PROF dimension_008 pair and ar 50.53 n 726 check 1102
+PROF dimension_008 pair and ba 25.09 n 0 check 0
+PROF dimension_008 pair and bb 21.86 n 0 check 0
+PROF dimension_008 pair and br 20.94 n 0 check 0
+PROF dimension_008 pair and ra 52.91 n 740 check 1080
+PROF dimension_008 pair and rb 18.68 n 0 check 0
+PROF dimension_008 pair and rr 60.54 n 2009 check 109850
+PROF dimension_008 pair or aa 42.36 n 773 check 1757
+PROF dimension_008 pair or ab 26.27 n 0 check 0
+PROF dimension_008 pair or ar 178.42 n 726 check 520875
+PROF dimension_008 pair or ba 28.68 n 0 check 0
+PROF dimension_008 pair or bb 11.37 n 0 check 0
+PROF dimension_008 pair or br 10.95 n 0 check 0
+PROF dimension_008 pair or ra 190.63 n 740 check 546122
+PROF dimension_008 pair or rb 27.04 n 0 check 0
+PROF dimension_008 pair or rr 55.67 n 2009 check 3296255
+PROF dimension_008 pair xor aa 41.91 n 773 check 1472
+PROF dimension_008 pair xor ab 24.84 n 0 check 0
+PROF dimension_008 pair xor ar 170.63 n 726 check 519773
+PROF dimension_008 pair xor ba 13.81 n 0 check 0
+PROF dimension_008 pair xor bb 9.85 n 0 check 0
+PROF dimension_008 pair xor br 9.74 n 0 check 0
+PROF dimension_008 pair xor ra 188.08 n 740 check 545042
+PROF dimension_008 pair xor rb 17.80 n 0 check 0
+PROF dimension_008 pair xor rr 126.15 n 2009 check 3186405
+PROF dimension_008 pair andnot aa 39.45 n 773 check 735
+PROF dimension_008 pair andnot ab 18.24 n 0 check 0
+PROF dimension_008 pair andnot ar 42.76 n 726 check 220
+PROF dimension_008 pair andnot ba 13.74 n 0 check 0
+PROF dimension_008 pair andnot bb 10.32 n 0 check 0
+PROF dimension_008 pair andnot br 10.69 n 0 check 0
+PROF dimension_008 pair andnot ra 189.74 n 740 check 544814
+PROF dimension_008 pair andnot rb 19.54 n 0 check 0
+PROF dimension_008 pair andnot rr 81.90 n 2009 check 1662002
+PROF dimension_008 decode and - 0.02 n 0 check 0
+PROF dimension_008 decode or - 0.02 n 0 check 0
+PROF dimension_008 decode xor - 0.02 n 0 check 0
+PROF dimension_008 decode andnot - 0.02 n 0 check 0
+PROF dimension_008 alloc bb 0.02 n 0 check 0
+PAIRS dimension_008 4248 matched, 9688 lone, 0 bb, of 5239 bitmap pairs
+PROF dimension_033 op and 57.88 n 0 check 0
+PROF dimension_033 op or 284.10 n 0 check 7579526
+PROF dimension_033 op xor 470.83 n 0 check 7579526
+PROF dimension_033 op andnot 199.39 n 0 check 3866842
+PROF dimension_033 walk - 2.35 n 0 check 714
+PROF dimension_033 copy and array 1.16 n 0 check 0
+PROF dimension_033 copy and bitset 1.15 n 0 check 0
+PROF dimension_033 copy and run 1.15 n 0 check 0
+PROF dimension_033 copy or array 5.30 n 180 check 464
+PROF dimension_033 copy or bitset 3.02 n 0 check 0
+PROF dimension_033 copy or run 39.03 n 1881 check 3438691
+PROF dimension_033 copy xor array 5.14 n 180 check 464
+PROF dimension_033 copy xor bitset 3.00 n 0 check 0
+PROF dimension_033 copy xor run 49.01 n 1881 check 3438691
+PROF dimension_033 copy andnot array 3.23 n 87 check 199
+PROF dimension_033 copy andnot bitset 2.11 n 0 check 0
+PROF dimension_033 copy andnot run 25.85 n 966 check 1732968
+PROF dimension_033 pair and aa 2.28 n 14 check 0
+PROF dimension_033 pair and ab 1.69 n 0 check 0
+PROF dimension_033 pair and ar 3.14 n 47 check 0
+PROF dimension_033 pair and ba 1.69 n 0 check 0
+PROF dimension_033 pair and bb 1.69 n 0 check 0
+PROF dimension_033 pair and br 1.70 n 0 check 0
+PROF dimension_033 pair and ra 2.66 n 38 check 0
+PROF dimension_033 pair and rb 1.69 n 0 check 0
+PROF dimension_033 pair and rr 59.48 n 615 check 0
+PROF dimension_033 pair or aa 1.67 n 14 check 64
+PROF dimension_033 pair or ab 1.46 n 0 check 0
+PROF dimension_033 pair or ar 35.73 n 47 check 82719
+PROF dimension_033 pair or ba 1.59 n 0 check 0
+PROF dimension_033 pair or bb 1.46 n 0 check 0
+PROF dimension_033 pair or br 1.45 n 0 check 0
+PROF dimension_033 pair or ra 24.50 n 38 check 44739
+PROF dimension_033 pair or rb 1.46 n 0 check 0
+PROF dimension_033 pair or rr 99.04 n 615 check 4012849
+PROF dimension_033 pair xor aa 1.81 n 14 check 64
+PROF dimension_033 pair xor ab 1.46 n 0 check 0
+PROF dimension_033 pair xor ar 32.61 n 47 check 82719
+PROF dimension_033 pair xor ba 1.61 n 0 check 0
+PROF dimension_033 pair xor bb 1.44 n 0 check 0
+PROF dimension_033 pair xor br 1.43 n 0 check 0
+PROF dimension_033 pair xor ra 22.57 n 38 check 44739
+PROF dimension_033 pair xor rb 1.59 n 0 check 0
+PROF dimension_033 pair xor rr 295.82 n 615 check 4012849
+PROF dimension_033 pair andnot aa 1.79 n 14 check 31
+PROF dimension_033 pair andnot ab 1.45 n 0 check 0
+PROF dimension_033 pair andnot ar 3.21 n 47 check 160
+PROF dimension_033 pair andnot ba 1.40 n 0 check 0
+PROF dimension_033 pair andnot bb 1.42 n 0 check 0
+PROF dimension_033 pair andnot br 1.46 n 0 check 0
+PROF dimension_033 pair andnot ra 23.54 n 38 check 44656
+PROF dimension_033 pair andnot rb 1.60 n 0 check 0
+PROF dimension_033 pair andnot rr 98.64 n 615 check 2088828
+PROF dimension_033 decode and - 0.02 n 0 check 0
+PROF dimension_033 decode or - 0.02 n 0 check 0
+PROF dimension_033 decode xor - 0.02 n 0 check 0
+PROF dimension_033 decode andnot - 0.02 n 0 check 0
+PROF dimension_033 alloc bb 0.02 n 0 check 0
+PAIRS dimension_033 714 matched, 2061 lone, 0 bb, of 172 bitmap pairs
+PROF uscensus2000 op and 10.04 n 0 check 0
+PROF uscensus2000 op or 92.81 n 0 check 11968
+PROF uscensus2000 op xor 94.53 n 0 check 11968
+PROF uscensus2000 op andnot 42.56 n 0 check 5984
+PROF uscensus2000 walk - 4.74 n 0 check 26
+PROF uscensus2000 copy and array 2.42 n 0 check 0
+PROF uscensus2000 copy and bitset 2.41 n 0 check 0
+PROF uscensus2000 copy and run 2.41 n 0 check 0
+PROF uscensus2000 copy or array 60.57 n 4384 check 11826
+PROF uscensus2000 copy or bitset 7.22 n 0 check 0
+PROF uscensus2000 copy or run 7.48 n 4 check 44
+PROF uscensus2000 copy xor array 62.52 n 4384 check 11826
+PROF uscensus2000 copy xor bitset 7.31 n 0 check 0
+PROF uscensus2000 copy xor run 7.40 n 4 check 44
+PROF uscensus2000 copy andnot array 42.68 n 2192 check 5909
+PROF uscensus2000 copy andnot bitset 7.43 n 0 check 0
+PROF uscensus2000 copy andnot run 6.70 n 2 check 22
+PROF uscensus2000 pair and aa 0.49 n 26 check 0
+PROF uscensus2000 pair and ab 0.13 n 0 check 0
+PROF uscensus2000 pair and ar 0.13 n 0 check 0
+PROF uscensus2000 pair and ba 0.13 n 0 check 0
+PROF uscensus2000 pair and bb 0.13 n 0 check 0
+PROF uscensus2000 pair and br 0.13 n 0 check 0
+PROF uscensus2000 pair and ra 0.13 n 0 check 0
+PROF uscensus2000 pair and rb 0.13 n 0 check 0
+PROF uscensus2000 pair and rr 0.13 n 0 check 0
+PROF uscensus2000 pair or aa 0.51 n 26 check 98
+PROF uscensus2000 pair or ab 0.13 n 0 check 0
+PROF uscensus2000 pair or ar 0.13 n 0 check 0
+PROF uscensus2000 pair or ba 0.13 n 0 check 0
+PROF uscensus2000 pair or bb 0.13 n 0 check 0
+PROF uscensus2000 pair or br 0.13 n 0 check 0
+PROF uscensus2000 pair or ra 0.13 n 0 check 0
+PROF uscensus2000 pair or rb 0.13 n 0 check 0
+PROF uscensus2000 pair or rr 0.13 n 0 check 0
+PROF uscensus2000 pair xor aa 0.59 n 26 check 98
+PROF uscensus2000 pair xor ab 0.13 n 0 check 0
+PROF uscensus2000 pair xor ar 0.13 n 0 check 0
+PROF uscensus2000 pair xor ba 0.13 n 0 check 0
+PROF uscensus2000 pair xor bb 0.13 n 0 check 0
+PROF uscensus2000 pair xor br 0.13 n 0 check 0
+PROF uscensus2000 pair xor ra 0.13 n 0 check 0
+PROF uscensus2000 pair xor rb 0.13 n 0 check 0
+PROF uscensus2000 pair xor rr 0.13 n 0 check 0
+PROF uscensus2000 pair andnot aa 0.48 n 26 check 53
+PROF uscensus2000 pair andnot ab 0.13 n 0 check 0
+PROF uscensus2000 pair andnot ar 0.13 n 0 check 0
+PROF uscensus2000 pair andnot ba 0.13 n 0 check 0
+PROF uscensus2000 pair andnot bb 0.13 n 0 check 0
+PROF uscensus2000 pair andnot br 0.13 n 0 check 0
+PROF uscensus2000 pair andnot ra 0.13 n 0 check 0
+PROF uscensus2000 pair andnot rb 0.13 n 0 check 0
+PROF uscensus2000 pair andnot rr 0.13 n 0 check 0
+PROF uscensus2000 decode and - 0.03 n 0 check 0
+PROF uscensus2000 decode or - 0.03 n 0 check 0
+PROF uscensus2000 decode xor - 0.03 n 0 check 0
+PROF uscensus2000 decode andnot - 0.03 n 0 check 0
+PROF uscensus2000 alloc bb 0.04 n 0 check 0
+PAIRS uscensus2000 26 matched, 4388 lone, 0 bb, of 199 bitmap pairs
+PROF weather_sept_85 op and 5910.67 n 0 check 715236
+PROF weather_sept_85 op or 8201.90 n 0 check 24901796
+PROF weather_sept_85 op xor 8201.26 n 0 check 24186560
+PROF weather_sept_85 op andnot 5577.87 n 0 check 12133670
+PROF weather_sept_85 walk - 2.46 n 0 check 2555
+PROF weather_sept_85 copy and array 0.40 n 0 check 0
+PROF weather_sept_85 copy and bitset 0.40 n 0 check 0
+PROF weather_sept_85 copy and run 0.39 n 0 check 0
+PROF weather_sept_85 copy or array 60.04 n 519 check 371877
+PROF weather_sept_85 copy or bitset 8.03 n 47 check 281026
+PROF weather_sept_85 copy or run 1.25 n 4 check 14762
+PROF weather_sept_85 copy xor array 58.02 n 519 check 371877
+PROF weather_sept_85 copy xor bitset 7.85 n 47 check 281026
+PROF weather_sept_85 copy xor run 1.16 n 4 check 14762
+PROF weather_sept_85 copy andnot array 31.87 n 260 check 210618
+PROF weather_sept_85 copy andnot bitset 4.07 n 22 check 141103
+PROF weather_sept_85 copy andnot run 0.80 n 3 check 11491
+PROF weather_sept_85 pair and aa 2013.44 n 1558 check 26891
+PROF weather_sept_85 pair and ab 896.22 n 420 check 125429
+PROF weather_sept_85 pair and ar 299.32 n 20 check 12904
+PROF weather_sept_85 pair and ba 984.38 n 440 check 97676
+PROF weather_sept_85 pair and bb 1369.21 n 99 check 437363
+PROF weather_sept_85 pair and br 8.46 n 0 check 0
+PROF weather_sept_85 pair and ra 202.45 n 16 check 9140
+PROF weather_sept_85 pair and rb 62.88 n 2 check 5833
+PROF weather_sept_85 pair and rr 9.39 n 0 check 0
+PROF weather_sept_85 pair or aa 6519.86 n 1558 check 2614194
+PROF weather_sept_85 pair or ab 518.04 n 420 check 7282046
+PROF weather_sept_85 pair or ar 441.15 n 20 check 515009
+PROF weather_sept_85 pair or ba 591.23 n 440 check 9233667
+PROF weather_sept_85 pair or bb 36.74 n 99 check 4081610
+PROF weather_sept_85 pair or br 8.43 n 0 check 0
+PROF weather_sept_85 pair or ra 372.06 n 16 check 435671
+PROF weather_sept_85 pair or rb 65.40 n 2 check 71934
+PROF weather_sept_85 pair or rr 8.06 n 0 check 0
+PROF weather_sept_85 pair xor aa 6032.28 n 1558 check 2587303
+PROF weather_sept_85 pair xor ab 484.44 n 420 check 7156617
+PROF weather_sept_85 pair xor ar 434.40 n 20 check 502105
+PROF weather_sept_85 pair xor ba 609.76 n 440 check 9135991
+PROF weather_sept_85 pair xor bb 35.78 n 99 check 3644247
+PROF weather_sept_85 pair xor br 8.37 n 0 check 0
+PROF weather_sept_85 pair xor ra 382.70 n 16 check 426531
+PROF weather_sept_85 pair xor rb 57.32 n 2 check 66101
+PROF weather_sept_85 pair xor rr 8.22 n 0 check 0
+PROF weather_sept_85 pair andnot aa 1813.44 n 1558 check 1310784
+PROF weather_sept_85 pair andnot ab 845.32 n 420 check 272322
+PROF weather_sept_85 pair andnot ar 258.74 n 20 check 7678
+PROF weather_sept_85 pair andnot ba 896.85 n 440 check 8723928
+PROF weather_sept_85 pair andnot bb 1090.20 n 99 check 971608
+PROF weather_sept_85 pair andnot br 7.97 n 0 check 0
+PROF weather_sept_85 pair andnot ra 357.60 n 16 check 424492
+PROF weather_sept_85 pair andnot rb 58.12 n 2 check 59646
+PROF weather_sept_85 pair andnot rr 7.94 n 0 check 0
+PROF weather_sept_85 decode and - 1359.86 n 54 check 53556
+PROF weather_sept_85 decode or - 0.02 n 0 check 0
+PROF weather_sept_85 decode xor - 0.02 n 0 check 0
+PROF weather_sept_85 decode andnot - 1026.27 n 29 check 46212
+PROF weather_sept_85 alloc bb 4.56 n 99 check 0
+PAIRS weather_sept_85 2555 matched, 570 lone, 99 bb, of 199 bitmap pairs
+PROF weather_sept_85_srt op and 985.07 n 0 check 1034059
+PROF weather_sept_85_srt op or 3374.78 n 0 check 30985736
+PROF weather_sept_85_srt op xor 4304.56 n 0 check 29951677
+PROF weather_sept_85_srt op andnot 2212.10 n 0 check 15058095
+PROF weather_sept_85_srt walk - 2.60 n 0 check 1531
+PROF weather_sept_85_srt copy and array 0.69 n 0 check 0
+PROF weather_sept_85_srt copy and bitset 0.69 n 0 check 0
+PROF weather_sept_85_srt copy and run 0.69 n 0 check 0
+PROF weather_sept_85_srt copy or array 24.66 n 502 check 38941
+PROF weather_sept_85_srt copy or bitset 2.18 n 0 check 0
+PROF weather_sept_85_srt copy or run 52.05 n 752 check 9825741
+PROF weather_sept_85_srt copy xor array 26.59 n 502 check 38941
+PROF weather_sept_85_srt copy xor bitset 2.44 n 0 check 0
+PROF weather_sept_85_srt copy xor run 53.07 n 752 check 9825741
+PROF weather_sept_85_srt copy andnot array 14.31 n 271 check 25163
+PROF weather_sept_85_srt copy andnot bitset 1.50 n 0 check 0
+PROF weather_sept_85_srt copy andnot run 25.96 n 361 check 5551330
+PROF weather_sept_85_srt pair and aa 62.36 n 319 check 81
+PROF weather_sept_85_srt pair and ab 4.46 n 0 check 0
+PROF weather_sept_85_srt pair and ar 231.10 n 319 check 4039
+PROF weather_sept_85_srt pair and ba 4.01 n 0 check 0
+PROF weather_sept_85_srt pair and bb 3.65 n 0 check 0
+PROF weather_sept_85_srt pair and br 3.62 n 0 check 0
+PROF weather_sept_85_srt pair and ra 346.95 n 359 check 3747
+PROF weather_sept_85_srt pair and rb 4.67 n 0 check 0
+PROF weather_sept_85_srt pair and rr 281.89 n 534 check 1026192
+PROF weather_sept_85_srt pair or aa 105.82 n 319 check 56905
+PROF weather_sept_85_srt pair or ab 3.86 n 0 check 0
+PROF weather_sept_85_srt pair or ar 1315.99 n 319 check 3642205
+PROF weather_sept_85_srt pair or ba 3.85 n 0 check 0
+PROF weather_sept_85_srt pair or bb 3.57 n 0 check 0
+PROF weather_sept_85_srt pair or br 3.47 n 0 check 0
+PROF weather_sept_85_srt pair or ra 1346.27 n 359 check 4093836
+PROF weather_sept_85_srt pair or rb 4.00 n 0 check 0
+PROF weather_sept_85_srt pair or rr 385.84 n 534 check 13328108
+PROF weather_sept_85_srt pair xor aa 97.00 n 319 check 56824
+PROF weather_sept_85_srt pair xor ab 3.98 n 0 check 0
+PROF weather_sept_85_srt pair xor ar 1304.17 n 319 check 3638166
+PROF weather_sept_85_srt pair xor ba 4.17 n 0 check 0
+PROF weather_sept_85_srt pair xor bb 3.91 n 0 check 0
+PROF weather_sept_85_srt pair xor br 3.89 n 0 check 0
+PROF weather_sept_85_srt pair xor ra 1395.31 n 359 check 4090089
+PROF weather_sept_85_srt pair xor rb 3.92 n 0 check 0
+PROF weather_sept_85_srt pair xor rr 1256.92 n 534 check 12301916
+PROF weather_sept_85_srt pair andnot aa 45.04 n 319 check 26023
+PROF weather_sept_85_srt pair andnot ab 3.97 n 0 check 0
+PROF weather_sept_85_srt pair andnot ar 261.14 n 319 check 21782
+PROF weather_sept_85_srt pair andnot ba 4.12 n 0 check 0
+PROF weather_sept_85_srt pair andnot bb 3.85 n 0 check 0
+PROF weather_sept_85_srt pair andnot br 3.96 n 0 check 0
+PROF weather_sept_85_srt pair andnot ra 1237.54 n 359 check 4061408
+PROF weather_sept_85_srt pair andnot rb 4.00 n 0 check 0
+PROF weather_sept_85_srt pair andnot rr 442.62 n 534 check 5372389
+PROF weather_sept_85_srt decode and - 0.02 n 0 check 0
+PROF weather_sept_85_srt decode or - 0.02 n 0 check 0
+PROF weather_sept_85_srt decode xor - 0.02 n 0 check 0
+PROF weather_sept_85_srt decode andnot - 0.02 n 0 check 0
+PROF weather_sept_85_srt alloc bb 0.03 n 0 check 0
+PAIRS weather_sept_85_srt 1531 matched, 1254 lone, 0 bb, of 199 bitmap pairs
+PROF wikileaks-noquotes op and 173.55 n 0 check 180
+PROF wikileaks-noquotes op or 464.02 n 0 check 545366
+PROF wikileaks-noquotes op xor 819.62 n 0 check 545186
+PROF wikileaks-noquotes op andnot 375.84 n 0 check 275078
+PROF wikileaks-noquotes walk - 1.95 n 0 check 907
+PROF wikileaks-noquotes copy and array 1.06 n 0 check 0
+PROF wikileaks-noquotes copy and bitset 1.06 n 0 check 0
+PROF wikileaks-noquotes copy and run 1.06 n 0 check 0
+PROF wikileaks-noquotes copy or array 6.56 n 204 check 2437
+PROF wikileaks-noquotes copy or bitset 2.91 n 0 check 0
+PROF wikileaks-noquotes copy or run 79.89 n 1743 check 290299
+PROF wikileaks-noquotes copy xor array 6.94 n 204 check 2437
+PROF wikileaks-noquotes copy xor bitset 2.81 n 0 check 0
+PROF wikileaks-noquotes copy xor run 83.46 n 1743 check 290299
+PROF wikileaks-noquotes copy andnot array 4.31 n 103 check 1573
+PROF wikileaks-noquotes copy andnot bitset 2.14 n 0 check 0
+PROF wikileaks-noquotes copy andnot run 50.75 n 877 check 138027
+PROF wikileaks-noquotes pair and aa 2.35 n 5 check 0
+PROF wikileaks-noquotes pair and ab 1.92 n 0 check 0
+PROF wikileaks-noquotes pair and ar 41.81 n 90 check 5
+PROF wikileaks-noquotes pair and ba 2.14 n 0 check 0
+PROF wikileaks-noquotes pair and bb 1.90 n 0 check 0
+PROF wikileaks-noquotes pair and br 1.91 n 0 check 0
+PROF wikileaks-noquotes pair and ra 16.98 n 93 check 4
+PROF wikileaks-noquotes pair and rb 1.88 n 0 check 0
+PROF wikileaks-noquotes pair and rr 86.10 n 719 check 171
+PROF wikileaks-noquotes pair or aa 2.19 n 5 check 233
+PROF wikileaks-noquotes pair or ab 1.89 n 0 check 0
+PROF wikileaks-noquotes pair or ar 76.30 n 90 check 19783
+PROF wikileaks-noquotes pair or ba 2.11 n 0 check 0
+PROF wikileaks-noquotes pair or bb 2.04 n 0 check 0
+PROF wikileaks-noquotes pair or br 2.04 n 0 check 0
+PROF wikileaks-noquotes pair or ra 40.60 n 93 check 15467
+PROF wikileaks-noquotes pair or rb 1.87 n 0 check 0
+PROF wikileaks-noquotes pair or rr 169.74 n 719 check 217147
+PROF wikileaks-noquotes pair xor aa 2.18 n 5 check 233
+PROF wikileaks-noquotes pair xor ab 1.88 n 0 check 0
+PROF wikileaks-noquotes pair xor ar 76.07 n 90 check 19778
+PROF wikileaks-noquotes pair xor ba 1.84 n 0 check 0
+PROF wikileaks-noquotes pair xor bb 1.83 n 0 check 0
+PROF wikileaks-noquotes pair xor br 1.84 n 0 check 0
+PROF wikileaks-noquotes pair xor ra 40.05 n 93 check 15463
+PROF wikileaks-noquotes pair xor rb 1.86 n 0 check 0
+PROF wikileaks-noquotes pair xor rr 519.39 n 719 check 216976
+PROF wikileaks-noquotes pair andnot aa 2.04 n 5 check 8
+PROF wikileaks-noquotes pair andnot ab 2.01 n 0 check 0
+PROF wikileaks-noquotes pair andnot ar 53.84 n 90 check 4788
+PROF wikileaks-noquotes pair andnot ba 1.89 n 0 check 0
+PROF wikileaks-noquotes pair andnot bb 1.87 n 0 check 0
+PROF wikileaks-noquotes pair andnot br 1.88 n 0 check 0
+PROF wikileaks-noquotes pair andnot ra 41.66 n 93 check 10179
+PROF wikileaks-noquotes pair andnot rb 1.91 n 0 check 0
+PROF wikileaks-noquotes pair andnot rr 179.92 n 719 check 120503
+PROF wikileaks-noquotes decode and - 0.02 n 0 check 0
+PROF wikileaks-noquotes decode or - 0.02 n 0 check 0
+PROF wikileaks-noquotes decode xor - 0.02 n 0 check 0
+PROF wikileaks-noquotes decode andnot - 0.02 n 0 check 0
+PROF wikileaks-noquotes alloc bb 0.03 n 0 check 0
+PAIRS wikileaks-noquotes 907 matched, 1947 lone, 0 bb, of 199 bitmap pairs
+PROF wikileaks-noquotes_srt op and 40.73 n 0 check 148
+PROF wikileaks-noquotes_srt op or 195.36 n 0 check 571589
+PROF wikileaks-noquotes_srt op xor 278.18 n 0 check 571441
+PROF wikileaks-noquotes_srt op andnot 119.86 n 0 check 284030
+PROF wikileaks-noquotes_srt walk - 1.68 n 0 check 608
+PROF wikileaks-noquotes_srt copy and array 1.09 n 0 check 0
+PROF wikileaks-noquotes_srt copy and bitset 1.08 n 0 check 0
+PROF wikileaks-noquotes_srt copy and run 1.08 n 0 check 0
+PROF wikileaks-noquotes_srt copy or array 8.67 n 209 check 9631
+PROF wikileaks-noquotes_srt copy or bitset 2.77 n 0 check 0
+PROF wikileaks-noquotes_srt copy or run 38.47 n 1723 check 322477
+PROF wikileaks-noquotes_srt copy xor array 8.25 n 209 check 9631
+PROF wikileaks-noquotes_srt copy xor bitset 2.64 n 0 check 0
+PROF wikileaks-noquotes_srt copy xor run 36.54 n 1723 check 322477
+PROF wikileaks-noquotes_srt copy andnot array 5.12 n 100 check 5272
+PROF wikileaks-noquotes_srt copy andnot bitset 2.07 n 0 check 0
+PROF wikileaks-noquotes_srt copy andnot run 20.24 n 866 check 176169
+PROF wikileaks-noquotes_srt pair and aa 1.44 n 4 check 0
+PROF wikileaks-noquotes_srt pair and ab 1.28 n 0 check 0
+PROF wikileaks-noquotes_srt pair and ar 11.24 n 73 check 1
+PROF wikileaks-noquotes_srt pair and ba 1.29 n 0 check 0
+PROF wikileaks-noquotes_srt pair and bb 1.27 n 0 check 0
+PROF wikileaks-noquotes_srt pair and br 1.28 n 0 check 0
+PROF wikileaks-noquotes_srt pair and ra 15.05 n 64 check 5
+PROF wikileaks-noquotes_srt pair and rb 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair and rr 12.88 n 467 check 142
+PROF wikileaks-noquotes_srt pair or aa 1.36 n 4 check 70
+PROF wikileaks-noquotes_srt pair or ab 1.32 n 0 check 0
+PROF wikileaks-noquotes_srt pair or ar 45.05 n 73 check 7070
+PROF wikileaks-noquotes_srt pair or ba 1.32 n 0 check 0
+PROF wikileaks-noquotes_srt pair or bb 1.29 n 0 check 0
+PROF wikileaks-noquotes_srt pair or br 1.28 n 0 check 0
+PROF wikileaks-noquotes_srt pair or ra 15.02 n 64 check 9104
+PROF wikileaks-noquotes_srt pair or rb 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair or rr 31.41 n 467 check 223237
+PROF wikileaks-noquotes_srt pair xor aa 1.39 n 4 check 70
+PROF wikileaks-noquotes_srt pair xor ab 1.34 n 0 check 0
+PROF wikileaks-noquotes_srt pair xor ar 51.24 n 73 check 7069
+PROF wikileaks-noquotes_srt pair xor ba 1.31 n 0 check 0
+PROF wikileaks-noquotes_srt pair xor bb 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair xor br 1.29 n 0 check 0
+PROF wikileaks-noquotes_srt pair xor ra 14.53 n 64 check 9099
+PROF wikileaks-noquotes_srt pair xor rb 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair xor rr 93.37 n 467 check 223095
+PROF wikileaks-noquotes_srt pair andnot aa 2.17 n 4 check 9
+PROF wikileaks-noquotes_srt pair andnot ab 1.93 n 0 check 0
+PROF wikileaks-noquotes_srt pair andnot ar 13.36 n 73 check 4070
+PROF wikileaks-noquotes_srt pair andnot ba 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair andnot bb 1.31 n 0 check 0
+PROF wikileaks-noquotes_srt pair andnot br 1.30 n 0 check 0
+PROF wikileaks-noquotes_srt pair andnot ra 17.91 n 64 check 4172
+PROF wikileaks-noquotes_srt pair andnot rb 1.31 n 0 check 0
+PROF wikileaks-noquotes_srt pair andnot rr 27.20 n 467 check 94338
+PROF wikileaks-noquotes_srt decode and - 0.02 n 0 check 0
+PROF wikileaks-noquotes_srt decode or - 0.02 n 0 check 0
+PROF wikileaks-noquotes_srt decode xor - 0.02 n 0 check 0
+PROF wikileaks-noquotes_srt decode andnot - 0.02 n 0 check 0
+PROF wikileaks-noquotes_srt alloc bb 0.02 n 0 check 0
+PAIRS wikileaks-noquotes_srt 608 matched, 1932 lone, 0 bb, of 199 bitmap pairs

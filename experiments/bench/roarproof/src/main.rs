@@ -426,6 +426,222 @@ fn profile_pairs(path: &str, reps: usize) {
     println!("PAIRS {} {} matched of {} bitmap pairs", name, pairs.len(), b.len() - 1);
 }
 
+/// A container's kind as the harness can see it: 0 array, 1 bitset, 2 runs.
+fn kind_of(c: &roarproof::container::Container) -> usize {
+    if c.is_run() {
+        2
+    } else if c.len() > 4096 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Task 06g's profile of the successive workload (not part of the protocol):
+/// where `and`, `or`, `xor` and `andnot` spend their time. Each line is the
+/// median of `reps` passes, in µs per pass over all successive pairs:
+///   op OP: the whole operation, as `successive` times it;
+///   walk: the walk over the keys alone;
+///   copy OP K: `Container::copy` of every container that OP copies whole
+///     (its key is on one side only), K = array, bitset or run;
+///   pair OP KK: the `Container` op on the matched pairs of kinds KK
+///     (a array, b bitset, r run), with each result's `len`;
+///   decode OP: `BitsetStore::to_array` of the results of OP on bitset x
+///     bitset pairs that leave at most 4,096 values, built beforehand;
+///   alloc bb: `BitsetStore::new()` once per bitset x bitset pair.
+fn profile_ops(path: &str, reps: usize) {
+    use roarproof::bitset::BitsetStore;
+    use roarproof::container::Container;
+    let sets = load_sets(path);
+    let b = build_all(&sets);
+    let mut keys: Vec<Vec<u16>> = Vec::new();
+    let mut conts: Vec<Vec<Container>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let ids = &sets[s];
+        let mut ks: Vec<u16> = Vec::new();
+        let mut cs: Vec<Container> = Vec::new();
+        let mut i = 0;
+        while i < ids.len() {
+            let k = (ids[i] >> 16) as u16;
+            let mut c = Container::new();
+            while i < ids.len() && (ids[i] >> 16) as u16 == k {
+                c.insert((ids[i] & 0xffff) as u16);
+                i += 1;
+            }
+            ks.push(k);
+            cs.push(c.optimize());
+        }
+        keys.push(ks);
+        conts.push(cs);
+        s += 1;
+    }
+    // Matched pairs (bitmap, i, j); unmatched (bitmap, index, left side?).
+    let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+    let mut lone: Vec<(usize, usize, bool)> = Vec::new();
+    let mut s = 0;
+    while s + 1 < keys.len() {
+        let (x, y) = (&keys[s], &keys[s + 1]);
+        let (mut i, mut j) = (0, 0);
+        while i < x.len() || j < y.len() {
+            if j == y.len() || (i < x.len() && x[i] < y[j]) {
+                lone.push((s, i, true));
+                i += 1;
+            } else if i == x.len() || y[j] < x[i] {
+                lone.push((s + 1, j, false));
+                j += 1;
+            } else {
+                pairs.push((s, i, j));
+                i += 1;
+                j += 1;
+            }
+        }
+        s += 1;
+    }
+    let opnames = ["and", "or", "xor", "andnot"];
+    let kn = ["a", "b", "r"];
+    let kname = ["array", "bitset", "run"];
+    // Results of bb pairs with at most 4,096 values, as bitset stores.
+    let mut small: Vec<Vec<BitsetStore>> = Vec::new();
+    let mut nbb = 0;
+    let mut o = 0;
+    while o < 4 {
+        let mut v: Vec<BitsetStore> = Vec::new();
+        let mut p = 0;
+        while p < pairs.len() {
+            let (s, i, j) = pairs[p];
+            let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+            if kind_of(x) == 1 && kind_of(y) == 1 {
+                if o == 0 {
+                    nbb += 1;
+                }
+                let z = if o == 0 { x.and(y) } else if o == 1 { x.or(y) } else if o == 2 { x.xor(y) } else { x.andnot(y) };
+                if z.len() <= 4096 {
+                    let mut bs = BitsetStore::new();
+                    let vals = z.to_vec();
+                    let mut k = 0;
+                    while k < vals.len() {
+                        bs.insert(vals[k]);
+                        k += 1;
+                    }
+                    v.push(bs);
+                }
+            }
+            p += 1;
+        }
+        small.push(v);
+        o += 1;
+    }
+    let name = base_name(path);
+    // Parts: 0..4 ops, 4 walk, 5..17 copies (4 ops x 3 kinds), 17..53 pairs
+    // (4 ops x 9 classes), 53..57 decode, 57 alloc.
+    let mut part = 0;
+    while part < 58 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check: u64 = 0;
+        let mut items: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut n: u64 = 0;
+            if part < 4 {
+                let mut i = 0;
+                while i + 1 < b.len() {
+                    let x = if part == 0 { b[i].and(&b[i + 1]) } else { apply(part + 1, &b[i], &b[i + 1]) };
+                    c += x.len();
+                    i += 1;
+                }
+            } else if part == 4 {
+                let mut s = 0;
+                while s + 1 < keys.len() {
+                    let (x, y) = (&keys[s], &keys[s + 1]);
+                    let (mut i, mut j) = (0, 0);
+                    while i < x.len() && j < y.len() {
+                        if x[i] < y[j] {
+                            i += 1;
+                        } else if y[j] < x[i] {
+                            j += 1;
+                        } else {
+                            c += 1;
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                    s += 1;
+                }
+            } else if part < 17 {
+                let op = (part - 5) / 3;
+                let k = (part - 5) % 3;
+                let mut p = 0;
+                while p < lone.len() {
+                    let (s, i, left) = lone[p];
+                    let wanted = op == 1 || op == 2 || (op == 3 && left);
+                    if wanted && kind_of(&conts[s][i]) == k {
+                        c += conts[s][i].copy().len() as u64;
+                        n += 1;
+                    }
+                    p += 1;
+                }
+            } else if part < 53 {
+                let op = (part - 17) / 9;
+                let cls = (part - 17) % 9;
+                let mut p = 0;
+                while p < pairs.len() {
+                    let (s, i, j) = pairs[p];
+                    let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+                    if kind_of(x) * 3 + kind_of(y) == cls {
+                        let z = if op == 0 { x.and(y) } else if op == 1 { x.or(y) } else if op == 2 { x.xor(y) } else { x.andnot(y) };
+                        c += z.len() as u64;
+                        n += 1;
+                    }
+                    p += 1;
+                }
+            } else if part < 57 {
+                let v = &small[part - 53];
+                let mut k = 0;
+                while k < v.len() {
+                    c += v[k].to_array().len() as u64;
+                    n += 1;
+                    k += 1;
+                }
+            } else {
+                let mut k = 0;
+                while k < nbb {
+                    c += BitsetStore::new().len() as u64;
+                    n += 1;
+                    k += 1;
+                }
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            items = n;
+            r += 1;
+        }
+        t.sort();
+        let label = if part < 4 {
+            format!("op {}", opnames[part])
+        } else if part == 4 {
+            "walk -".to_string()
+        } else if part < 17 {
+            format!("copy {} {}", opnames[(part - 5) / 3], kname[(part - 5) % 3])
+        } else if part < 53 {
+            let cls = (part - 17) % 9;
+            format!("pair {} {}{}", opnames[(part - 17) / 9], kn[cls / 3], kn[cls % 3])
+        } else if part < 57 {
+            format!("decode {} -", opnames[part - 53])
+        } else {
+            "alloc bb".to_string()
+        };
+        println!("PROF {} {} {:.2} n {} check {}", name, label, t[t.len() / 2] as f64 / 1000.0, items, check);
+        part += 1;
+    }
+    println!("PAIRS {} {} matched, {} lone, {} bb, of {} bitmap pairs", name, pairs.len(), lone.len(), nbb, b.len() - 1);
+}
+
 // Candidate kernels for task 06e, written here in the Rust dialect (with its
 // checks) to compare shapes before proving one. Not roarproof's code.
 fn k_merge(a: &[u16], b: &[u16]) -> u64 {
@@ -2067,6 +2283,12 @@ fn main() {
         let mut i = 2;
         while i < n {
             profile_pairs(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "profile-ops" {
+        let mut i = 2;
+        while i < n {
+            profile_ops(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "kernels" {
