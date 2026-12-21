@@ -545,6 +545,22 @@ impl RoaringBitmap {
         out
     }
 
+    /// The largest value, if there is one: the last in ascending order, from
+    /// the last container (task 06g).
+    pub fn max(&self) -> Option<u32>
+        ensures {
+            result ≡ get_elem? (specs.bitmap_values self.now) (length (specs.bitmap_values self.now) - 1)
+        }
+    {
+        let n = self.entries.len();
+        if n == 0 {
+            return None;
+        }
+        let e = &self.entries[n - 1];
+        let m = e.1.max_value();
+        Some((e.0 as u32) * 65536 + (m as u32))
+    }
+
     /// Appends to `out` what `serialize` returns, so that a caller with its
     /// own buffer needs no second one and no copy (task 06g).
     pub fn serialize_into(&self, out: &mut Vec<u8>)

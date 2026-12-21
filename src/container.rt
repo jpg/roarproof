@@ -13,6 +13,7 @@ use crate::run::RunStore;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count, size_of };
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, Fits, norm_read };
+ghost { from native.List use get_elem? };
 
 use crate::serial::{count_bits, is_ascending, read_pairs, read_u16, read_u16s, read_u64s, runs_check};
 
@@ -81,6 +82,18 @@ impl Container {
             Store::Array(a) => a.len(),
             Store::Bitset(b) => b.len(),
             Store::Run(r) => r.len(),
+        }
+    }
+
+    /// The largest value (task 06g).
+    pub fn max_value(&self) -> u16
+        requires { 0 < length (specs.values self.now) }
+        ensures { get_elem? (specs.values self.now) (length (specs.values self.now) - 1) ≡ Some result }
+    {
+        match &self.store {
+            Store::Array(a) => a.max_value(),
+            Store::Bitset(b) => b.max_value(),
+            Store::Run(r) => r.max_value(),
         }
     }
 

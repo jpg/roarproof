@@ -66,6 +66,15 @@ impl ArrayStore {
         self.vals.len()
     }
 
+    /// The last value, the largest (task 06g).
+    #[total]
+    pub fn max_value(&self) -> u16
+        requires { 0 < length (specs.values self.now) }
+        ensures { get_elem? (specs.values self.now) (length (specs.values self.now) - 1) ≡ Some result }
+    {
+        self.vals[self.vals.len() - 1]
+    }
+
     /// Where `x` is (`Ok`), or where it would go (`Err`), by a binary search:
     /// the values before `lo` are below `x`, and those from `hi` on are above it.
     #[total]

@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g part 5: the largest value (`RoaringBitmap::max`, and
+-- `max_value` on a container and its stores): the last value, as the
+-- values are ascending. A list whose last value is `x` is its values before
+-- it, then `x` (`split_last`), and the last of the bitmap's values is the
+-- last of its last container's, under that container's key.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Max ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], length, refl, take, ℕ, ⊤, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use
+    Bitmap, Container, ContainersOk, RunsOk, bitmap_values, combine, interval, runs_values, shift, values
+from Rattle.roarproof.specs.Lemmas.Bitmap use shift_append, values_append
+from Rattle.roarproof.specs.Lemmas.Decode use none_some, some_inj
+from Rattle.roarproof.specs.Lemmas.Normalize use interval_append
+from Rattle.roarproof.specs.Lemmas.Runs use runs_values_append
+from native.List use get_elem?, length-append, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.roarproof.crate.needs use
+    run-impl-RunStore-max_value-overflow_add-result-goal, run-impl-RunStore-max_value-returns-goal,
+    bitmap-impl-RoaringBitmap-max-max_value-m-requires-goal, bitmap-impl-RoaringBitmap-max-returns-goal
+
+at_snoc : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ Some x
+at_snoc [] x = refl
+at_snoc (y ∷ ys) x = at_snoc ys x
+
+pub last_snoc : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length (xs ++ [ x ]) - 1) ≡ Some x
+last_snoc xs x =
+    let l = length-append xs [ x ] in
+    let e : length (xs ++ [ x ]) - 1 ≡ length xs = omega only (l) in
+    ap (get_elem? (xs ++ [ x ])) e ∙ at_snoc xs x
+
+pub split_last : {A : Type 0} (xs : List A) (x : A) → get_elem? xs (length xs - 1) ≡ Some x → 0 < length xs
+    → xs ≡ take (length xs - 1) xs ++ [ x ]
+split_last xs x g pos =
+    let e : length xs ≡ length xs - 1 + 1 = omega only (pos) in
+    sym (take_of_length-le xs {i = length xs} (omega)) ∙ ap (λ k. take k xs) e ∙ take_next xs (length xs - 1) g
+
+-- Each run of good runs ends below 65,536.
+runs_end : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs i ≡ Some r → r.0 + r.1 < 65536
+runs_end [] i r h g = absurd (none_some r g)
+runs_end (q ∷ rest) zero r h g = let e : q ≡ r = some_inj q r g in subst (λ z. z.0 + z.1 < 65536) e h.0
+runs_end (q ∷ rest) (suc i) r h g = runs_end rest i r h.2 g
+
+runs_some : (rs : List (ℕ × ℕ)) → 0 < length (runs_values rs) → 0 < length rs
+runs_some [] h = absurd (omega only (h))
+runs_some (r ∷ rest) h = omega
+
+run_last : (R : List (ℕ × ℕ)) (r : ℕ × ℕ) → 0 < length R → get_elem? R (length R - 1) ≡ Some r
+    → get_elem? (runs_values R) (length (runs_values R) - 1) ≡ Some (r.0 + r.1)
+run_last R r pos g =
+    let I = take (length R - 1) R in
+    let sp = split_last R r g pos in
+    let one : interval r.0 (suc r.1) ≡ interval r.0 r.1 ++ [ r.0 + r.1 ] =
+        ap (interval r.0) (let e : suc r.1 ≡ r.1 + 1 = omega in e) ∙ interval_append r.0 r.1 1 in
+    let vs : runs_values R ≡ (runs_values I ++ interval r.0 r.1) ++ [ r.0 + r.1 ] =
+        ap runs_values sp ∙ runs_values_append I [ r ]
+        ∙ ap (λ l. runs_values I ++ l) (append-nil (interval r.0 (suc r.1)) ∙ one)
+        ∙ sym (append_assoc (runs_values I) (interval r.0 r.1) [ r.0 + r.1 ]) in
+    subst (λ l. get_elem? l (length l - 1) ≡ Some (r.0 + r.1)) (sym vs)
+      (last_snoc (runs_values I ++ interval r.0 r.1) (r.0 + r.1))
+
+pub run-impl-RunStore-max_value-overflow_add-result {𝓁} : run-impl-RunStore-max_value-overflow_add-result-goal {𝓁}
+run-impl-RunStore-max_value-overflow_add-result known =
+    let R = known.fields_of-self.runs in
+    let g : get_elem? R (known.len.result - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-s.ensures.value) in
+    runs_end R (known.len.result - 1) known.element-value.value known.invariant_of-self.ok g
+
+pub run-impl-RunStore-max_value-returns {𝓁} : run-impl-RunStore-max_value-returns-goal {𝓁}
+run-impl-RunStore-max_value-returns known =
+    let R = known.fields_of-self.runs in
+    let r = known.element-value.value in
+    let vs : values known.args.self.now ≡ runs_values R = ap values known.fields_of-self.is in
+    let pos : 0 < length R = runs_some R (subst (λ l. 0 < length l) vs known.requires) in
+    let g : get_elem? R (length R - 1) ≡ Some r =
+        grind only (known.element-value.is, known.deref-s.ensures.value, known.len.ensures.value) in
+    subst (λ l. get_elem? l (length l - 1) ≡ Some (r.0 + r.1)) (sym vs) (run_last R r pos g)
+
+-- No container of a good bitmap is empty.
+nonempty_at : (E : Bitmap) (i : ℕ) (e : ℕ × Container) → ContainersOk E → get_elem? E i ≡ Some e
+    → 0 < length (values e.1)
+nonempty_at [] i e h g = absurd (none_some e g)
+nonempty_at (q ∷ rest) zero e h g = let x : q ≡ e = some_inj q e g in subst (λ z. 0 < length (values z.1)) x h.1
+nonempty_at (q ∷ rest) (suc i) e h g = nonempty_at rest i e h.2 g
+
+bitmap_last : (E : Bitmap) (e : ℕ × Container) (m : ℕ) → 0 < length E → get_elem? E (length E - 1) ≡ Some e
+    → 0 < length (values e.1) → get_elem? (values e.1) (length (values e.1) - 1) ≡ Some m
+    → get_elem? (bitmap_values E) (length (bitmap_values E) - 1) ≡ Some (combine e.0 m)
+bitmap_last E e m pos g posm gm =
+    let I = take (length E - 1) E in
+    let vs = values e.1 in
+    let P = take (length vs - 1) vs in
+    let sp = split_last E e g pos in
+    let vsp = split_last vs m gm posm in
+    let whole : bitmap_values E ≡ (bitmap_values I ++ shift e.0 P) ++ [ combine e.0 m ] =
+        ap bitmap_values sp ∙ values_append I [ e ]
+        ∙ ap (λ l. bitmap_values I ++ l)
+            (append-nil (shift e.0 vs) ∙ ap (shift e.0) vsp ∙ shift_append e.0 P [ m ])
+        ∙ sym (append_assoc (bitmap_values I) (shift e.0 P) [ combine e.0 m ]) in
+    subst (λ l. get_elem? l (length l - 1) ≡ Some (combine e.0 m)) (sym whole)
+      (last_snoc (bitmap_values I ++ shift e.0 P) (combine e.0 m))
+
+pub bitmap-impl-RoaringBitmap-max-max_value-m-requires {𝓁} : bitmap-impl-RoaringBitmap-max-max_value-m-requires-goal {𝓁}
+bitmap-impl-RoaringBitmap-max-max_value-m-requires known =
+    let E = known.fields_of-self.entries in
+    let g : get_elem? E (known.len-n.result - 1) ≡ Some known.element-value.value =
+        grind only (known.element-value.is, known.deref-e.ensures.value) in
+    nonempty_at E (known.len-n.result - 1) known.element-value.value known.invariant_of-self.ok.2 g
+
+pub bitmap-impl-RoaringBitmap-max-returns {𝓁} : bitmap-impl-RoaringBitmap-max-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-max-returns known =
+    let E = known.fields_of-self.entries in
+    let e = known.element-value.value in
+    let n = known.len-n.result in
+    let ln : n ≡ length E = known.len-n.ensures.value in
+    let pos : 0 < length E = omega only (ln, known.if-n-eq0.is) in
+    let g : get_elem? E (length E - 1) ≡ Some e =
+        grind only (known.element-value.is, known.deref-e.ensures.value, ln) in
+    let posm : 0 < length (values e.1) = nonempty_at E (length E - 1) e known.invariant_of-self.ok.2 g in
+    let bv : bitmap_values known.args.self.now ≡ bitmap_values E = ap bitmap_values known.fields_of-self.is in
+    sym (subst (λ l. get_elem? l (length l - 1) ≡ Some (combine e.0 known.max_value-m.result)) (sym bv)
+      (bitmap_last E e known.max_value-m.result pos g posm known.max_value-m.ensures.value))

@@ -419,6 +419,10 @@ pub from Rattle.roarproof.crate.proofs.WriteBlocks use
     serial-put_u64s-returns
 pub mod Saving
 pub from Rattle.roarproof.crate.proofs.Saving use bitmap-impl-RoaringBitmap-serialize_into-returns
+pub mod Max
+pub from Rattle.roarproof.crate.proofs.Max use
+    run-impl-RunStore-max_value-overflow_add-result, run-impl-RunStore-max_value-returns,
+    bitmap-impl-RoaringBitmap-max-max_value-m-requires, bitmap-impl-RoaringBitmap-max-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

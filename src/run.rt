@@ -61,6 +61,16 @@ impl RunStore {
         self.runs.len()
     }
 
+    /// The end of the last run, the largest value (task 06g).
+    #[total]
+    pub fn max_value(&self) -> u16
+        requires { 0 < length (specs.values self.now) }
+        ensures { get_elem? (specs.values self.now) (length (specs.values self.now) - 1) ≡ Some result }
+    {
+        let (s, l) = self.runs[self.runs.len() - 1];
+        s + l
+    }
+
     #[total]
     pub fn len(&self) -> usize
         ensures { result ≡ length (specs.values self.now) }
