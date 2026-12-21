@@ -32,6 +32,14 @@ rattle_binary(
     ],
 ) for variant in ["default", "avx2"]]
 
+# compare_steps OLD.txt NEW.txt LIB.txt...: before and after a step.
+cc_binary(
+    name = "compare_steps",
+    srcs = ["c/compare.c"],
+    copts = ["-O2"],
+    linkopts = ["-lm"],
+)
+
 # tabulate_mixed OURS.txt THEIRS.txt: the tables of the report's part 1.
 cc_binary(
     name = "tabulate_mixed",

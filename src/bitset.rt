@@ -211,25 +211,27 @@ impl BitsetStore {
         }
     }
 
-    /// The values, in order, word by word: each word is halved until no set
-    /// bit is left, so an empty word costs one test.
+    /// The values, in order, word by word: in each word, the lowest set bit
+    /// is found by `trailing_zeros` and shifted out with the zeros below it,
+    /// until no set bit is left. So a word costs one step per value, and an
+    /// empty word one test.
     pub(crate) fn to_vec(&self) -> Vec<u16>
         ensures { result ≡ specs.values self.now }
         ensures sorted { specs.Ascending result }
     {
         let mut out = Vec::new();
+        out.reserve_exact(self.count as usize);
         // Reading a field lets the proof see the store's invariant.
         let _ = self.words.len();
         let mut i: usize = 0;
         while i < 1024 {
             let mut w = self.words[i];
             let mut b: u32 = 0;
-            while b < 64 && w != 0 {
-                if w % 2 == 1 {
-                    out.push((i as u32 * 64 + b) as u16);
-                }
-                w = w / 2;
-                b += 1;
+            while w != 0 {
+                let t = w.trailing_zeros();
+                out.push((i as u32 * 64 + b + t) as u16);
+                w = (w >> t) >> 1;
+                b += t + 1;
             }
             i += 1;
         }

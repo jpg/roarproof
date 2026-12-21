@@ -1,0 +1,65 @@
+| Data set | op | before | after | after ÷ before | fastest library | after ÷ fastest |
+|---|---|---|---|---|---|---|
+| census-income | and | 3756.1 | 2820.7 | 0.75 | 627.2 (croaring-default) | 4.50 |
+| census-income | and_count | 1967.0 | 1991.2 | 1.01 | 472.5 (croaring-avx2-v3) | 4.21 |
+| census-income | or | 2902.3 | 2912.5 | 1.00 | 738.1 (croaring-default-v3) | 3.95 |
+| census-income | xor | 3030.2 | 2847.7 | 0.94 | 1017.1 (croaring-default-v3) | 2.80 |
+| census-income | andnot | 4871.5 | 3239.3 | 0.66 | 792.6 (croaring-default) | 4.09 |
+| census-income_srt | and | 1237.3 | 1169.4 | 0.95 | 437.8 (croaring-avx2-v3) | 2.67 |
+| census-income_srt | and_count | 441.6 | 453.3 | 1.03 | 341.7 (croaring-avx2-v3) | 1.33 |
+| census-income_srt | or | 2542.4 | 2129.6 | 0.84 | 846.4 (croaring-default) | 2.52 |
+| census-income_srt | xor | 3061.9 | 2574.9 | 0.84 | 871.2 (croaring-avx2-v3) | 2.96 |
+| census-income_srt | andnot | 2004.8 | 1742.8 | 0.87 | 612.1 (croaring-avx2) | 2.85 |
+| census1881 | and | 26.1 | 22.9 | 0.87 | 11.3 (croaring-avx2-v3) | 2.02 |
+| census1881 | and_count | 12.3 | 11.2 | 0.91 | 2.4 (croaring-avx2-v3) | 4.70 |
+| census1881 | or | 430.0 | 424.7 | 0.99 | 578.4 (roaring-rs-v3) | 0.73 |
+| census1881 | xor | 425.4 | 419.1 | 0.99 | 562.0 (roaring-rs-v3) | 0.75 |
+| census1881 | andnot | 239.2 | 239.2 | 1.00 | 197.9 (roaring-rs-v3) | 1.21 |
+| census1881_srt | and | 16.3 | 15.5 | 0.95 | 24.5 (croaring-avx2-v3) | 0.63 |
+| census1881_srt | and_count | 11.7 | 11.7 | 1.00 | 5.9 (croaring-avx2) | 1.97 |
+| census1881_srt | or | 201.6 | 199.0 | 0.99 | 261.8 (croaring-avx2) | 0.76 |
+| census1881_srt | xor | 198.1 | 206.4 | 1.04 | 267.1 (croaring-avx2-v3) | 0.77 |
+| census1881_srt | andnot | 104.3 | 101.0 | 0.97 | 142.1 (roaring-rs-v3) | 0.71 |
+| dimension_003 | and | 190.8 | 190.9 | 1.00 | 326.2 (roaring-rs) | 0.59 |
+| dimension_003 | and_count | 140.8 | 138.4 | 0.98 | 153.7 (croaring-avx2) | 0.90 |
+| dimension_003 | or | 1001.2 | 1011.0 | 1.01 | 1240.8 (roaring-rs) | 0.81 |
+| dimension_003 | xor | 1054.3 | 1031.2 | 0.98 | 1246.7 (roaring-rs-v3) | 0.83 |
+| dimension_003 | andnot | 693.9 | 686.6 | 0.99 | 930.2 (roaring-rs-v3) | 0.74 |
+| dimension_008 | and | 205.2 | 205.9 | 1.00 | 352.2 (roaring-rs-v3) | 0.58 |
+| dimension_008 | and_count | 87.3 | 81.8 | 0.94 | 107.5 (croaring-avx2) | 0.76 |
+| dimension_008 | or | 736.2 | 760.1 | 1.03 | 546.1 (roaring-rs) | 1.39 |
+| dimension_008 | xor | 830.7 | 873.8 | 1.05 | 651.0 (roaring-rs) | 1.34 |
+| dimension_008 | andnot | 520.0 | 528.7 | 1.02 | 441.8 (roaring-rs) | 1.20 |
+| dimension_033 | and | 59.7 | 60.3 | 1.01 | 88.6 (roaring-rs-v3) | 0.68 |
+| dimension_033 | and_count | 39.9 | 51.1 | 1.28 | 57.0 (croaring-default-v3) | 0.90 |
+| dimension_033 | or | 321.8 | 314.3 | 0.98 | 271.3 (croaring-avx2) | 1.16 |
+| dimension_033 | xor | 534.4 | 512.9 | 0.96 | 292.6 (croaring-avx2-v3) | 1.75 |
+| dimension_033 | andnot | 228.9 | 214.9 | 0.94 | 223.1 (croaring-avx2-v3) | 0.96 |
+| uscensus2000 | and | 8.6 | 8.8 | 1.03 | 9.0 (croaring-avx2) | 0.98 |
+| uscensus2000 | and_count | 8.2 | 8.1 | 0.99 | 2.3 (croaring-default-v3) | 3.54 |
+| uscensus2000 | or | 93.9 | 97.0 | 1.03 | 201.3 (roaring-rs-v3) | 0.48 |
+| uscensus2000 | xor | 95.2 | 95.4 | 1.00 | 201.4 (roaring-rs) | 0.47 |
+| uscensus2000 | andnot | 46.0 | 50.3 | 1.09 | 103.9 (roaring-rs) | 0.48 |
+| weather_sept_85 | and | 9144.1 | 7886.5 | 0.86 | 2093.2 (croaring-default-v3) | 3.77 |
+| weather_sept_85 | and_count | 7072.9 | 7049.7 | 1.00 | 1794.7 (croaring-default-v3) | 3.93 |
+| weather_sept_85 | or | 9291.7 | 9777.9 | 1.05 | 2695.2 (croaring-default) | 3.63 |
+| weather_sept_85 | xor | 9203.9 | 9329.8 | 1.01 | 3709.1 (croaring-default-v3) | 2.52 |
+| weather_sept_85 | andnot | 11212.2 | 9920.8 | 0.88 | 2463.1 (croaring-default) | 4.03 |
+| weather_sept_85_srt | and | 1201.0 | 1182.8 | 0.98 | 618.5 (croaring-avx2-v3) | 1.91 |
+| weather_sept_85_srt | and_count | 524.9 | 533.3 | 1.02 | 502.9 (croaring-default-v3) | 1.06 |
+| weather_sept_85_srt | or | 3808.3 | 3469.8 | 0.91 | 1289.0 (croaring-default-v3) | 2.69 |
+| weather_sept_85_srt | xor | 4803.7 | 4374.5 | 0.91 | 1414.1 (croaring-default-v3) | 3.09 |
+| weather_sept_85_srt | andnot | 2567.8 | 2477.0 | 0.96 | 1052.6 (croaring-default-v3) | 2.35 |
+| wikileaks-noquotes | and | 174.8 | 170.3 | 0.97 | 163.9 (croaring-avx2) | 1.04 |
+| wikileaks-noquotes | and_count | 101.7 | 102.6 | 1.01 | 126.5 (croaring-default-v3) | 0.81 |
+| wikileaks-noquotes | or | 524.6 | 525.1 | 1.00 | 439.8 (croaring-avx2) | 1.19 |
+| wikileaks-noquotes | xor | 944.5 | 925.8 | 0.98 | 409.0 (croaring-avx2-v3) | 2.26 |
+| wikileaks-noquotes | andnot | 460.8 | 443.6 | 0.96 | 286.0 (croaring-avx2-v3) | 1.55 |
+| wikileaks-noquotes_srt | and | 42.9 | 39.8 | 0.93 | 53.2 (roaring-rs) | 0.75 |
+| wikileaks-noquotes_srt | and_count | 14.1 | 14.4 | 1.03 | 13.2 (croaring-avx2) | 1.09 |
+| wikileaks-noquotes_srt | or | 233.3 | 189.9 | 0.81 | 245.6 (croaring-avx2-v3) | 0.77 |
+| wikileaks-noquotes_srt | xor | 311.5 | 262.2 | 0.84 | 215.2 (croaring-avx2) | 1.22 |
+| wikileaks-noquotes_srt | andnot | 139.1 | 149.2 | 1.07 | 130.7 (croaring-avx2-v3) | 1.14 |
+
+Geometric mean over 60 rows: after ÷ before 0.965, after ÷ fastest 1.425.
+Over census-income and weather_sept_85 (10 rows): after ÷ before 0.909, after ÷ fastest 3.688.

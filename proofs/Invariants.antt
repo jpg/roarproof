@@ -205,7 +205,9 @@ bitset-impl-BitsetStore-from_sorted = record {
 abbrev pub bitset-impl-BitsetStore-to_vec {𝓁} : bitset-impl-BitsetStore-to_vec-given {𝓁, _}
 bitset-impl-BitsetStore-to_vec = record {
   loop-i = λ now. (now.i ≤ 1024) × (now.out ≡ words_values 0 (take now.i now.fields_of-self.words));
-  loop-b = λ now. (now.b ≤ 64)
+  -- Task 06f: the word is shifted down by its trailing zeros and one more,
+  -- so what is left of it stays below 2 ^ (64 - b).
+  loop-w = λ now. (now.b ≤ 64) × (now.w < 2 ^ (64 - now.b))
       × (now.out ++ word_values (64 * now.i + now.b) now.w (64 - now.b)
          ≡ words_values 0 (take (now.i + 1) now.fields_of-self.words));
 }
