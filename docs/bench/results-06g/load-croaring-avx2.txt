@@ -1,0 +1,15 @@
+LOAD croaring-avx2 sparse 1 20501214 11806427 sink 524288
+LOAD croaring-avx2 dense1 1 2099208 206695 sink 2048
+LOAD croaring-avx2 runs 1 279716 126160 sink 8192
+LOAD croaring-avx2 census-income 200 2246711 343929 sink 6144
+LOAD croaring-avx2 census-income_srt 200 455805 141305 sink 5528
+LOAD croaring-avx2 census1881 200 1891964 662664 sink 11712
+LOAD croaring-avx2 census1881_srt 200 184033 146270 sink 20304
+LOAD croaring-avx2 dimension_003 15482 268633 1055102 sink 133640
+LOAD croaring-avx2 dimension_008 5240 114002 468652 sink 72752
+LOAD croaring-avx2 dimension_033 173 72865 111894 sink 14144
+LOAD croaring-avx2 uscensus2000 200 31308 103766 sink 17768
+LOAD croaring-avx2 weather_sept_85 200 8656773 1722461 sink 22848
+LOAD croaring-avx2 weather_sept_85_srt 200 684777 264095 sink 17344
+LOAD croaring-avx2 wikileaks-noquotes 200 202770 148006 sink 15136
+LOAD croaring-avx2 wikileaks-noquotes_srt 200 58726 103584 sink 12600

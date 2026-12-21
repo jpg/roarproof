@@ -150,10 +150,6 @@ pub mod Reading
 pub from Rattle.roarproof.crate.proofs.Reading use
     serial-read_u8-returns,
     serial-read_u8s-returns-in-None, serial-read_u8s-loop-k-preserved,
-    serial-read_u16s-returns-in-None, serial-read_u16s-loop-k-preserved,
-    serial-read_u32s-returns-in-None, serial-read_u32s-loop-k-preserved,
-    serial-read_u64s-returns-in-None, serial-read_u64s-loop-k-preserved,
-    serial-read_pairs-returns-in-None, serial-read_pairs-loop-k-preserved,
     serial-is_ascending-loop-j-init, serial-is_ascending-loop-j-preserved,
     serial-runs_check-overflow_add-total-2, serial-runs_check-loop-j-preserved,
     serial-count_bits-overflow_add-count, serial-count_bits-loop-i-preserved,
@@ -409,6 +405,12 @@ pub mod Walk
 pub from Rattle.roarproof.crate.proofs.Walk use
     bitmap-impl-RoaringBitmap-advance-gallop-init, bitmap-impl-RoaringBitmap-advance-gallop-preserved,
     bitmap-impl-RoaringBitmap-advance-bisect-preserved, bitmap-impl-RoaringBitmap-advance-returns-clause-below
+pub mod ReadBlocks
+pub from Rattle.roarproof.crate.proofs.ReadBlocks use
+    serial-read_u16s-returns-then-len-n, serial-read_u16s-loop-k-preserved, serial-read_u16s-returns,
+    serial-read_u32s-returns-then-len-n, serial-read_u32s-loop-k-preserved, serial-read_u32s-returns,
+    serial-read_u64s-returns-then-len-n, serial-read_u64s-loop-k-preserved, serial-read_u64s-returns,
+    serial-read_pairs-returns-then-len-n, serial-read_pairs-loop-k-preserved, serial-read_pairs-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

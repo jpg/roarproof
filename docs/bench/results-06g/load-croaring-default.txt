@@ -1,0 +1,15 @@
+LOAD croaring-default sparse 1 20501214 9724900 sink 524288
+LOAD croaring-default dense1 1 2099208 201323 sink 2048
+LOAD croaring-default runs 1 279716 125819 sink 8192
+LOAD croaring-default census-income 200 2246711 248072 sink 6144
+LOAD croaring-default census-income_srt 200 455805 122433 sink 5528
+LOAD croaring-default census1881 200 1891964 438537 sink 11712
+LOAD croaring-default census1881_srt 200 184033 141561 sink 20304
+LOAD croaring-default dimension_003 15482 268633 1051402 sink 133640
+LOAD croaring-default dimension_008 5240 114002 460900 sink 72752
+LOAD croaring-default dimension_033 173 72865 110668 sink 14144
+LOAD croaring-default uscensus2000 200 31308 107714 sink 17768
+LOAD croaring-default weather_sept_85 200 8656773 1203083 sink 22848
+LOAD croaring-default weather_sept_85_srt 200 684777 271307 sink 17344
+LOAD croaring-default wikileaks-noquotes 200 202770 142941 sink 15136
+LOAD croaring-default wikileaks-noquotes_srt 200 58726 99344 sink 12600

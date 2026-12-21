@@ -359,6 +359,51 @@ static void read_blobs(const char *in, const char *outp) {
   fclose(o);
 }
 
+// Task 06g part 5: loading untrusted bytes. IN holds blobs (a u32 length,
+// then the bytes) that roarproof's `serialize` wrote; each pass reads every
+// one with roaring_bitmap_portable_deserialize_safe, then
+// roaring_bitmap_internal_validate, and frees it. Prints
+//   LOAD impl input bitmaps bytes median_ns
+static void load_wl(const char *in) {
+  FILE *f = fopen(in, "rb");
+  if (!f) die("cannot read", in);
+  size_t cap = 1024, n = 0, total = 0;
+  char **bufs = malloc(sizeof(char *) * cap);
+  uint32_t *lens = malloc(sizeof(uint32_t) * cap);
+  uint32_t len;
+  while (fread(&len, 4, 1, f) == 1) {
+    if (n == cap) {
+      cap *= 2;
+      bufs = realloc(bufs, sizeof(char *) * cap);
+      lens = realloc(lens, sizeof(uint32_t) * cap);
+    }
+    bufs[n] = malloc(len + 1);
+    if (fread(bufs[n], 1, len, f) != len) die("truncated", in);
+    lens[n] = len;
+    total += len;
+    n++;
+  }
+  fclose(f);
+  double t[64];
+  uint64_t sink = 0;
+  for (int r = 0; r <= repeats; r++) {
+    double t0 = now_ns();
+    for (size_t i = 0; i < n; i++) {
+      roaring_bitmap_t *b = roaring_bitmap_portable_deserialize_safe(bufs[i], lens[i]);
+      const char *reason = 0;
+      if (!b || !roaring_bitmap_internal_validate(b, &reason)) die("bad blob", in);
+      sink += b->high_low_container.size;
+      roaring_bitmap_free(b);
+    }
+    double dt = now_ns() - t0;
+    if (r > 0) t[r - 1] = dt;
+  }
+  stat3 s = summarize(t, repeats);
+  printf("LOAD %s %s %zu %zu %.0f sink %llu\n", VARIANT, base_name(in), n, total, s.med,
+         (unsigned long long)sink);
+  fflush(stdout);
+}
+
 // Reads one portable bitmap and writes it back, run-optimized as written.
 static void roundtrip(const char *in, const char *outp) {
   size_t n;
@@ -505,6 +550,8 @@ int main(int argc, char **argv) {
   else if (argc == 3 && !strcmp(argv[1], "write")) write_wl(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "stats")) stats(argv[2]);
+  else if (argc >= 3 && !strcmp(argv[1], "load"))
+    for (int i = 2; i < argc; i++) load_wl(argv[i]);
   else if (argc == 2 && !strcmp(argv[1], "examples")) examples();
   else if (argc == 4 && !strcmp(argv[1], "run")) run_scripts(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "read")) read_blobs(argv[2], argv[3]);

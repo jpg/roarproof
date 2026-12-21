@@ -1513,6 +1513,99 @@ fn write_wl(path: &str, reps: usize) {
     report("write", &base_name(path), "serialize", 1, bytes, check, &t);
 }
 
+/// Task 06g part 5: loading the bytes that `serialize` wrote for one input
+/// of the writing workload. ns per pass over every bitmap of the input, for
+/// `deserialize`, `View::new`, and `validate`; a mismatch with the bitmaps
+/// written is reported.
+fn load_wl(path: &str, reps: usize) {
+    use roarproof::view::View;
+    let b = build_all(&load_sets(path));
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let s = b[i].serialize();
+        total += s.len() as u64;
+        blobs.push(s);
+        i += 1;
+    }
+    let mut t_de = Vec::new();
+    let mut t_view = Vec::new();
+    let mut t_val = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut out: Vec<RoaringBitmap> = Vec::new();
+        let mut i = 0;
+        while i < blobs.len() {
+            out.push(RoaringBitmap::deserialize(&blobs[i]).unwrap());
+            i += 1;
+        }
+        t_de.push(nanos(&t0));
+        if r == 0 {
+            let mut i = 0;
+            while i < out.len() {
+                if out[i].len() != b[i].len() || out[i].to_vec() != b[i].to_vec() {
+                    println!("MISMATCH load {} {}", base_name(path), i);
+                }
+                i += 1;
+            }
+        }
+        sink += out.len() as u64;
+        drop(out);
+
+        let t0 = Instant::now();
+        let mut vs: Vec<View> = Vec::new();
+        let mut i = 0;
+        while i < blobs.len() {
+            vs.push(View::new(&blobs[i]).unwrap());
+            i += 1;
+        }
+        t_view.push(nanos(&t0));
+        sink += vs.len() as u64;
+        drop(vs);
+
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < blobs.len() {
+            if RoaringBitmap::validate(&blobs[i]) {
+                sink += 1;
+            }
+            i += 1;
+        }
+        t_val.push(nanos(&t0));
+        r += 1;
+    }
+    println!(
+        "LOAD {} bitmaps {} bytes {} deserialize_ns {} view_ns {} validate_ns {} sink {}",
+        base_name(path),
+        blobs.len(),
+        total,
+        median(t_de),
+        median(t_view),
+        median(t_val),
+        sink
+    );
+}
+
+/// Task 06g part 5: writes `outdir/NAME.blobs`, the bytes that `serialize`
+/// writes for each bitmap of one input (a u32 length, then the bytes), for
+/// the other libraries' `load` modes.
+fn dump_blobs(path: &str, outdir: &str) {
+    let b = build_all(&load_sets(path));
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let s = b[i].serialize();
+        put_u32(&mut out, s.len() as u32);
+        out.extend_from_slice(&s);
+        i += 1;
+    }
+    std::fs::create_dir_all(outdir).unwrap();
+    std::fs::write(format!("{}/{}.blobs", outdir, base_name(path)), out).unwrap();
+}
+
 /// The median of the passes after the first.
 fn median(mut t: Vec<u64>) -> u64 {
     t.remove(0);
@@ -2541,6 +2634,18 @@ fn main() {
         let mut i = 2;
         while i < n {
             profile_pairs(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 4 && args[1] == "dump" {
+        let mut i = 3;
+        while i < n {
+            dump_blobs(&args[i], &args[2]);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "load" {
+        let mut i = 2;
+        while i < n {
+            load_wl(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "walkbench" {

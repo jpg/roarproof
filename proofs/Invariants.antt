@@ -528,26 +528,26 @@ bitmap-impl-RoaringBitmap-serialized_size = record {
 
 abbrev pub serial-read_u16s {𝓁} : serial-read_u16s-given {𝓁, _}
 serial-read_u16s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 2 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n));
 }
 
 abbrev pub serial-read_u32s {𝓁} : serial-read_u32s-given {𝓁, _}
 serial-read_u32s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u32 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 4 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u32v now.args.bytes.now) now.args.p 4 now.args.n));
 }
 
 abbrev pub serial-read_u64s {𝓁} : serial-read_u64s-given {𝓁, _}
 serial-read_u64s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u64 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 8 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u64v now.args.bytes.now) now.args.p 8 now.args.n));
 }
 
 abbrev pub serial-read_pairs {𝓁} : serial-read_pairs-given {𝓁, _}
 serial-read_pairs = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k pair16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 4 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n));
 }
 
 abbrev pub serial-is_ascending {𝓁} : serial-is_ascending-given {𝓁, _}

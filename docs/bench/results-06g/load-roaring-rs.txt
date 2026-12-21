@@ -1,0 +1,15 @@
+LOAD roaring-rs sparse.blobs 1 20501214 10519148 sink 0
+LOAD roaring-rs dense1.blobs 1 2099208 294874 sink 0
+LOAD roaring-rs runs.blobs 1 279716 101296 sink 0
+LOAD roaring-rs census-income.blobs 200 2246711 481632 sink 0
+LOAD roaring-rs census-income_srt.blobs 200 455805 169180 sink 0
+LOAD roaring-rs census1881.blobs 200 1891964 791098 sink 0
+LOAD roaring-rs census1881_srt.blobs 200 184033 164062 sink 0
+LOAD roaring-rs dimension_003.blobs 15482 268633 1096598 sink 0
+LOAD roaring-rs dimension_008.blobs 5240 114002 471974 sink 0
+LOAD roaring-rs dimension_033.blobs 173 72865 102395 sink 0
+LOAD roaring-rs uscensus2000.blobs 200 31308 100941 sink 0
+LOAD roaring-rs weather_sept_85.blobs 200 8656773 2191064 sink 0
+LOAD roaring-rs weather_sept_85_srt.blobs 200 684777 303944 sink 0
+LOAD roaring-rs wikileaks-noquotes.blobs 200 202770 133175 sink 0
+LOAD roaring-rs wikileaks-noquotes_srt.blobs 200 58726 75293 sink 0
