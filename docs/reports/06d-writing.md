@@ -347,3 +347,35 @@ No error text: nothing is blocked by an error.
 3. **Find out why the 32-value array block was slower inside `write_block`.**
    Prototype it in the harness first (as `wordbench` did) before proving it
    again.
+
+## Review notes (added at review, 2026-12-21)
+
+The review built this branch merged with `main`, so with task 06c.
+
+- **Verdict, independently:** a fresh clone of `654a752`, with no disk cache,
+  `bazel build --define checked=off //...`: exit 0 in 5 min 8 s. Then
+  `//:roarproof.avx512`, also with `checked=off`: exit 0.
+- **Planted bugs:** all refused.
+  - `put_words` storing each block eight bytes late, so past the end;
+  - `put_words` stopping before the last block;
+  - `put_values` dropping the last value of a tail;
+  - `gather_pairs` with a run's start and length swapped;
+  - `block_words` carrying the last word's bits into the next.
+- **Unchecked loads and stores.** `src/` now has `unsafe` calls
+  (`from_slice_unchecked`, `copy_to_slice_unchecked`). In Rattle each still has
+  a `requires` on the slice's length, and the verdict includes its proof; the
+  first two planted bugs test exactly that.
+- **Contracts:** the 132 public functions of `main` are unchanged. There are
+  three new ones, `put_words`, `put_values` and `put_pairs`.
+- **Side by side, pinned** (`docs/bench/results-06d/review/`, `main` with 06c
+  against the same with 06d, three rounds each): writing takes 0.35 times what
+  it did, building 0.83, and the dense and real-data operations are unchanged.
+  4,050 result checks, 0 mismatches.
+- **Against the fastest library,** pinned: writing 1.29 (this report: 1.23,
+  unpinned). `encode_sorted` against the C port: 1.00 (this report: 0.97), so
+  level rather than faster.
+- **The encoder's sensitivity to its neighbours** (task 06c's review saw three
+  sets 20-36% slower): not seen here. No build input is more than 5% slower
+  than before in every round.
+- **The overall number:** 1.01 times the fastest rival's time, from 1.22, with 46
+  wins of 100.
