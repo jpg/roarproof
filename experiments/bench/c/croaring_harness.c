@@ -533,10 +533,13 @@ static void load4(const char *in, const char *what) {
     }
     report(VARIANT, way ? "open" : "load", input, op, 1000, bl.total, (double)counted / repeats, check, t);
   }
-  if (bl.n < 2 || !(all || !strcmp(what, "use"))) return;
+  int one = !strcmp(what, "load_use") || !strcmp(what, "open_use");
+  if (bl.n < 2 || !(all || one || !strcmp(what, "use"))) return;
   size_t mid = bl.n / 2 - 1;
   roaring_bitmap_t **ms = malloc(sizeof(*ms) * bl.n);
   for (int way = 0; way < 2; way++) {
+    // load_use or open_use alone, so that the peak memory is that way's.
+    if (one && strcmp(what, way ? "open_use" : "load_use")) continue;
     double t[64];
     uint64_t check = 0, counted = 0;
     for (int r = -1; r < repeats; r++) {

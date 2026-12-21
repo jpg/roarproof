@@ -562,12 +562,17 @@ func load4(in, what string, reps int) {
 		}
 		report(op, name, op, 1000, uint64(total), float64(counted)/float64(reps), check, t)
 	}
-	if len(blobs) < 2 || !(all || what == "use") {
+	one := what == "load_use" || what == "open_use"
+	if len(blobs) < 2 || !(all || one || what == "use") {
 		return
 	}
 	mid := len(blobs)/2 - 1
 	ms := make([]*roaring.Bitmap, len(blobs))
 	for way, op := range []string{"load_use", "open_use"} {
+		// load_use or open_use alone, so that the peak memory is that way's.
+		if one && what != op {
+			continue
+		}
 		f := loadOne
 		if way == 1 {
 			f = openOne

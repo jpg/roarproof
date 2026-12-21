@@ -469,7 +469,7 @@ fn load4(inp: &str, what: &str, reps: usize) {
         }
         report("load", name, "load", 1000.0, total, counted as f64 / reps as f64, check, &t);
     }
-    if (all || what == "use") && blobs.len() >= 2 {
+    if (all || what == "use" || what == "load_use") && blobs.len() >= 2 {
         let mid = blobs.len() / 2 - 1;
         let mut t = Vec::new();
         let (mut check, mut counted) = (0u64, 0u64);
