@@ -227,13 +227,12 @@ impl ArrayStore {
         crate::array_kernels::or(&self.vals, &other.vals)
     }
 
-    /// The values in exactly one array, merged straight from the two stores,
-    /// with no three-way branch per value (`array_kernels::xor`).
+    /// The values in exactly one array, merged straight from the two stores.
     pub(crate) fn xor_vec(&self, other: &ArrayStore) -> Vec<u16>
         ensures values { result ≡ specs.xor (specs.values self.now) (specs.values other.now) }
         ensures sorted { specs.Ascending result }
     {
-        crate::array_kernels::xor(&self.vals, &other.vals)
+        crate::merge::xor(&self.vals, &other.vals)
     }
 
     /// How many values both arrays hold, allocating nothing: by gallops when
