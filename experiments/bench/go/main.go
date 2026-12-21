@@ -189,12 +189,17 @@ func inplace(path string, reps int) {
 		n = 0
 	}
 	c := make([]*roaring.Bitmap, n)
+	// The argument is a clone too: in v2.34.0 the in-place Xor can change its
+	// argument (task 06h report; `xorcheck` shows it), which would change B
+	// for the pairs and passes after it.
+	d := make([]*roaring.Bitmap, n)
 	for o, name := range []string{"and", "or", "xor", "andnot"} {
 		var t []int64
 		var check, total uint64
 		for r := 0; r <= reps; r++ {
 			for i := 0; i < n; i++ {
 				c[i] = b[i].Clone()
+				d[i] = b[i+1].Clone()
 			}
 			runtime.GC()
 			m0 := mallocs()
@@ -203,13 +208,13 @@ func inplace(path string, reps int) {
 			for i := 0; i < n; i++ {
 				switch o {
 				case 0:
-					c[i].And(b[i+1])
+					c[i].And(d[i])
 				case 1:
-					c[i].Or(b[i+1])
+					c[i].Or(d[i])
 				case 2:
-					c[i].Xor(b[i+1])
+					c[i].Xor(d[i])
 				default:
-					c[i].AndNot(b[i+1])
+					c[i].AndNot(d[i])
 				}
 				k += c[i].GetCardinality()
 			}
@@ -221,9 +226,82 @@ func inplace(path string, reps int) {
 			check = k
 			for i := range c {
 				c[i] = nil
+				d[i] = nil
 			}
 		}
 		report("inplace", baseName(path), name, 1000, 0, float64(total)/float64(reps), check, t)
+	}
+}
+
+// xorCheck (task 06h): the in-place Xor against roarproof's spec of xor,
+// computed from the values, for every successive pair; prints each pair
+// where they differ, and whether only the cardinality is wrong.
+func xorCheck(path string) {
+	sets := loadSets(path)
+	b := buildAll(sets)
+	bad := 0
+	for i := 0; i+1 < len(b); i++ {
+		want := roaring.Xor(b[i], b[i+1])
+		// From the values alone: the symmetric difference of two sorted lists.
+		x, y := sets[i], sets[i+1]
+		var ref []uint32
+		p, q := 0, 0
+		for p < len(x) || q < len(y) {
+			switch {
+			case q == len(y) || (p < len(x) && x[p] < y[q]):
+				ref = append(ref, x[p])
+				p++
+			case p == len(x) || y[q] < x[p]:
+				ref = append(ref, y[q])
+				q++
+			default:
+				p++
+				q++
+			}
+		}
+		// Fresh bitmaps for this pair, so that no earlier pair can have
+		// changed them.
+		fa, fb := buildOne(x), buildOne(y)
+		want = roaring.Xor(fa, fb)
+		got := fa.Clone()
+		got.Xor(fb)
+		arr := got.ToArray()
+		same := len(arr) == len(ref)
+		for k := 0; same && k < len(arr); k++ {
+			same = arr[k] == ref[k]
+		}
+		// Are the operand and the bitmap that was cloned still what they were?
+		argOK := fb.GetCardinality() == uint64(len(y)) && fb.Equals(buildOne(y))
+		srcOK := fa.Equals(buildOne(x))
+		if !same || got.GetCardinality() != uint64(len(ref)) || want.GetCardinality() != uint64(len(ref)) || !argOK || !srcOK {
+			bad++
+			if bad <= 3 {
+				fmt.Printf("pair %d: values %d, Xor %d, in-place %d (values equal %v); argument unchanged %v, cloned-from unchanged %v; argument now %d, was %d\n",
+					i, len(ref), want.GetCardinality(), got.GetCardinality(), same, argOK, srcOK, fb.GetCardinality(), len(y))
+			}
+		}
+	}
+	fmt.Printf("%s: %d of %d pairs differ\n", baseName(path), bad, len(b)-1)
+	// The other in-place methods: does any change its argument?
+	for o, name := range []string{"And", "Or", "Xor", "AndNot"} {
+		changed := 0
+		for i := 0; i+1 < len(sets); i++ {
+			fa, fb := buildOne(sets[i]), buildOne(sets[i+1])
+			switch o {
+			case 0:
+				fa.And(fb)
+			case 1:
+				fa.Or(fb)
+			case 2:
+				fa.Xor(fb)
+			default:
+				fa.AndNot(fb)
+			}
+			if !fb.Equals(buildOne(sets[i+1])) {
+				changed++
+			}
+		}
+		fmt.Printf("%s: in-place %s changed its argument in %d of %d pairs\n", baseName(path), name, changed, len(sets)-1)
 	}
 }
 
@@ -655,6 +733,10 @@ func main() {
 	case len(args) >= 4 && args[1] == "load4":
 		for _, x := range args[3:] {
 			load4(x, args[2], reps)
+		}
+	case len(args) >= 3 && args[1] == "xorcheck":
+		for _, x := range args[2:] {
+			xorCheck(x)
 		}
 	case len(args) == 3 && args[1] == "inplace":
 		inplace(args[2], reps)

@@ -1,0 +1,37 @@
+pair 10: values 144567, Xor 144567, in-place 144567 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 144641, was 150130
+pair 14: values 178628, Xor 178628, in-place 178628 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 178656, was 180459
+pair 16: values 16734, Xor 16734, in-place 16734 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 16728, was 16153
+census-income: 41 of 199 pairs differ
+census-income: in-place And changed its argument in 0 of 199 pairs
+census-income: in-place Or changed its argument in 0 of 199 pairs
+census-income: in-place Xor changed its argument in 41 of 199 pairs
+census-income: in-place AndNot changed its argument in 0 of 199 pairs
+pair 46: values 21544, Xor 21544, in-place 21544 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 21544, was 17070
+census-income_srt: 1 of 199 pairs differ
+census-income_srt: in-place And changed its argument in 0 of 199 pairs
+census-income_srt: in-place Or changed its argument in 0 of 199 pairs
+census-income_srt: in-place Xor changed its argument in 1 of 199 pairs
+census-income_srt: in-place AndNot changed its argument in 0 of 199 pairs
+pair 6: values 73882, Xor 73882, in-place 73882 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 72772, was 70264
+pair 8: values 149874, Xor 149874, in-place 149874 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 148308, was 96424
+pair 11: values 56279, Xor 56279, in-place 56279 (values equal true); argument unchanged false, cloned-from unchanged true; argument now 56114, was 56099
+weather_sept_85: 37 of 199 pairs differ
+weather_sept_85: in-place And changed its argument in 0 of 199 pairs
+weather_sept_85: in-place Or changed its argument in 0 of 199 pairs
+weather_sept_85: in-place Xor changed its argument in 37 of 199 pairs
+weather_sept_85: in-place AndNot changed its argument in 0 of 199 pairs
+census1881: 0 of 199 pairs differ
+census1881: in-place And changed its argument in 0 of 199 pairs
+census1881: in-place Or changed its argument in 0 of 199 pairs
+census1881: in-place Xor changed its argument in 0 of 199 pairs
+census1881: in-place AndNot changed its argument in 0 of 199 pairs
+wikileaks-noquotes: 0 of 199 pairs differ
+wikileaks-noquotes: in-place And changed its argument in 0 of 199 pairs
+wikileaks-noquotes: in-place Or changed its argument in 0 of 199 pairs
+wikileaks-noquotes: in-place Xor changed its argument in 0 of 199 pairs
+wikileaks-noquotes: in-place AndNot changed its argument in 0 of 199 pairs
+dimension_033: 0 of 172 pairs differ
+dimension_033: in-place And changed its argument in 0 of 172 pairs
+dimension_033: in-place Or changed its argument in 0 of 172 pairs
+dimension_033: in-place Xor changed its argument in 0 of 172 pairs
+dimension_033: in-place AndNot changed its argument in 0 of 172 pairs

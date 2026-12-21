@@ -23,6 +23,7 @@ typedef struct {
 
 static row rows[8192];
 static int nrows;
+static int best_mode;
 
 static int cmpd(const void *a, const void *b) {
   double x = *(const double *)a, y = *(const double *)b;
@@ -70,6 +71,9 @@ static void parse(const char *path) {
       if (!strcmp(rows[j].impl, r.impl) && !strcmp(rows[j].workload, r.workload) &&
           !strcmp(rows[j].input, r.input) && !strcmp(rows[j].op, r.op))
         break;
+    // With --best (task 06h), the row with the lower median wins, so that
+    // rounds run in separate processes give each implementation its best.
+    if (best_mode && j < nrows && rows[j].med <= r.med) continue;
     rows[j] = r;
     if (j == nrows) nrows++;
   }
@@ -629,6 +633,8 @@ static double overall(const char *ours, const char **ws, const char *against, in
       int ip = inplace && !strcmp(o->workload, "successive") && !strcmp(r->workload, "inplace");
       if (!same && !ip) continue;
       if (byop && strcmp(r->op, o->op)) continue;
+      // A result that disagrees with ours can't count (task 06h).
+      if ((byop || !strcmp(o->workload, "load")) && r->check != o->check) continue;
       if (r->med / r->per < best) best = r->med / r->per;
     }
     if (isinf(best)) continue;
@@ -703,6 +709,7 @@ static int rows_table(const char *ours) {
         int ip = !strcmp(o->workload, "successive") && !strcmp(r->workload, "inplace");
         if (!same && !ip) continue;
         if (byop && strcmp(r->op, o->op)) continue;
+        if ((byop || !strcmp(o->workload, "load")) && r->check != o->check) continue;
         double v = r->med / r->per;
         if (same && v < best) {
           best = v;
@@ -739,7 +746,10 @@ static int pair_table(const char *a, const char *b) {
       int build = !strcmp(ws[w], "build");
       if (strcmp(o->workload, ws[w]) || strcmp(o->impl, build ? a_build : a)) continue;
       int byop = !strcmp(o->workload, "dense") || !strcmp(o->workload, "successive");
-      row *r = find(b, o->workload, o->input, byop ? o->op : 0);
+      char b_build[64];
+      snprintf(b_build, sizeof b_build, "%s-encode_sorted", b);
+      const char *bi = build && !strncmp(b, "roarproof", 9) ? b_build : b;
+      row *r = find(bi, o->workload, o->input, byop ? o->op : 0);
       if (!r) continue;
       double ratio = o->med / o->per / (r->med / r->per);
       printf("| %s | %s | %s | %.4g | %.4g | %.3f |\n", o->workload, o->input, o->op, o->med / o->per,
@@ -753,6 +763,11 @@ static int pair_table(const char *a, const char *b) {
 }
 
 int main(int argc, char **argv) {
+  if (argc >= 2 && !strcmp(argv[1], "--best")) {
+    best_mode = 1;
+    argv++;
+    argc--;
+  }
   if (argc >= 4 && !strcmp(argv[1], "--overall")) {
     for (int i = 3; i < argc; i++) parse(argv[i]);
     return overall_tables(argv[2]);
