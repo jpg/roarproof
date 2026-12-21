@@ -255,44 +255,67 @@ impl ArrayStore {
         out
     }
 
-    /// The values the bitset also holds, by one test of a bit per value;
-    /// the output is reserved once, to the array's length.
+    /// The values the bitset also holds, by one test of a bit per value,
+    /// without a branch: each value is written at `k`, which moves on only
+    /// past a kept one, into an output of the array's length that is cut to
+    /// `k` at the end.
     pub(crate) fn and_bits(&self, b: &BitsetStore) -> Vec<u16>
         ensures values { result ≡ specs.and (specs.values self.now) (specs.values b.now) }
         ensures sorted { specs.Ascending result }
     {
         let n = self.vals.len();
-        let mut out: Vec<u16> = Vec::new();
-        out.reserve_exact(n);
+        let mut out: Vec<u16> = vec![0u16; n];
+        let mut k: usize = 0;
         let mut i = 0;
         while i < n {
             let x = self.vals[i];
+            out[k] = x;
             if b.contains(x) {
-                out.push(x);
+                k += 1;
             }
             i += 1;
         }
+        out.truncate(k);
         out
     }
 
-    /// The values the bitset lacks, by one test of a bit per value; the
-    /// output is reserved once, to the array's length.
+    /// The values the bitset lacks, by one test of a bit per value, without
+    /// a branch, as `and_bits`.
     pub(crate) fn andnot_bits(&self, b: &BitsetStore) -> Vec<u16>
         ensures values { result ≡ specs.andnot (specs.values self.now) (specs.values b.now) }
         ensures sorted { specs.Ascending result }
     {
         let n = self.vals.len();
-        let mut out: Vec<u16> = Vec::new();
-        out.reserve_exact(n);
+        let mut out: Vec<u16> = vec![0u16; n];
+        let mut k: usize = 0;
         let mut i = 0;
         while i < n {
             let x = self.vals[i];
+            out[k] = x;
             if !b.contains(x) {
-                out.push(x);
+                k += 1;
             }
             i += 1;
         }
+        out.truncate(k);
         out
+    }
+
+    /// How many of the values the bitset holds: one test of a bit per value,
+    /// allocating nothing.
+    pub(crate) fn count_bits(&self, b: &BitsetStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values b.now)) }
+    {
+        let n = self.vals.len();
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < n {
+            if b.contains(self.vals[i]) {
+                count += 1;
+            }
+            i += 1;
+        }
+        count
     }
 
     /// The bitset's values and these: a copy of the bitset with each value's

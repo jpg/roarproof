@@ -1,0 +1,180 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the array-with-bitset kernels of src/array.rt that build or
+-- count without a branch (task 06f): each value is written at `out[k]`, and
+-- `k` moves on only when the value is kept, so `take k out` is the result so
+-- far.
+from RattleGenerated.Prelude use ThisTarget
+mod ArrayBits ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, Some, [], inl, inr, length, take, true, false, not, ℕ, ◌∷◌, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.roarproof.crate.needs use
+    array-impl-ArrayStore-and_bits-loop-i-preserved-goal, array-impl-ArrayStore-and_bits-returns-clause-values-goal,
+    array-impl-ArrayStore-and_bits-returns-clause-sorted-goal,
+    array-impl-ArrayStore-andnot_bits-loop-i-preserved-goal, array-impl-ArrayStore-andnot_bits-returns-clause-values-goal,
+    array-impl-ArrayStore-andnot_bits-returns-clause-sorted-goal,
+    array-impl-ArrayStore-count_bits-loop-i-preserved-goal, array-impl-ArrayStore-count_bits-returns-goal
+from native.List use length-append
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, at_set_same
+from Rattle.roarproof.specs.Containers use values
+from Rattle.roarproof.specs.Lemmas.FastPaths use filter_keep, filter_skip
+from Rattle.roarproof.specs.Lemmas.Model use ascending_filter
+from Rattle.roarproof.specs.Model use Ascending, and, andnot, contains, filter
+from native.List use get_elem?, take_of_length-le, take-set_of_le, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Writing `x` at `k` puts it after the first `k` values and leaves them alone.
+pub put_next : (out : List ℕ) (k x : ℕ) → k < length out → take (k + 1) (set out k x) ≡ take k out ++ [ x ]
+put_next out k x lt =
+    take_next (set out k x) k (at_set_same out k x lt) ∙ ap (λ l. l ++ [ x ]) (take-set_of_le k out k x (omega))
+
+pub put_same : (out : List ℕ) (k x : ℕ) → take k (set out k x) ≡ take k out
+put_same out k x = take-set_of_le k out k x (omega)
+
+-- ArrayStore::and_bits
+
+pub array-impl-ArrayStore-and_bits-loop-i-preserved {𝓁} : array-impl-ArrayStore-and_bits-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-and_bits-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.loop-i.k in
+    let out = known.loop-i.out in
+    let x = known.element-value.value in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let lt : k < length out = omega only (bound, inv.0, inv.1, inv.2) in
+    let new : known.borrow-deref_mut.new ≡ set out k x =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let len : length known.borrow-deref_mut.new ≡ length vals = ap length new ∙ length-set out k x ∙ inv.2 in
+    elim known.if-contains.branch [
+      inl way ↦
+        let hp : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-contains.is in
+        let kk : known.if-contains.k ≡ k + 1 = way.k-is ∙ way.k.is in
+        rw known.i.is (rw kk
+          (bound, omega only (inv.1), len,
+           ap (take (k + 1)) new ∙ put_next out k x lt ∙ ap (λ l. l ++ [ x ]) inv.3
+           ∙ sym (filter_keep (λ y. contains vb y) vals i x fl hp)))
+    | inr way ↦
+        let hp : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-contains.is in
+        rw known.i.is (rw way.k-is
+          (bound, omega only (inv.1), len,
+           ap (take k) new ∙ put_same out k x ∙ inv.3
+           ∙ sym (filter_skip (λ y. contains vb y) vals i x fl hp)))
+    ]
+
+pub array-impl-ArrayStore-and_bits-returns-clause-values {𝓁}
+    : array-impl-ArrayStore-and_bits-returns-clause-values-goal {𝓁}
+array-impl-ArrayStore-and_bits-returns-clause-values known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    known.truncate.ensures.keeps ∙ known.loop-i.invariant.3
+    ∙ ap (λ l. and l vb) (take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is))
+
+pub array-impl-ArrayStore-and_bits-returns-clause-sorted {𝓁}
+    : array-impl-ArrayStore-and_bits-returns-clause-sorted-goal {𝓁}
+array-impl-ArrayStore-and_bits-returns-clause-sorted known =
+    let vals = known.fields_of-self.vals in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let done : known.borrow-truncate.new ≡ and va vb =
+        known.truncate.ensures.keeps ∙ known.loop-i.invariant.3
+        ∙ ap (λ l. and l vb) (take_of_length-le vals ge ∙ sym sa) in
+    subst Ascending (sym done)
+      (ascending_filter (λ y. contains vb y) va (subst Ascending (sym sa) known.invariant_of-self.sorted.0))
+
+-- ArrayStore::andnot_bits
+
+pub array-impl-ArrayStore-andnot_bits-loop-i-preserved {𝓁} : array-impl-ArrayStore-andnot_bits-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-andnot_bits-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.loop-i.k in
+    let out = known.loop-i.out in
+    let x = known.element-value.value in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let lt : k < length out = omega only (bound, inv.0, inv.1, inv.2) in
+    let new : known.borrow-deref_mut.new ≡ set out k x =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+    let len : length known.borrow-deref_mut.new ≡ length vals = ap length new ∙ length-set out k x ∙ inv.2 in
+    elim known.if-not-contains.branch [
+      inl way ↦
+        let hc : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-not-contains.is in
+        let hp : not (contains vb x) ≡ true = ap not hc in
+        let kk : known.if-not-contains.k ≡ k + 1 = way.k-is ∙ way.k.is in
+        rw known.i.is (rw kk
+          (bound, omega only (inv.1), len,
+           ap (take (k + 1)) new ∙ put_next out k x lt ∙ ap (λ l. l ++ [ x ]) inv.3
+           ∙ sym (filter_keep (λ y. not (contains vb y)) vals i x fl hp)))
+    | inr way ↦
+        let hc : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-not-contains.is in
+        let hp : not (contains vb x) ≡ false = ap not hc in
+        rw known.i.is (rw way.k-is
+          (bound, omega only (inv.1), len,
+           ap (take k) new ∙ put_same out k x ∙ inv.3
+           ∙ sym (filter_skip (λ y. not (contains vb y)) vals i x fl hp)))
+    ]
+
+pub array-impl-ArrayStore-andnot_bits-returns-clause-values {𝓁}
+    : array-impl-ArrayStore-andnot_bits-returns-clause-values-goal {𝓁}
+array-impl-ArrayStore-andnot_bits-returns-clause-values known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    known.truncate.ensures.keeps ∙ known.loop-i.invariant.3
+    ∙ ap (λ l. andnot l vb) (take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is))
+
+pub array-impl-ArrayStore-andnot_bits-returns-clause-sorted {𝓁}
+    : array-impl-ArrayStore-andnot_bits-returns-clause-sorted-goal {𝓁}
+array-impl-ArrayStore-andnot_bits-returns-clause-sorted known =
+    let vals = known.fields_of-self.vals in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let done : known.borrow-truncate.new ≡ andnot va vb =
+        known.truncate.ensures.keeps ∙ known.loop-i.invariant.3
+        ∙ ap (λ l. andnot l vb) (take_of_length-le vals ge ∙ sym sa) in
+    subst Ascending (sym done)
+      (ascending_filter (λ y. not (contains vb y)) va (subst Ascending (sym sa) known.invariant_of-self.sorted.0))
+
+-- ArrayStore::count_bits
+
+pub array-impl-ArrayStore-count_bits-loop-i-preserved {𝓁} : array-impl-ArrayStore-count_bits-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-count_bits-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    elim known.if-contains.branch [
+      inl way ↦
+        let hp : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-contains.is in
+        let L : length (and (take (i + 1) vals) vb) ≡ length (and (take i vals) vb) + 1 =
+            ap length (filter_keep (λ y. contains vb y) vals i x fl hp)
+            ∙ length-append (filter (λ y. contains vb y) (take i vals)) [ x ] in
+        let c : known.if-contains.count ≡ known.loop-i.count + 1 = way.count-is ∙ way.count.is in
+        rw known.i.is (bound, omega only (c, inv.1, L), omega only (c, inv.2))
+    | inr way ↦
+        let hp : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-contains.is in
+        let L : length (and (take (i + 1) vals) vb) ≡ length (and (take i vals) vb) =
+            ap length (filter_skip (λ y. contains vb y) vals i x fl hp) in
+        rw known.i.is (bound, omega only (way.count-is, inv.1, L), omega only (way.count-is, inv.2))
+    ]
+
+pub array-impl-ArrayStore-count_bits-returns {𝓁} : array-impl-ArrayStore-count_bits-returns-goal {𝓁}
+array-impl-ArrayStore-count_bits-returns known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let ge : length vals ≤ known.loop-i.i = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    known.loop-i.invariant.1
+    ∙ ap (λ l. length (and l vb)) (take_of_length-le vals ge ∙ sym (ap values known.fields_of-self.is))

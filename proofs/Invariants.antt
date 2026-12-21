@@ -67,6 +67,8 @@ from Rattle.roarproof.crate.given use
     encoder-scan_block-given, kernels-and_words-given, kernels-or_words-given, kernels-xor_words-given,
     kernels-andnot_words-given, kernels-and_count-given
 from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
+-- Task 06f.
+from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -106,10 +108,12 @@ kernels-and_count = record {
   loop-i-measure = λ now. 1024 - now.i;
 }
 
+-- Task 06f: each value is written at `k`, and kept by moving `k` on.
 abbrev pub array-impl-ArrayStore-and_bits {𝓁} : array-impl-ArrayStore-and_bits-given {𝓁, _}
 array-impl-ArrayStore-and_bits = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × (now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.k ≤ now.i)
+      × (length now.out ≡ length now.fields_of-self.vals)
+      × (take now.k now.out ≡ and (take now.i now.fields_of-self.vals) (values now.b.now));
 }
 
 abbrev pub array-impl-ArrayStore-and_search {𝓁} : array-impl-ArrayStore-and_search-given {𝓁, _}
@@ -120,8 +124,16 @@ array-impl-ArrayStore-and_search = record {
 
 abbrev pub array-impl-ArrayStore-andnot_bits {𝓁} : array-impl-ArrayStore-andnot_bits-given {𝓁, _}
 array-impl-ArrayStore-andnot_bits = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.k ≤ now.i)
+      × (length now.out ≡ length now.fields_of-self.vals)
+      × (take now.k now.out ≡ andnot (take now.i now.fields_of-self.vals) (values now.b.now));
+}
+
+abbrev pub array-impl-ArrayStore-count_bits {𝓁} : array-impl-ArrayStore-count_bits-given {𝓁, _}
+array-impl-ArrayStore-count_bits = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × (now.out ≡ andnot (take now.i now.fields_of-self.vals) (values now.b.now));
+      × (now.count ≡ length (and (take now.i now.fields_of-self.vals) (values now.b.now)))
+      × (now.count ≤ now.i);
 }
 
 abbrev pub array-impl-ArrayStore-or_into {𝓁} : array-impl-ArrayStore-or_into-given {𝓁, _}

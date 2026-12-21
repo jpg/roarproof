@@ -304,9 +304,9 @@ container-impl-Container-and_len-returns-clause-values known =
                   (known.fields_of-self.is ∙ way.in-Array.is) (known.fields_of-other.is ∙ w3.in-Run.is)
                   (way.value-is ∙ w3.value-is) w3.count_in_runs.ensures.value
             | inr w3 ↦
-                direct S O way.in-Array.field-0 O known.match-store.value w3.count_in-in-Bitset.result
-                  (known.fields_of-self.is ∙ way.in-Array.is) refl (way.value-is ∙ w3.value-is)
-                  w3.count_in-in-Bitset.ensures.value
+                direct S O way.in-Array.field-0 w3.in-Bitset.field-0 known.match-store.value w3.count_bits.result
+                  (known.fields_of-self.is ∙ way.in-Array.is) (known.fields_of-other.is ∙ w3.in-Bitset.is)
+                  (way.value-is ∙ w3.value-is) w3.count_bits.ensures.value
             ]
         ]
     | inr w ↦ elim w [
@@ -317,9 +317,10 @@ container-impl-Container-and_len-returns-clause-values known =
                 (way.value-is ∙ w2.value-is) w2.and_len-in-Bitset.ensures.value
           | inr w3 ↦ elim w3 [
               inl w2 ↦
-                swap S O w2.in-Array-store-2.field-0 known.match-store.value w2.count_in-in-Array.result oks oko
+                swap2 S O way.in-Bitset-store.field-0 w2.in-Array-store-2.field-0 known.match-store.value
+                  w2.count_bits-in-Array.result oks oko (known.fields_of-self.is ∙ way.in-Bitset-store.is)
                   (known.fields_of-other.is ∙ w2.in-Array-store-2.is) (way.value-is ∙ w2.value-is)
-                  w2.count_in-in-Array.ensures.value
+                  w2.count_bits-in-Array.ensures.value
             | inr w2 ↦
                 swap2 S O way.in-Bitset-store.field-0 w2.in-Run-store.field-0 known.match-store.value w2.count_in_bits.result
                   oks oko (known.fields_of-self.is ∙ way.in-Bitset-store.is) (known.fields_of-other.is ∙ w2.in-Run-store.is)
@@ -380,9 +381,9 @@ container-impl-Container-and_len-returns-clause-bound known =
                     (known.fields_of-self.is ∙ way.in-Array.is) (known.fields_of-other.is ∙ w3.in-Run.is)
                     (way.value-is ∙ w3.value-is) w3.count_in_runs.ensures.value
               | inr w3 ↦
-                  direct S O way.in-Array.field-0 O v w3.count_in-in-Bitset.result
-                    (known.fields_of-self.is ∙ way.in-Array.is) refl (way.value-is ∙ w3.value-is)
-                    w3.count_in-in-Bitset.ensures.value
+                  direct S O way.in-Array.field-0 w3.in-Bitset.field-0 v w3.count_bits.result
+                    (known.fields_of-self.is ∙ way.in-Array.is) (known.fields_of-other.is ∙ w3.in-Bitset.is)
+                    (way.value-is ∙ w3.value-is) w3.count_bits.ensures.value
               ]
           ]
       | inr w ↦ elim w [
@@ -393,9 +394,10 @@ container-impl-Container-and_len-returns-clause-bound known =
                   (way.value-is ∙ w2.value-is) w2.and_len-in-Bitset.ensures.value
             | inr w3 ↦ elim w3 [
                 inl w2 ↦
-                  swap S O w2.in-Array-store-2.field-0 v w2.count_in-in-Array.result oks oko
+                  swap2 S O way.in-Bitset-store.field-0 w2.in-Array-store-2.field-0 v
+                    w2.count_bits-in-Array.result oks oko (known.fields_of-self.is ∙ way.in-Bitset-store.is)
                     (known.fields_of-other.is ∙ w2.in-Array-store-2.is) (way.value-is ∙ w2.value-is)
-                    w2.count_in-in-Array.ensures.value
+                    w2.count_bits-in-Array.ensures.value
               | inr w2 ↦
                   swap2 S O way.in-Bitset-store.field-0 w2.in-Run-store.field-0 v w2.count_in_bits.result
                     oks oko (known.fields_of-self.is ∙ way.in-Bitset-store.is) (known.fields_of-other.is ∙ w2.in-Run-store.is)
