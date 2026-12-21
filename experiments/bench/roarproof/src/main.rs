@@ -265,7 +265,7 @@ fn successive(path: &str, reps: usize) {
 ///   aa_and, aa_count, aa_andnot, aa_or, aa_xor: the same on the
 ///     array x array pairs only;
 ///   empty: `RoaringBitmap::new()` and its `len` per pair.
-fn profile(path: &str, reps: usize) {
+fn profile_pairs(path: &str, reps: usize) {
     let sets = load_sets(path);
     let b = build_all(&sets);
     // Each bitmap as (key, container, its values) per key, kinds as
@@ -2063,10 +2063,10 @@ fn main() {
         dense(&args[2], &args[3], reps);
     } else if n == 3 && args[1] == "successive" {
         successive(&args[2], reps);
-    } else if n >= 3 && args[1] == "profile" {
+    } else if n >= 3 && args[1] == "profile-pairs" {
         let mut i = 2;
         while i < n {
-            profile(&args[i], reps);
+            profile_pairs(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "kernels" {

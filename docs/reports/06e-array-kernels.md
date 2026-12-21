@@ -31,7 +31,7 @@ are reverted.
 
 ## Part 1: profile (before)
 
-Profile: `bench_roarproof profile SET… 7`, in `results-06e/profile-before.txt`.
+Profile: `bench_roarproof profile-pairs SET… 7` (named `profile` until the review merged 06d's mode of that name), in `results-06e/profile-before.txt`.
 Pair classes come from `pairs`, in `experiments/bench/c/pairs.c`.
 
 **Why census1881's count is 4.9× CRoaring while its `and` is 2.0×.**
@@ -313,7 +313,7 @@ left it in place. A later task can remove the three together.
 
 1. **Run×array and run×run kernels (06f).** This is the largest remaining cost
    on census1881, wikileaks-noquotes and dimension_033. Use
-   `bench_roarproof profile` to see the split.
+   `bench_roarproof profile-pairs` to see the split.
 2. **The bitmap-level walk.** uscensus2000's count is 7.5 µs against 2.0, and
    census1881's walk is 2.5 µs. The candidates are galloping over keys and
    keys stored contiguously, in `bitmap.rt`.

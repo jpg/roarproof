@@ -74,7 +74,6 @@ from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-
     serial-gather_pairs-given, serial-gather_values-given, encoder-block_words-given
 from Rattle.roarproof.specs.Format use all_le_bytes
 from native.List use replicate
-
 -- Task 06e: the array kernels (src/array_kernels.rt).
 from Rattle.roarproof.crate.given use
     array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given,
@@ -848,6 +847,7 @@ abbrev pub serial-put_pairs {𝓁} : serial-put_pairs-given {𝓁, _}
 serial-put_pairs = record {
   loop-n = λ now. (now.i ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
       × (now.out.old ≡ now.args.out.old ++ runs_bytes (take now.i now.pairs.now));
+}
 
 -- Task 06e: the array kernels. A lane's bit says whether `b` (or the part of
 -- it seen so far) holds that lane's value.
