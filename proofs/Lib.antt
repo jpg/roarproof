@@ -380,6 +380,10 @@ pub from Rattle.roarproof.crate.proofs.Gallop use
     array_kernels-andnot_gallop-returns-clause-sorted,
     array_kernels-andnot_skip-walk-preserved, array_kernels-andnot_skip-returns-clause-values,
     array_kernels-andnot_skip-returns-clause-sorted
+pub mod Unions
+pub from Rattle.roarproof.crate.proofs.Unions use
+    array_kernels-or-walk-preserved, array_kernels-or-returns-clause-values, array_kernels-or-returns-clause-sorted,
+    array_kernels-xor-walk-preserved, array_kernels-xor-returns-clause-values, array_kernels-xor-returns-clause-sorted
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

@@ -627,6 +627,185 @@ fn k_simd_bits(a: &[u16], b: &[u16]) -> u64 {
     c + k_merge(&a[i..], &b[j..])
 }
 
+// The merges that make a list: branchy, pushing (as merge.rt), and branch-free
+// into a buffer of n + m zeros, cut to length at the end.
+fn k_or_branchy(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        if x < y {
+            out.push(x);
+            i += 1;
+        } else if y < x {
+            out.push(y);
+            j += 1;
+        } else {
+            out.push(x);
+            i += 1;
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+fn k_or_branchfree(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = vec![0u16; n + m];
+    let (mut i, mut j, mut k) = (0, 0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        out[k] = if x <= y { x } else { y };
+        k += 1;
+        i += (x <= y) as usize;
+        j += (y <= x) as usize;
+    }
+    out.truncate(k);
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+// As k_or_branchfree, but pushing (only the capacity check branches), and
+// with the shape the proof can use: values through `if` expressions.
+fn k_or_push(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        out.push(if x <= y { x } else { y });
+        i += (x <= y) as usize;
+        j += (y <= x) as usize;
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+// As k_or_push, written with `if`s only (the shape of src/merge.rt).
+fn k_or_ifs(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        let v = if x <= y { x } else { y };
+        out.push(v);
+        if x <= y {
+            i += 1;
+        }
+        if y <= x {
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+fn k_xor_ifs(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        let v = if x <= y { x } else { y };
+        if x != y {
+            out.push(v);
+        }
+        if x <= y {
+            i += 1;
+        }
+        if y <= x {
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+fn k_xor_branchy(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n + m);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        if x < y {
+            out.push(x);
+            i += 1;
+        } else if y < x {
+            out.push(y);
+            j += 1;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+fn k_xor_branchfree(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = vec![0u16; n + m];
+    let (mut i, mut j, mut k) = (0, 0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        out[k] = if x <= y { x } else { y };
+        k += (x != y) as usize;
+        i += (x <= y) as usize;
+        j += (y <= x) as usize;
+    }
+    out.truncate(k);
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out.len() as u64
+}
+
+fn k_andnot_branchy(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = Vec::with_capacity(n);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        if x < y {
+            out.push(x);
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.len() as u64
+}
+
+fn k_andnot_branchfree(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let mut out: Vec<u16> = vec![0u16; n];
+    let (mut i, mut j, mut k) = (0, 0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        out[k] = x;
+        k += (x < y) as usize;
+        i += (x <= y) as usize;
+        j += (y <= x) as usize;
+    }
+    out.truncate(k);
+    out.extend_from_slice(&a[i..]);
+    out.len() as u64
+}
+
 fn k_hybrid(a: &[u16], b: &[u16], t: usize) -> u64 {
     let (n, m) = (a.len(), b.len());
     if n * t < m || m * t < n {
@@ -711,11 +890,12 @@ fn kernels(path: &str, reps: usize) {
     }
     let names = [
         "merge", "branchfree", "gallop", "simd_count", "simd_and", "simd16_count", "hybrid4", "hybrid8", "hybrid16",
-        "hybrid32", "hybrid64", "simd_bits_count",
+        "hybrid32", "hybrid64", "simd_bits_count", "or_branchy", "or_branchfree", "xor_branchy", "xor_branchfree",
+        "andnot_branchy", "andnot_branchfree", "or_push", "or_ifs", "xor_ifs",
     ];
     let name = base_name(path);
     let mut part = 0;
-    while part < 12 {
+    while part < 21 {
         let mut t: Vec<u64> = Vec::new();
         let mut check = 0;
         let mut r = 0;
@@ -738,8 +918,26 @@ fn kernels(path: &str, reps: usize) {
                     k_simd16(x, y)
                 } else if part <= 10 {
                     k_hybrid(x, y, 1 << (part - 4))
-                } else {
+                } else if part == 11 {
                     k_simd_bits(x, y)
+                } else if part == 12 {
+                    k_or_branchy(x, y)
+                } else if part == 13 {
+                    k_or_branchfree(x, y)
+                } else if part == 14 {
+                    k_xor_branchy(x, y)
+                } else if part == 15 {
+                    k_xor_branchfree(x, y)
+                } else if part == 16 {
+                    k_andnot_branchy(x, y)
+                } else if part == 17 {
+                    k_andnot_branchfree(x, y)
+                } else if part == 18 {
+                    k_or_push(x, y)
+                } else if part == 19 {
+                    k_or_ifs(x, y)
+                } else {
+                    k_xor_ifs(x, y)
                 };
                 p += 1;
             }

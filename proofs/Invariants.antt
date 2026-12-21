@@ -75,7 +75,8 @@ from Rattle.roarproof.crate.given use
     array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given,
     array_kernels-and-given, array_kernels-andnot-given,
     array_kernels-probe-given, array_kernels-gallop-given, array_kernels-and_gallop-given,
-    array_kernels-and_len_gallop-given, array_kernels-andnot_gallop-given, array_kernels-andnot_skip-given
+    array_kernels-and_len_gallop-given, array_kernels-andnot_gallop-given, array_kernels-andnot_skip-given,
+    array_kernels-or-given, array_kernels-xor-given
 from native.Bits use test_bit
 from native.List use get_or
 
@@ -933,4 +934,19 @@ array_kernels-andnot_skip = record {
   walk = λ now. (now.i ≤ length now.a.now) × (now.t ≤ length now.b.now)
       × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
       × (now.out ++ andnot (drop now.i now.a.now) (drop now.t now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+-- The select-shaped merges: what is out, then the merge of what is left.
+abbrev pub array_kernels-or {𝓁} : array_kernels-or-given {𝓁, _}
+array_kernels-or = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-xor {𝓁} : array_kernels-xor-given {𝓁, _}
+array_kernels-xor = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ xor (drop now.i now.a.now) (drop now.j now.b.now) ≡ xor now.a.now now.b.now);
 }

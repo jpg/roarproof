@@ -210,6 +210,70 @@ pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
     count + crate::merge::and_len(&a[i..], &b[j..])
 }
 
+/// The values in either list, in one walk. Each step pushes the smaller head
+/// and then moves past it on each side that has it: two tests that don't
+/// depend on each other, which the compiler can make selects, in place of a
+/// three-way branch. What is left of either list is copied whole.
+pub(crate) fn or(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.or a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n + m);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        let v = if x <= y { x } else { y };
+        out.push(v);
+        if x <= y {
+            i += 1;
+        }
+        if y <= x {
+            j += 1;
+        }
+    }
+    out.extend_from_copies(&a[i..]);
+    out.extend_from_copies(&b[j..]);
+    out
+}
+
+/// The values in exactly one list, in the walk of `or`, pushing the smaller
+/// head only when the heads differ.
+pub(crate) fn xor(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.xor a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n + m);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        let v = if x <= y { x } else { y };
+        if x != y {
+            out.push(v);
+        }
+        if x <= y {
+            i += 1;
+        }
+        if y <= x {
+            j += 1;
+        }
+    }
+    out.extend_from_copies(&a[i..]);
+    out.extend_from_copies(&b[j..]);
+    out
+}
+
 /// Whether a list of `n` values is short enough beside one of `m` to look
 /// its values up by gallops: `n` is less than a 32nd of `m`.
 #[total]

@@ -1,0 +1,193 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the select-shaped merges of src/array_kernels.rt (task 06e),
+-- `or` and `xor`: each step is one lemma of specs/Lemmas/MergeAt.antt, found
+-- from the three tests of the step, which don't depend on each other.
+from RattleGenerated.Prelude use ThisTarget
+mod Unions ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take,
+    true, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.roarproof.crate.needs use
+    array_kernels-or-walk-preserved-goal, array_kernels-or-returns-clause-values-goal,
+    array_kernels-or-returns-clause-sorted-goal,
+    array_kernels-xor-walk-preserved-goal, array_kernels-xor-returns-clause-values-goal,
+    array_kernels-xor-returns-clause-sorted-goal
+from Rattle.roarproof.specs.Model use Ascending, andnot, or, xor
+from Rattle.roarproof.specs.Lemmas.Merge use andnot_nil, asc_or, asc_xor, ascending_drop, or_left
+from Rattle.roarproof.specs.Lemmas.MergeAt use
+    at_end, or_eq_at, or_gt_at, or_lt_at, xor_eq_at, xor_gt_at, xor_lt_at
+from Rattle.roarproof.crate.proofs.ArrayKernels use out_keep, out_skip
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub or_nil_asc : (s : List ℕ) → Ascending s → or s [] ≡ s
+or_nil_asc [] h = refl
+or_nil_asc (x ∷ s) h = or_left x s [] h tt tt ∙ ap (λ l. x ∷ l) (or_nil_asc s h.1)
+
+-- When the walk stops, what is left of both lists goes out as it is.
+pub or_rest : (a b : List ℕ) (i j : ℕ) → Ascending a → (length a ≤ i) ⊎ (length b ≤ j)
+    → or (drop i a) (drop j b) ≡ drop i a ++ drop j b
+or_rest a b i j ha h = elim h [
+    inl le ↦ rw (at_end a i le) refl
+  | inr le ↦ rw (at_end b j le) (or_nil_asc (drop i a) (ascending_drop i a ha) ∙ sym (append-nil (drop i a)))
+  ]
+
+pub xor_rest : (a b : List ℕ) (i j : ℕ) → Ascending a → (length a ≤ i) ⊎ (length b ≤ j)
+    → xor (drop i a) (drop j b) ≡ drop i a ++ drop j b
+xor_rest a b i j ha h = elim h [
+    inl le ↦ rw (at_end a i le) (andnot_nil (drop j b))
+  | inr le ↦
+      rw (at_end b j le, andnot_nil (drop i a))
+        (or_nil_asc (drop i a) (ascending_drop i a ha) ∙ sym (append-nil (drop i a)))
+  ]
+
+pub array_kernels-or-walk-preserved {𝓁} : array_kernels-or-walk-preserved-goal {𝓁}
+array_kernels-or-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let j = known.walk.j in
+    let out = known.walk.out in
+    let inv = known.walk.invariant in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let la : i < length a = grind only (known.if-i-n.is, inv.2) in
+    let lb : j < length b = grind only (known.if-j-m.is, inv.3) in
+    let v = known.if-x-y.v in
+    let i2 = known.if-x-y-then-j-m.i in
+    let j2 = known.if-y-x.j in
+    let vs : ((x ≤ y) → v ≡ x) × ((y < x) → v ≡ y) = elim known.if-x-y.branch [
+          inl w ↦ (λ _. w.v-is, λ lt. absurd (omega only (lt, w.if-x-y.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-x-y.is)), λ _. w.v-is)
+        ] in
+    let is : ((x ≤ y) → i2 ≡ i + 1) × ((y < x) → i2 ≡ i) = elim known.if-x-y-then-j-m.branch [
+          inl w ↦ (λ _. grind only (w.i-is, w.i.is), λ lt. absurd (omega only (lt, w.if-x-y-then-j-m.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-x-y-then-j-m.is)), λ _. w.i-is)
+        ] in
+    let js : ((y ≤ x) → j2 ≡ j + 1) × ((x < y) → j2 ≡ j) = elim known.if-y-x.branch [
+          inl w ↦ (λ _. grind only (w.j-is, w.j.is), λ lt. absurd (omega only (lt, w.if-y-x.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-y-x.is)), λ _. w.j-is)
+        ] in
+    let pushed : known.borrow-push.new ≡ out ++ [ v ] = known.push.ensures.value in
+    let cases : (x < y) ⊎ ((y < x) ⊎ ((y ≤ x) × (x ≤ y))) = omega in
+    rw pushed (elim cases [
+      inl lt ↦
+        let st = or_lt_at a b i j x y ha hb fx fy lt in
+        rw (vs.0 (omega only (lt)), is.0 (omega only (lt)), js.1 lt)
+          (omega, omega, inv.2, inv.3, out_keep out _ _ (or a b) x st inv.4)
+    | inr r ↦ elim r [
+        inl gt ↦
+          let st = or_gt_at a b i j x y ha hb fx fy gt in
+          rw (vs.1 gt, is.1 gt, js.0 (omega only (gt)))
+            (omega, omega, inv.2, inv.3, out_keep out _ _ (or a b) y st inv.4)
+      | inr eq ↦
+          let st = or_eq_at a b i j x y ha hb fx fy eq.0 eq.1 in
+          rw (vs.0 eq.1, is.0 eq.1, js.0 eq.0)
+            (omega, omega, inv.2, inv.3, out_keep out _ _ (or a b) x st inv.4)
+      ]
+    ])
+
+pub array_kernels-or-returns-clause-values {𝓁} : array_kernels-or-returns-clause-values-goal {𝓁}
+array_kernels-or-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m.is, inv.3))
+        ] in
+    let rest = or_rest a b known.walk.i known.walk.j known.requires.0 over in
+    rw (known.extend_from_copies-2.ensures.value, known.extend_from_copies.ensures.value,
+        known.index.ensures.value, known.index-2.ensures.value)
+      (append_assoc known.walk.out _ _ ∙ ap (λ l. known.walk.out ++ l) (sym rest) ∙ inv.4)
+
+pub array_kernels-or-returns-clause-sorted {𝓁} : array_kernels-or-returns-clause-sorted-goal {𝓁}
+array_kernels-or-returns-clause-sorted known =
+    subst Ascending (sym (array_kernels-or-returns-clause-values known))
+      (asc_or known.args.a.now known.args.b.now known.requires.0 known.requires.1)
+
+pub array_kernels-xor-walk-preserved {𝓁} : array_kernels-xor-walk-preserved-goal {𝓁}
+array_kernels-xor-walk-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.walk.i in
+    let j = known.walk.j in
+    let out = known.walk.out in
+    let inv = known.walk.invariant in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let la : i < length a = grind only (known.if-i-n.is, inv.2) in
+    let lb : j < length b = grind only (known.if-j-m.is, inv.3) in
+    let v = known.if-x-y.v in
+    let o2 = known.if-x-y-then-j-m.out in
+    let i2 = known.if-x-y-then-j-m-2.i in
+    let j2 = known.if-y-x.j in
+    let vs : ((x ≤ y) → v ≡ x) × ((y < x) → v ≡ y) = elim known.if-x-y.branch [
+          inl w ↦ (λ _. w.v-is, λ lt. absurd (omega only (lt, w.if-x-y.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-x-y.is)), λ _. w.v-is)
+        ] in
+    let os : (((x < y) ⊎ (y < x)) → o2 ≡ out ++ [ v ]) × ((y ≤ x) → (x ≤ y) → o2 ≡ out) =
+        elim known.if-x-y-then-j-m.branch [
+          inl w ↦
+            ( λ _. w.out-is ∙ w.push.ensures.value
+            , λ le1 le2. absurd (grind only (le1, le2, w.if-x-y-then-j-m.is)) )
+        | inr w ↦
+            ( λ d. absurd (elim d [ inl lt ↦ grind only (lt, w.if-x-y-then-j-m.is)
+                                  | inr gt ↦ grind only (gt, w.if-x-y-then-j-m.is) ])
+            , λ _ _. w.out-is )
+        ] in
+    let is : ((x ≤ y) → i2 ≡ i + 1) × ((y < x) → i2 ≡ i) = elim known.if-x-y-then-j-m-2.branch [
+          inl w ↦ (λ _. grind only (w.i-is, w.i.is), λ lt. absurd (omega only (lt, w.if-x-y-then-j-m-2.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-x-y-then-j-m-2.is)), λ _. w.i-is)
+        ] in
+    let js : ((y ≤ x) → j2 ≡ j + 1) × ((x < y) → j2 ≡ j) = elim known.if-y-x.branch [
+          inl w ↦ (λ _. grind only (w.j-is, w.j.is), λ lt. absurd (omega only (lt, w.if-y-x.is)))
+        | inr w ↦ (λ le. absurd (omega only (le, w.if-y-x.is)), λ _. w.j-is)
+        ] in
+    let cases : (x < y) ⊎ ((y < x) ⊎ ((y ≤ x) × (x ≤ y))) = omega in
+    elim cases [
+      inl lt ↦
+        let st = xor_lt_at a b i j x y ha hb fx fy lt in
+        rw (os.0 (inl lt), vs.0 (omega only (lt)), is.0 (omega only (lt)), js.1 lt)
+          (omega, omega, inv.2, inv.3, out_keep out _ _ (xor a b) x st inv.4)
+    | inr r ↦ elim r [
+        inl gt ↦
+          let st = xor_gt_at a b i j x y ha hb fx fy gt in
+          rw (os.0 (inr gt), vs.1 gt, is.1 gt, js.0 (omega only (gt)))
+            (omega, omega, inv.2, inv.3, out_keep out _ _ (xor a b) y st inv.4)
+      | inr eq ↦
+          let st = xor_eq_at a b i j x y ha hb fx fy eq.0 eq.1 in
+          rw (os.1 eq.0 eq.1, is.0 eq.1, js.0 eq.0)
+            (omega, omega, inv.2, inv.3, out_skip out _ _ (xor a b) st inv.4)
+      ]
+    ]
+
+pub array_kernels-xor-returns-clause-values {𝓁} : array_kernels-xor-returns-clause-values-goal {𝓁}
+array_kernels-xor-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.walk.invariant in
+    let over : (length a ≤ known.walk.i) ⊎ (length b ≤ known.walk.j) = elim known.not-then-i-n.branch [
+          inl w ↦ inl (grind only (w.if-i-n.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m.is, inv.3))
+        ] in
+    let rest = xor_rest a b known.walk.i known.walk.j known.requires.0 over in
+    rw (known.extend_from_copies-2.ensures.value, known.extend_from_copies.ensures.value,
+        known.index.ensures.value, known.index-2.ensures.value)
+      (append_assoc known.walk.out _ _ ∙ ap (λ l. known.walk.out ++ l) (sym rest) ∙ inv.4)
+
+pub array_kernels-xor-returns-clause-sorted {𝓁} : array_kernels-xor-returns-clause-sorted-goal {𝓁}
+array_kernels-xor-returns-clause-sorted known =
+    subst Ascending (sym (array_kernels-xor-returns-clause-values known))
+      (asc_xor known.args.a.now known.args.b.now known.requires.0 known.requires.1)
