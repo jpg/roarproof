@@ -22,6 +22,7 @@ filegroup(
         ":bench_croaring_default",
         ":bench_c_encoder",
         ":bench_croaring_default_v3",
+        ":damage",
         ":data",
         ":report",
         ":scripts",
@@ -177,6 +178,13 @@ cc_binary(
     srcs = ["c/gen.c"],
     copts = ["-O2"],
     deps = [":common"],
+)
+
+# Task 06h: damaged portable files, and the table of what each reader accepts.
+cc_binary(
+    name = "damage",
+    srcs = ["c/damage.c"],
+    copts = ["-O2"],
 )
 
 # Makes the tables from the harnesses' RESULT lines.

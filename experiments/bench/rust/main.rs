@@ -183,6 +183,42 @@ fn successive(path: &str, reps: usize) {
     }
 }
 
+/// Task 06h: the successive operations in place (`&=`, `|=`, `^=`, `-=`) on
+/// clones of B[i], made before each pass and dropped after it, outside the
+/// timed region.
+fn inplace(path: &str, reps: usize) {
+    let b = build_all(&load_sets(path));
+    let n = b.len().saturating_sub(1);
+    for (o, name) in ["and", "or", "xor", "andnot"].iter().enumerate() {
+        let mut t = Vec::new();
+        let mut check = 0;
+        let mut counted = 0;
+        for r in 0..=reps {
+            let mut c: Vec<RoaringBitmap> = b[..n].to_vec();
+            let a0 = allocs();
+            let t0 = Instant::now();
+            let mut k = 0u64;
+            for i in 0..n {
+                match o {
+                    0 => c[i] &= &b[i + 1],
+                    1 => c[i] |= &b[i + 1],
+                    2 => c[i] ^= &b[i + 1],
+                    _ => c[i] -= &b[i + 1],
+                }
+                k += c[i].len();
+            }
+            let dt = ns(t0);
+            if r > 0 {
+                t.push(dt);
+                counted += allocs() - a0;
+            }
+            check = k;
+            drop(c);
+        }
+        report("inplace", &base_name(path), name, 1000.0, 0, counted as f64 / reps as f64, check, &t);
+    }
+}
+
 fn write_wl(path: &str, reps: usize) {
     let b = build_all(&load_sets(path));
     let mut t = Vec::new();
@@ -257,6 +293,11 @@ fn suite(dir: &str, what: &str, reps: usize) {
             successive(&format!("{dir}/{n}.bin"), reps);
         }
     }
+    if all || what == "inplace" {
+        for n in REAL {
+            inplace(&format!("{dir}/{n}.bin"), reps);
+        }
+    }
     for w in ["write", "build"] {
         if all || what == w {
             for n in SYNTH.iter().chain(REAL.iter()) {
@@ -329,7 +370,12 @@ fn read_blobs(inp: &str, outp: &str) {
     while p + 4 <= bytes.len() {
         let len = u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) as usize;
         p += 4;
-        match RoaringBitmap::deserialize_from(&bytes[p..p + len]) {
+        // A panic on damaged bytes counts as a refusal (task 06h).
+        let blob = &bytes[p..p + len];
+        match std::panic::catch_unwind(|| RoaringBitmap::deserialize_from(blob)).unwrap_or_else(|_| {
+            eprintln!("deserialize_from panicked on blob at byte {p}");
+            Err(std::io::Error::other("panic"))
+        }) {
             Err(_) => out.extend_from_slice(&0xffffffffu32.to_le_bytes()),
             Ok(b) => {
                 out.extend_from_slice(&(b.len() as u32).to_le_bytes());
@@ -376,6 +422,76 @@ fn load_wl(inp: &str, reps: usize) {
     println!("LOAD {IMPL} {} {} {} {} sink {}", base_name(inp), blobs.len(), total, t[t.len() / 2], sink);
 }
 
+fn read_blob_file(inp: &str) -> Vec<Vec<u8>> {
+    let bytes = std::fs::read(inp).unwrap();
+    let mut blobs = Vec::new();
+    let mut p = 0;
+    while p + 4 <= bytes.len() {
+        let len = u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) as usize;
+        p += 4;
+        blobs.push(bytes[p..p + len].to_vec());
+        p += len;
+    }
+    blobs
+}
+
+/// Task 06h: workload 4 (docs/bench/PROTOCOL.md). roaring-rs has no read in
+/// place, so its rows are `load` (`deserialize_from` of every blob, each
+/// dropped before the next) and, on sets of two or more bitmaps, `load_use`
+/// (every blob read and kept, the middle two intersected, all dropped).
+fn load4(inp: &str, what: &str, reps: usize) {
+    let blobs = read_blob_file(inp);
+    let total: u64 = blobs.iter().map(|b| b.len() as u64).sum();
+    let name = inp.rsplit('/').next().unwrap();
+    let name = name.strip_suffix(".blobs").unwrap_or(name);
+    let all = what == "all";
+    if all || what == "load" {
+        let mut t = Vec::new();
+        let (mut check, mut counted) = (0u64, 0u64);
+        for r in 0..=reps {
+            let a0 = allocs();
+            let t0 = Instant::now();
+            let mut k = 0u64;
+            for b in &blobs {
+                let m = RoaringBitmap::deserialize_from(&b[..]).unwrap();
+                if r == 0 {
+                    k += m.len();
+                }
+                drop(m);
+            }
+            let dt = ns(t0);
+            if r == 0 {
+                check = k;
+            } else {
+                t.push(dt);
+                counted += allocs() - a0;
+            }
+        }
+        report("load", name, "load", 1000.0, total, counted as f64 / reps as f64, check, &t);
+    }
+    if (all || what == "use" || what == "load_use") && blobs.len() >= 2 {
+        let mid = blobs.len() / 2 - 1;
+        let mut t = Vec::new();
+        let (mut check, mut counted) = (0u64, 0u64);
+        for r in 0..=reps {
+            let a0 = allocs();
+            let t0 = Instant::now();
+            let ms: Vec<RoaringBitmap> =
+                blobs.iter().map(|b| RoaringBitmap::deserialize_from(&b[..]).unwrap()).collect();
+            let x = &ms[mid] & &ms[mid + 1];
+            check = x.len();
+            drop(x);
+            drop(ms);
+            let dt = ns(t0);
+            if r > 0 {
+                t.push(dt);
+                counted += allocs() - a0;
+            }
+        }
+        report("use", name, "load_use", 1000.0, total, counted as f64 / reps as f64, check, &t);
+    }
+}
+
 fn main() {
     let cpu: i64 = std::env::var("BENCH_CPU").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
     let mode = std::env::args().nth(1).unwrap_or_default();
@@ -403,6 +519,8 @@ fn main() {
         [_, "write", x] => write_wl(x, reps),
         [_, "build", x] => build(x, reps),
         [_, "load", xs @ ..] => xs.iter().for_each(|x| load_wl(x, reps)),
+        [_, "load4", w, xs @ ..] => xs.iter().for_each(|x| load4(x, w, reps)),
+        [_, "inplace", x] => inplace(x, reps),
         [_, "run", x, y] => run_scripts(x, y),
         [_, "read", x, y] => read_blobs(x, y),
         [_, "roundtrip", x, y] => {

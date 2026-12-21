@@ -167,6 +167,43 @@ static void successive(const char *path) {
   }
 }
 
+// Task 06h: the successive operations in place, op(B[i], B[i+1]) into a copy
+// of B[i]. The copies are made before each pass and freed after it, outside
+// the timed region; per = 1000 (us/pass).
+typedef void (*inop)(roaring_bitmap_t *, const roaring_bitmap_t *);
+static const char *ip_names[] = {"and", "or", "xor", "andnot"};
+static inop ipops[] = {roaring_bitmap_and_inplace, roaring_bitmap_or_inplace,
+                       roaring_bitmap_xor_inplace, roaring_bitmap_andnot_inplace};
+
+static void inplace(const char *path) {
+  sets s = load_sets(path);
+  roaring_bitmap_t **b = build_all(&s);
+  roaring_bitmap_t **c = malloc(sizeof(*c) * (s.count + 1));
+  for (int o = 0; o < 4; o++) {
+    double t[64];
+    uint64_t check = 0, counted = 0;
+    for (int r = -1; r < repeats; r++) {
+      for (uint32_t i = 0; i + 1 < s.count; i++) c[i] = roaring_bitmap_copy(b[i]);
+      uint64_t a0 = allocs;
+      uint64_t k = 0;
+      double t0 = now_ns();
+      for (uint32_t i = 0; i + 1 < s.count; i++) {
+        ipops[o](c[i], b[i + 1]);
+        k += roaring_bitmap_get_cardinality(c[i]);
+      }
+      double t1 = now_ns();
+      if (r >= 0) {
+        t[r] = t1 - t0;
+        counted += allocs - a0;
+      }
+      check = k;
+      for (uint32_t i = 0; i + 1 < s.count; i++) roaring_bitmap_free(c[i]);
+    }
+    report(VARIANT, "inplace", base_name(path), ip_names[o], 1000, 0, (double)counted / repeats,
+           check, t);
+  }
+}
+
 // Workload 2: for every bitmap, size, allocate and serialize. Then the memcpy
 // of the same bytes, with the same allocations.
 static void write_wl(const char *path) {
@@ -404,6 +441,152 @@ static void load_wl(const char *in) {
   fflush(stdout);
 }
 
+// Task 06h: the blobs of a file that roarproof's `dump` wrote.
+typedef struct {
+  size_t n, total;
+  char **buf;
+  uint32_t *len;
+} blobs;
+
+static blobs read_blob_file(const char *in) {
+  FILE *f = fopen(in, "rb");
+  if (!f) die("cannot read", in);
+  blobs b = {0, 0, 0, 0};
+  size_t cap = 1024;
+  b.buf = malloc(sizeof(char *) * cap);
+  b.len = malloc(sizeof(uint32_t) * cap);
+  uint32_t len;
+  while (fread(&len, 4, 1, f) == 1) {
+    if (b.n == cap) {
+      cap *= 2;
+      b.buf = realloc(b.buf, sizeof(char *) * cap);
+      b.len = realloc(b.len, sizeof(uint32_t) * cap);
+    }
+    b.buf[b.n] = malloc(len + 1);
+    if (fread(b.buf[b.n], 1, len, f) != len) die("truncated", in);
+    b.len[b.n] = len;
+    b.total += len;
+    b.n++;
+  }
+  fclose(f);
+  return b;
+}
+
+// The checked load: portable_deserialize_safe, then internal_validate.
+static roaring_bitmap_t *load_one(const char *buf, size_t len) {
+  roaring_bitmap_t *b = roaring_bitmap_portable_deserialize_safe(buf, len);
+  const char *reason = 0;
+  if (b && !roaring_bitmap_internal_validate(b, &reason)) {
+    roaring_bitmap_free(b);
+    return 0;
+  }
+  return b;
+}
+
+// The checked open in place: portable_deserialize_size bounds the read, then
+// portable_deserialize_frozen (which copies no container), then
+// internal_validate. The bytes must outlive the bitmap.
+static roaring_bitmap_t *open_one(const char *buf, size_t len) {
+  size_t need = roaring_bitmap_portable_deserialize_size(buf, len);
+  if (need == 0 || need > len) return 0;
+  roaring_bitmap_t *b = roaring_bitmap_portable_deserialize_frozen(buf);
+  const char *reason = 0;
+  if (b && !roaring_bitmap_internal_validate(b, &reason)) {
+    roaring_bitmap_free(b);
+    return 0;
+  }
+  return b;
+}
+
+// Task 06h: workload 4 (docs/bench/PROTOCOL.md). WHAT is all, load, open or
+// use. Rows (us per pass): load and open of every blob, each freed before the
+// next; load_use and open_use, on sets of two or more bitmaps: every blob
+// loaded or opened and kept, then the middle two intersected, then all
+// freed. check: the sum of the cardinalities (from the warm-up pass), or the
+// intersection's.
+static void load4(const char *in, const char *what) {
+  blobs bl = read_blob_file(in);
+  const char *name = base_name(in);
+  char input[256];
+  snprintf(input, sizeof input, "%s", name);
+  int all = !strcmp(what, "all");
+  for (int way = 0; way < 2; way++) {
+    const char *op = way ? "open" : "load";
+    if (!all && strcmp(what, op)) continue;
+    double t[64];
+    uint64_t check = 0, counted = 0;
+    for (int r = -1; r < repeats; r++) {
+      uint64_t a0 = allocs, k = 0;
+      double t0 = now_ns();
+      for (size_t i = 0; i < bl.n; i++) {
+        roaring_bitmap_t *b = way ? open_one(bl.buf[i], bl.len[i]) : load_one(bl.buf[i], bl.len[i]);
+        if (!b) die("bad blob", in);
+        if (r < 0) k += roaring_bitmap_get_cardinality(b);
+        roaring_bitmap_free(b);
+      }
+      double t1 = now_ns();
+      if (r < 0) check = k;
+      else {
+        t[r] = t1 - t0;
+        counted += allocs - a0;
+      }
+    }
+    report(VARIANT, way ? "open" : "load", input, op, 1000, bl.total, (double)counted / repeats, check, t);
+  }
+  int one = !strcmp(what, "load_use") || !strcmp(what, "open_use");
+  if (bl.n < 2 || !(all || one || !strcmp(what, "use"))) return;
+  size_t mid = bl.n / 2 - 1;
+  roaring_bitmap_t **ms = malloc(sizeof(*ms) * bl.n);
+  for (int way = 0; way < 2; way++) {
+    // load_use or open_use alone, so that the peak memory is that way's.
+    if (one && strcmp(what, way ? "open_use" : "load_use")) continue;
+    double t[64];
+    uint64_t check = 0, counted = 0;
+    for (int r = -1; r < repeats; r++) {
+      uint64_t a0 = allocs;
+      double t0 = now_ns();
+      for (size_t i = 0; i < bl.n; i++) {
+        ms[i] = way ? open_one(bl.buf[i], bl.len[i]) : load_one(bl.buf[i], bl.len[i]);
+        if (!ms[i]) die("bad blob", in);
+      }
+      roaring_bitmap_t *x = roaring_bitmap_and(ms[mid], ms[mid + 1]);
+      check = roaring_bitmap_get_cardinality(x);
+      roaring_bitmap_free(x);
+      for (size_t i = 0; i < bl.n; i++) roaring_bitmap_free(ms[i]);
+      double t1 = now_ns();
+      if (r >= 0) {
+        t[r] = t1 - t0;
+        counted += allocs - a0;
+      }
+    }
+    report(VARIANT, "use", input, way ? "open_use" : "load_use", 1000, bl.total,
+           (double)counted / repeats, check, t);
+  }
+}
+
+// Task 06h: the damaged files, opened in place (open_one); output as `read`.
+static void read_open(const char *in, const char *outp) {
+  blobs bl = read_blob_file(in);
+  FILE *o = fopen(outp, "wb");
+  if (!o) die("cannot write", outp);
+  for (size_t i = 0; i < bl.n; i++) {
+    roaring_bitmap_t *b = open_one(bl.buf[i], bl.len[i]);
+    if (!b) {
+      uint32_t bad = 0xffffffffu;
+      fwrite(&bad, 4, 1, o);
+    } else {
+      uint32_t c = (uint32_t)roaring_bitmap_get_cardinality(b);
+      uint32_t *v = malloc(sizeof(uint32_t) * (c + 1));
+      roaring_bitmap_to_uint32_array(b, v);
+      fwrite(&c, 4, 1, o);
+      fwrite(v, 4, c, o);
+      free(v);
+      roaring_bitmap_free(b);
+    }
+  }
+  fclose(o);
+}
+
 // Reads one portable bitmap and writes it back, run-optimized as written.
 static void roundtrip(const char *in, const char *outp) {
   size_t n;
@@ -483,6 +666,11 @@ static void suite(const char *dir, const char *what) {
       snprintf(a, sizeof a, "%s/%s.bin", dir, REAL[i]);
       successive(a);
     }
+  if (all || !strcmp(what, "inplace"))
+    for (int i = 0; REAL[i]; i++) {
+      snprintf(a, sizeof a, "%s/%s.bin", dir, REAL[i]);
+      inplace(a);
+    }
   for (int w = 0; w < 2; w++) {
     const char *name = w ? "build" : "write";
     if (!all && strcmp(what, name)) continue;
@@ -547,6 +735,10 @@ int main(int argc, char **argv) {
   if (argc == 4 && !strcmp(argv[1], "suite")) suite(argv[2], argv[3]);
   else if (argc == 4 && !strcmp(argv[1], "dense")) dense(argv[2], argv[3]);
   else if (argc == 3 && !strcmp(argv[1], "successive")) successive(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "inplace")) inplace(argv[2]);
+  else if (argc >= 4 && !strcmp(argv[1], "load4"))
+    for (int i = 3; i < argc; i++) load4(argv[i], argv[2]);
+  else if (argc == 4 && !strcmp(argv[1], "readopen")) read_open(argv[2], argv[3]);
   else if (argc == 3 && !strcmp(argv[1], "write")) write_wl(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "build")) build(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "stats")) stats(argv[2]);

@@ -173,7 +173,7 @@ SHA-256 in the report.
 
 ## Reporting
 
-The README's tables, filled in: the medians, then a line per table on the
+The tables in [the results](RESULTS.md), filled in: the medians, then a line per table on the
 minimum and maximum, the CPU model, the seed and the input hashes. Targets stay
 as they were pencilled in; the "What we found" lines are written last.
 

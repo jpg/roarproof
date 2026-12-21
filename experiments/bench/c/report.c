@@ -16,13 +16,14 @@
 #include <string.h>
 
 typedef struct {
-  char impl[32], workload[16], input[32], op[48], allocs[16];
+  char impl[48], workload[16], input[32], op[48], allocs[16];
   double per, bytes, check, rss, med, min, max;
   int n;
 } row;
 
-static row rows[4096];
+static row rows[8192];
 static int nrows;
+static int best_mode;
 
 static int cmpd(const void *a, const void *b) {
   double x = *(const double *)a, y = *(const double *)b;
@@ -47,8 +48,8 @@ static void parse(const char *path) {
     snprintf(r.impl, sizeof r.impl, "%s", tok[0]);
     // roarproof's build has three ops; the direct encoder's two get rows of
     // their own.
-    if (!strcmp(tok[0], "roarproof") && !strncmp(tok[3], "encode_sorted", 13))
-      snprintf(r.impl, sizeof r.impl, "roarproof-%s", tok[3]);
+    if (!strncmp(tok[0], "roarproof", 9) && !strncmp(tok[3], "encode_sorted", 13))
+      snprintf(r.impl, sizeof r.impl, "%s-%s", tok[0], tok[3]);
     snprintf(r.workload, sizeof r.workload, "%s", tok[1]);
     snprintf(r.input, sizeof r.input, "%s", tok[2]);
     snprintf(r.op, sizeof r.op, "%s", tok[3]);
@@ -70,6 +71,9 @@ static void parse(const char *path) {
       if (!strcmp(rows[j].impl, r.impl) && !strcmp(rows[j].workload, r.workload) &&
           !strcmp(rows[j].input, r.input) && !strcmp(rows[j].op, r.op))
         break;
+    // With --best (task 06h), the row with the lower median wins, so that
+    // rounds run in separate processes give each implementation its best.
+    if (best_mode && j < nrows && rows[j].med <= r.med) continue;
     rows[j] = r;
     if (j == nrows) nrows++;
   }
@@ -85,6 +89,7 @@ static row *find(const char *impl, const char *w, const char *input, const char 
 }
 
 static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof-encode_sorted_checked",
+                              "roarproof-avx512", "roarproof-avx512-encode_sorted",
                               "c-encoder", "c-encoder-scalar", "croaring-avx2", "croaring-default", "roaring-rs", "go",
                               "croaring-avx2-v3", "croaring-default-v3", "roaring-rs-v3", "go-v3",
                               "memcpy", 0};
@@ -92,7 +97,7 @@ static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof
 // The direct encoder (task 06b), in Rattle or in C: its files are the planned
 // ones, never larger than another writer's.
 static int is_planned(const char *impl) {
-  return !strncmp(impl, "roarproof-encode_sorted", 23) || !strncmp(impl, "c-encoder", 9);
+  return (!strncmp(impl, "roarproof", 9) && strstr(impl, "encode_sorted")) || !strncmp(impl, "c-encoder", 9);
 }
 
 // Another project's library, as opposed to ours or memcpy.
@@ -291,15 +296,25 @@ static void wl_table(const char *w) {
 // cardinality, or a sum of cardinalities) for each operation, and the same
 // output size for each write and build, except that the direct encoder's
 // planned files may be smaller than another writer's (never larger).
+// Task 06h: rows whose checks are compared with each other. The in-place
+// operations' with the usual ones (by op); a load's with an open's (the sum
+// of the cardinalities, whatever the op).
+static const char *family(const char *w) {
+  if (!strcmp(w, "inplace")) return "successive";
+  if (!strcmp(w, "open")) return "load";
+  return w;
+}
+
 static void checks(void) {
   int compared = 0, bad = 0;
   for (int j = 0; j < nrows; j++) {
     row *a = &rows[j];
     for (int k = 0; k < j; k++) {
       row *b = &rows[k];
-      if (strcmp(a->workload, b->workload) || strcmp(a->input, b->input)) continue;
-      int counted = !strcmp(a->workload, "dense") || !strcmp(a->workload, "successive");
-      if (counted && strcmp(a->op, b->op)) continue;
+      if (strcmp(family(a->workload), family(b->workload)) || strcmp(a->input, b->input)) continue;
+      int byop = !strcmp(a->workload, "dense") || !strcmp(family(a->workload), "successive");
+      int counted = byop || !strcmp(family(a->workload), "load") || !strcmp(a->workload, "use");
+      if (byop && strcmp(a->op, b->op)) continue;
       if (!counted && (!strcmp(a->impl, "memcpy") || !strcmp(b->impl, "memcpy"))) continue;
       compared++;
       double x = counted ? a->check : a->bytes, y = counted ? b->check : b->bytes;
@@ -473,7 +488,356 @@ static int compare(int argc, char **argv) {
   return 0;
 }
 
+// ---- Task 06h: in place, loading, and the overall number. ----
+
+static const char *OPS4[] = {"and", "or", "xor", "andnot", 0};
+
+// Successive operations in place: each library's in-place time beside
+// roarproof's usual one (it has no in-place calls).
+static void inplace_table(void) {
+  if (!find("croaring-avx2", "inplace", "census1881", 0) && !find("go", "inplace", "census1881", 0)) return;
+  for (int o = 0; OPS4[o]; o++) {
+    printf("\n#### 1. Successive `%s` in place (µs per pass; roarproof's usual call)\n\n", OPS4[o]);
+    printf("| Data set | roarproof |");
+    for (int i = 0; IMPLS[i]; i++)
+      if (find(IMPLS[i], "inplace", "census1881", 0)) printf(" %s |", IMPLS[i]);
+    printf(" roarproof ÷ fastest in place | roarproof ÷ fastest of either |\n|---|---|");
+    for (int i = 0; IMPLS[i]; i++)
+      if (find(IMPLS[i], "inplace", "census1881", 0)) printf("---|");
+    printf("---|---|\n");
+    for (int d = 0; REAL[d]; d++) {
+      row *ours = find("roarproof", "successive", REAL[d], OPS4[o]);
+      printf("| %s |", REAL[d]);
+      if (ours) cell(ours->med / 1000, ours->min / 1000, ours->max / 1000);
+      else cell(NAN, 0, 0);
+      double best_ip = INFINITY, best = INFINITY;
+      for (int i = 0; IMPLS[i]; i++) {
+        if (!find(IMPLS[i], "inplace", "census1881", 0)) continue;
+        row *r = find(IMPLS[i], "inplace", REAL[d], OPS4[o]);
+        if (!r) {
+          cell(NAN, 0, 0);
+          continue;
+        }
+        cell(r->med / 1000, r->min / 1000, r->max / 1000);
+        if (r->med < best_ip) best_ip = r->med;
+        row *u = find(IMPLS[i], "successive", REAL[d], OPS4[o]);
+        double m = u && u->med < r->med ? u->med : r->med;
+        if (m < best) best = m;
+      }
+      if (!ours) printf(" — | — |\n");
+      else printf(" %.2f× | %.2f× |\n", ours->med / best_ip, ours->med / best);
+    }
+  }
+}
+
+// Loading (workload 4): `load` rows, `open` rows (roaring-rs, which has no
+// open, shows its load, marked *), and the `use` rows.
+static void load_tables(void) {
+  if (!find("roarproof", "load", "census1881", 0)) return;
+  const char *W[] = {"load", "open", 0};
+  for (int w = 0; W[w]; w++) {
+    printf("\n#### 4. %s (µs per pass over every bitmap of the input)\n\n",
+           w ? "Opening a file in place (not counted)" : "Loading a file, checked, copying");
+    printf("| Input | bytes |");
+    for (int i = 0; IMPLS[i]; i++)
+      if (find(IMPLS[i], "load", "census1881", 0)) printf(" %s |", IMPLS[i]);
+    printf(" roarproof ÷ fastest |\n|---|---|");
+    for (int i = 0; IMPLS[i]; i++)
+      if (find(IMPLS[i], "load", "census1881", 0)) printf("---|");
+    printf("---|\n");
+    for (int k = 0; k < 2; k++)
+      for (int d = 0; INPUTS_W[k][d]; d++) {
+        const char *in = INPUTS_W[k][d];
+        row *ours = find("roarproof", W[w], in, 0);
+        printf("| %s | %.0f |", in, ours ? ours->bytes : NAN);
+        double best = INFINITY;
+        for (int i = 0; IMPLS[i]; i++) {
+          if (!find(IMPLS[i], "load", "census1881", 0)) continue;
+          row *r = find(IMPLS[i], W[w], in, 0);
+          int star = 0;
+          if (!r && w) {
+            r = find(IMPLS[i], "load", in, 0);
+            star = 1;
+          }
+          if (!r) {
+            cell(NAN, 0, 0);
+            continue;
+          }
+          printf(" %s%.*f [%.*f–%.*f] |", star ? "*" : "", r->med >= 100000 ? 0 : 1, r->med / 1000,
+                 r->min >= 100000 ? 0 : 1, r->min / 1000, r->max >= 100000 ? 0 : 1, r->max / 1000);
+          if (is_library(IMPLS[i]) && r->med < best) best = r->med;
+        }
+        if (ours) printf(" %.2f× |\n", ours->med / best);
+        else printf(" — |\n");
+      }
+  }
+  printf("\n#### 4. Open many, use one: every bitmap read, then the middle two intersected (µs per pass)\n\n");
+  printf("| Set | way |");
+  for (int i = 0; IMPLS[i]; i++)
+    if (find(IMPLS[i], "use", "census1881", 0)) printf(" %s |", IMPLS[i]);
+  printf("\n|---|---|");
+  for (int i = 0; IMPLS[i]; i++)
+    if (find(IMPLS[i], "use", "census1881", 0)) printf("---|");
+  printf("\n");
+  const char *U[] = {"load_use", "open_use", 0};
+  for (int d = 0; REAL[d]; d++)
+    for (int u = 0; U[u]; u++) {
+      printf("| %s | %s |", REAL[d], U[u]);
+      for (int i = 0; IMPLS[i]; i++) {
+        if (!find(IMPLS[i], "use", "census1881", 0)) continue;
+        row *r = find(IMPLS[i], "use", REAL[d], U[u]);
+        if (r) cell(r->med / 1000, r->min / 1000, r->max / 1000);
+        else cell(NAN, 0, 0);
+      }
+      printf("\n");
+    }
+}
+
+// Does library build `impl` belong to `against`? NULL: any library build;
+// "=NAME": that build only; else a family prefix ("croaring", "roaring-rs",
+// "go"), which takes in its -v3 build and, for CRoaring, both builds.
+static const char *op_filter;  // overall(): only rows of this op, if set
+
+static int belongs(const char *impl, const char *against) {
+  if (!is_library(impl) || !strncmp(impl, "B:", 2)) return 0;
+  if (!against) return 1;
+  if (against[0] == '=') return !strcmp(impl, against + 1);
+  size_t n = strlen(against);
+  return !strncmp(impl, against, n) && (impl[n] == 0 || impl[n] == '-');
+}
+
+// The protocol's overall number over the comparisons of the workloads in
+// `ws` (dense counts its synthetic and hot rows): the geometric mean of our
+// median over the fastest library build's that `against` allows. With
+// `inplace`, the successive rows take each library's faster call, usual or in
+// place. `ours` is roarproof's impl (build: OURS-encode_sorted).
+static double overall(const char *ours, const char **ws, const char *against, int inplace, int *n, int *wins) {
+  double s = 0;
+  *n = 0;
+  *wins = 0;
+  char ours_build[64];
+  snprintf(ours_build, sizeof ours_build, "%s-encode_sorted", ours);
+  for (int j = 0; j < nrows; j++) {
+    row *o = &rows[j];
+    int in = 0;
+    for (int w = 0; ws[w]; w++)
+      if (!strcmp(o->workload, ws[w])) in = 1;
+    if (!in) continue;
+    if (op_filter && strcmp(o->op, op_filter)) continue;
+    int build = !strcmp(o->workload, "build");
+    if (strcmp(o->impl, build ? ours_build : ours)) continue;
+    if (!strcmp(o->workload, "dense") && strcmp(o->input, "synthetic") && strcmp(o->input, "hot")) continue;
+    int byop = !strcmp(o->workload, "dense") || !strcmp(o->workload, "successive");
+    double best = INFINITY;
+    for (int k = 0; k < nrows; k++) {
+      row *r = &rows[k];
+      if (!belongs(r->impl, against) || strcmp(r->input, o->input)) continue;
+      int same = !strcmp(r->workload, o->workload);
+      int ip = inplace && !strcmp(o->workload, "successive") && !strcmp(r->workload, "inplace");
+      if (!same && !ip) continue;
+      if (byop && strcmp(r->op, o->op)) continue;
+      // A result that disagrees with ours can't count (task 06h).
+      if ((byop || !strcmp(o->workload, "load")) && r->check != o->check) continue;
+      if (r->med / r->per < best) best = r->med / r->per;
+    }
+    if (isinf(best)) continue;
+    double ratio = o->med / o->per / best;
+    s += log(ratio);
+    (*n)++;
+    if (ratio < 1) (*wins)++;
+  }
+  return *n ? exp(s / *n) : NAN;
+}
+
+static int overall_tables(const char *ours) {
+  checks();
+  const char *dense_w[] = {"dense", 0}, *succ[] = {"successive", 0}, *wr[] = {"write", 0},
+             *bu[] = {"build", 0}, *lo[] = {"load", 0},
+             *all100[] = {"dense", "successive", "write", "build", 0},
+             *all115[] = {"dense", "successive", "write", "build", "load", 0};
+  struct {
+    const char *name, **ws;
+    int ip;
+  } sets[] = {{"dense (synthetic and hot)", dense_w, 0}, {"successive (real data)", succ, 0},
+              {"successive, with in place", succ, 1}, {"write", wr, 0}, {"build (encode_sorted)", bu, 0},
+              {"load", lo, 0}, {"**all 100**", all100, 0}, {"**all 100, with in place**", all100, 1},
+              {"**all 115 (with load)**", all115, 0}, {"**all 115, with in place**", all115, 1}};
+  const char *against[] = {0, "croaring", "roaring-rs", "go", "=croaring-avx2", "=croaring-default",
+                           "=croaring-avx2-v3", "=croaring-default-v3", "=roaring-rs", "=roaring-rs-v3",
+                           "=go", "=go-v3"};
+  int na = sizeof against / sizeof *against;
+  printf("\n#### Overall: geometric mean of %s's median ÷ the library's (below 1: faster)\n\n", ours);
+  printf("| Comparisons | n | wins | ÷ fastest |");
+  for (int a = 1; a < na; a++) printf(" ÷ %s |", against[a][0] == '=' ? against[a] + 1 : against[a]);
+  printf("\n|---|---|---|---|");
+  for (int a = 1; a < na; a++) printf("---|");
+  printf("\n");
+  for (size_t s = 0; s < sizeof sets / sizeof *sets; s++) {
+    int n, wins;
+    double g = overall(ours, sets[s].ws, 0, sets[s].ip, &n, &wins);
+    if (!n) continue;
+    printf("| %s | %d | %d | %.3f |", sets[s].name, n, wins, g);
+    for (int a = 1; a < na; a++) {
+      int n2, w2;
+      double h = overall(ours, sets[s].ws, against[a], sets[s].ip, &n2, &w2);
+      if (n2) printf(" %.3f |", h);
+      else printf(" — |");
+    }
+    printf("\n");
+  }
+  // The successive rows by operation, usual calls and with in place.
+  printf("\nSuccessive operations on the 12 real sets, by operation:\n\n");
+  printf("| op | ÷ fastest | wins | ÷ fastest, with in place | wins | ÷ croaring | ÷ roaring-rs | ÷ go |\n");
+  printf("|---|---|---|---|---|---|---|---|\n");
+  for (int o = 0; OPS[o]; o++) {
+    op_filter = OPS[o];
+    int n, w, n2, w2, n3, w3;
+    double g = overall(ours, succ, 0, 0, &n, &w), h = overall(ours, succ, 0, 1, &n2, &w2);
+    printf("| %s | %.3f | %d/%d | %.3f | %d/%d |", OPS[o], g, w, n, h, w2, n2);
+    const char *fam[] = {"croaring", "roaring-rs", "go"};
+    for (int f = 0; f < 3; f++) printf(" %.3f |", overall(ours, succ, fam[f], 0, &n3, &w3));
+    printf("\n");
+  }
+  op_filter = 0;
+  return 0;
+}
+
+// `report --rows OURS FILE...`: every comparison of the overall number, one
+// per line, with the fastest library build and the ratio (usual calls).
+static int rows_table(const char *ours) {
+  const char *ws[] = {"dense", "successive", "write", "build", "load", 0};
+  char ours_build[64];
+  snprintf(ours_build, sizeof ours_build, "%s-encode_sorted", ours);
+  printf("| workload | input | op | ours | fastest | its time | ratio | fastest with in place | ratio |\n");
+  printf("|---|---|---|---|---|---|---|---|---|\n");
+  for (int w = 0; ws[w]; w++)
+    for (int j = 0; j < nrows; j++) {
+      row *o = &rows[j];
+      int build = !strcmp(ws[w], "build");
+      if (strcmp(o->workload, ws[w]) || strcmp(o->impl, build ? ours_build : ours)) continue;
+      if (!strcmp(o->workload, "dense") && strcmp(o->input, "synthetic") && strcmp(o->input, "hot")) continue;
+      int byop = !strcmp(o->workload, "dense") || !strcmp(o->workload, "successive");
+      double best = INFINITY, best2 = INFINITY;
+      const char *bi = "—", *bi2 = "—";
+      for (int k = 0; k < nrows; k++) {
+        row *r = &rows[k];
+        if (!belongs(r->impl, 0) || strcmp(r->input, o->input)) continue;
+        int same = !strcmp(r->workload, o->workload);
+        int ip = !strcmp(o->workload, "successive") && !strcmp(r->workload, "inplace");
+        if (!same && !ip) continue;
+        if (byop && strcmp(r->op, o->op)) continue;
+        if ((byop || !strcmp(o->workload, "load")) && r->check != o->check) continue;
+        double v = r->med / r->per;
+        if (same && v < best) {
+          best = v;
+          bi = r->impl;
+        }
+        if (v < best2) {
+          best2 = v;
+          bi2 = ip ? r->impl : r->impl;
+          if (ip) {
+            static char b[64];
+            snprintf(b, sizeof b, "%s (in place)", r->impl);
+            bi2 = b;
+          }
+        }
+      }
+      printf("| %s | %s | %s | %.4g | %s | %.4g | %.3f | %s | %.3f |\n", o->workload, o->input, o->op,
+             o->med / o->per, bi, best, o->med / o->per / best, bi2, o->med / o->per / best2);
+    }
+  return 0;
+}
+
+// `report --pair A B FILE...`: A's median ÷ B's, row by row where both have
+// it (for build, A's encode_sorted row), with geometric means per workload.
+static int pair_table(const char *a, const char *b) {
+  const char *ws[] = {"dense", "successive", "write", "build", "load", 0};
+  char a_build[64];
+  snprintf(a_build, sizeof a_build, "%s-encode_sorted", a);
+  printf("| workload | input | op | %s | %s | ratio |\n|---|---|---|---|---|---|\n", a, b);
+  for (int w = 0; ws[w]; w++) {
+    double s = 0;
+    int n = 0;
+    for (int j = 0; j < nrows; j++) {
+      row *o = &rows[j];
+      int build = !strcmp(ws[w], "build");
+      if (strcmp(o->workload, ws[w]) || strcmp(o->impl, build ? a_build : a)) continue;
+      int byop = !strcmp(o->workload, "dense") || !strcmp(o->workload, "successive");
+      char b_build[64];
+      snprintf(b_build, sizeof b_build, "%s-encode_sorted", b);
+      const char *bi = build && !strncmp(b, "roarproof", 9) ? b_build : b;
+      row *r = find(bi, o->workload, o->input, byop ? o->op : 0);
+      if (!r) continue;
+      double ratio = o->med / o->per / (r->med / r->per);
+      printf("| %s | %s | %s | %.4g | %.4g | %.3f |\n", o->workload, o->input, o->op, o->med / o->per,
+             r->med / r->per, ratio);
+      s += log(ratio);
+      n++;
+    }
+    if (n) printf("| **%s** | geomean over %d | | | | **%.3f** |\n", ws[w], n, exp(s / n));
+  }
+  return 0;
+}
+
+// `report --inplace-gain FILE...`: per operation, the geometric mean over the
+// 12 sets of the fastest in-place time ÷ the fastest usual time, over every
+// library build, and per library (each at its faster build): what an
+// in-place call saves the libraries that have one.
+static double best_of(const char *fam, const char *w, const char *in, const char *op) {
+  double best = INFINITY;
+  for (int j = 0; j < nrows; j++) {
+    row *r = &rows[j];
+    if (!belongs(r->impl, fam) || strcmp(r->workload, w) || strcmp(r->input, in) || strcmp(r->op, op)) continue;
+    if (r->med < best) best = r->med;
+  }
+  return best;
+}
+
+static int inplace_gain(void) {
+  const char *fams[] = {0, "croaring", "roaring-rs", "go"};
+  printf("| op | all builds | croaring | roaring-rs | go |\n|---|---|---|---|---|\n");
+  for (int o = 0; OPS4[o]; o++) {
+    printf("| %s |", OPS4[o]);
+    for (int f = 0; f < 4; f++) {
+      double s = 0;
+      int n = 0;
+      for (int d = 0; REAL[d]; d++) {
+        double ip = best_of(fams[f], "inplace", REAL[d], OPS4[o]);
+        double us = best_of(fams[f], "successive", REAL[d], OPS4[o]);
+        if (isinf(ip) || isinf(us)) continue;
+        s += log(ip / us);
+        n++;
+      }
+      if (n) printf(" %.3f |", exp(s / n));
+      else printf(" — |");
+    }
+    printf("\n");
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc >= 2 && !strcmp(argv[1], "--best")) {
+    best_mode = 1;
+    argv++;
+    argc--;
+  }
+  if (argc >= 3 && !strcmp(argv[1], "--inplace-gain")) {
+    for (int i = 2; i < argc; i++) parse(argv[i]);
+    return inplace_gain();
+  }
+  if (argc >= 4 && !strcmp(argv[1], "--overall")) {
+    for (int i = 3; i < argc; i++) parse(argv[i]);
+    return overall_tables(argv[2]);
+  }
+  if (argc >= 4 && !strcmp(argv[1], "--rows")) {
+    for (int i = 3; i < argc; i++) parse(argv[i]);
+    return rows_table(argv[2]);
+  }
+  if (argc >= 5 && !strcmp(argv[1], "--pair")) {
+    for (int i = 4; i < argc; i++) parse(argv[i]);
+    return pair_table(argv[2], argv[3]);
+  }
   if (argc >= 4 && !strcmp(argv[1], "--compare")) return compare(argc, argv);
   if (argc == 3 && !strcmp(argv[1], "--values")) return values_summary(argv[2]);
   if (argc == 4 && !strcmp(argv[1], "--blobs")) return blobs_compare(argv[2], argv[3]);
@@ -490,7 +854,9 @@ int main(int argc, char **argv) {
   dense_table("synthetic");
   dense_table("hot");
   successive_table();
+  inplace_table();
   wl_table("write");
   wl_table("build");
+  load_tables();
   return 0;
 }
