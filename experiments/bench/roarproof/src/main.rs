@@ -1587,25 +1587,27 @@ fn load_wl(path: &str, reps: usize) {
     let mut sink: u64 = 0;
     let mut r = 0;
     while r <= reps {
+        // Each bitmap is freed inside the timed pass, as the C and Rust
+        // harnesses do.
         let t0 = Instant::now();
-        let mut out: Vec<RoaringBitmap> = Vec::new();
         let mut i = 0;
         while i < blobs.len() {
-            out.push(RoaringBitmap::deserialize(&blobs[i]).unwrap());
+            let m = RoaringBitmap::deserialize(&blobs[i]).unwrap();
+            sink += m.is_empty() as u64;
+            drop(m);
             i += 1;
         }
         t_de.push(nanos(&t0));
         if r == 0 {
             let mut i = 0;
-            while i < out.len() {
-                if out[i].len() != b[i].len() || out[i].to_vec() != b[i].to_vec() {
+            while i < blobs.len() {
+                let m = RoaringBitmap::deserialize(&blobs[i]).unwrap();
+                if m.len() != b[i].len() || m.to_vec() != b[i].to_vec() {
                     println!("MISMATCH load {} {}", base_name(path), i);
                 }
                 i += 1;
             }
         }
-        sink += out.len() as u64;
-        drop(out);
 
         let t0 = Instant::now();
         let mut vs: Vec<View> = Vec::new();
