@@ -91,18 +91,8 @@ pub from Rattle.roarproof.crate.proofs.FastPaths use
     container-impl-Container-and-returns-then-not-self_array-clause-values,
     container-impl-Container-keep_out-loop-i-preserved, container-impl-Container-keep_out-from_sorted-2-requires,
     container-impl-Container-keep_out-returns-clause-values,
-    array-impl-ArrayStore-and_bits-loop-i-preserved, array-impl-ArrayStore-and_bits-returns-clause-values,
-    array-impl-ArrayStore-and_bits-returns-clause-sorted,
-    array-impl-ArrayStore-andnot_bits-loop-i-preserved, array-impl-ArrayStore-andnot_bits-returns-clause-values,
-    array-impl-ArrayStore-andnot_bits-returns-clause-sorted,
-    array-impl-ArrayStore-or_into-loop-i-init, array-impl-ArrayStore-or_into-loop-i-preserved,
-    array-impl-ArrayStore-or_into-returns-clause-right, array-impl-ArrayStore-or_into-returns-clause-left,
-    array-impl-ArrayStore-clear_from-loop-i-init, array-impl-ArrayStore-clear_from-loop-i-preserved,
-    array-impl-ArrayStore-clear_from-returns,
     array-impl-ArrayStore-and_search-loop-i-preserved, array-impl-ArrayStore-and_search-returns-clause-values,
-    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted,
-    array-impl-ArrayStore-flip_into-loop-i-init, array-impl-ArrayStore-flip_into-loop-i-preserved,
-    array-impl-ArrayStore-flip_into-returns-clause-right, array-impl-ArrayStore-flip_into-returns-clause-left
+    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted
 
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
@@ -259,7 +249,7 @@ pub from Rattle.roarproof.crate.proofs.RunMerge use
     run-impl-RunStore-or_runs-loop-i-init, run-impl-RunStore-or_runs-loop-i-preserved,
     run-impl-RunStore-or_runs-returns,
     run-impl-RunStore-complement-loop-i-init, run-impl-RunStore-complement-loop-i-preserved,
-    run-impl-RunStore-complement-returns, run-impl-RunStore-andnot_runs-returns
+    run-impl-RunStore-complement-returns
 pub mod RunCount
 pub from Rattle.roarproof.crate.proofs.RunCount use
     run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,
@@ -270,9 +260,6 @@ pub mod Fill
 pub from Rattle.roarproof.crate.proofs.Fill use
     bitset-impl-BitsetStore-fill_word-overflow_add-count, bitset-impl-BitsetStore-fill_word-invariant_of-self,
     bitset-impl-BitsetStore-fill_word-returns-clause-values,
-    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-fill_word-requires,
-    run-impl-RunStore-to_bitset-cast-x-else-x-eq0, run-impl-RunStore-to_bitset-loop-x-preserved,
-    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns,
     bitset-impl-BitsetStore-word_count-returns-clause-values,
     run-impl-RunStore-count_in_bits-loop-x-init, run-impl-RunStore-count_in_bits-word_count-requires,
     run-impl-RunStore-count_in_bits-overflow_add-count, run-impl-RunStore-count_in_bits-cast-x-else-x-eq0,
@@ -388,6 +375,49 @@ pub mod Unions
 pub from Rattle.roarproof.crate.proofs.Unions use
     array_kernels-or-walk-preserved, array_kernels-or-returns-clause-values, array_kernels-or-returns-clause-sorted
 
+-- Task 06f: runs and mixed pairs of containers.
+pub mod ArrayBits
+pub from Rattle.roarproof.crate.proofs.ArrayBits use
+    array-impl-ArrayStore-and_bits-loop-i-preserved, array-impl-ArrayStore-and_bits-returns-clause-values,
+    array-impl-ArrayStore-and_bits-returns-clause-sorted,
+    array-impl-ArrayStore-andnot_bits-loop-i-preserved, array-impl-ArrayStore-andnot_bits-returns-clause-values,
+    array-impl-ArrayStore-andnot_bits-returns-clause-sorted,
+    array-impl-ArrayStore-count_bits-loop-i-preserved, array-impl-ArrayStore-count_bits-returns
+pub mod BitsInto
+pub from Rattle.roarproof.crate.proofs.BitsInto use
+    bitset-impl-BitsetStore-to_words-loop-i-preserved, bitset-impl-BitsetStore-to_words-returns-clause-values,
+    array-impl-ArrayStore-or_into-overflow_add-count, array-impl-ArrayStore-or_into-loop-i-preserved,
+    array-impl-ArrayStore-or_into-cast-result, array-impl-ArrayStore-or_into-returns-clause-left,
+    array-impl-ArrayStore-or_into-returns-clause-right,
+    array-impl-ArrayStore-clear_from-loop-i-preserved, array-impl-ArrayStore-clear_from-cast-result,
+    array-impl-ArrayStore-clear_from-returns,
+    array-impl-ArrayStore-flip_into-loop-i-preserved, array-impl-ArrayStore-flip_into-overflow_add-count,
+    array-impl-ArrayStore-flip_into-cast-result, array-impl-ArrayStore-flip_into-returns-clause-right,
+    array-impl-ArrayStore-flip_into-returns-clause-left
+pub mod RunXor
+pub from Rattle.roarproof.crate.proofs.RunXor use
+    run-impl-RunStore-xor_runs-loop-i-init, run-impl-RunStore-xor_runs-loop-i-preserved,
+    run-impl-RunStore-xor_runs-returns
+pub mod RunBits
+pub from Rattle.roarproof.crate.proofs.RunBits use
+    run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-loop-x-preserved,
+    run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns
+pub mod RunFilter
+pub from Rattle.roarproof.crate.proofs.RunFilter use
+    run-impl-RunStore-and_sorted-loop-i-preserved, run-impl-RunStore-and_sorted-returns,
+    run-impl-RunStore-andnot_sorted-loop-i-preserved, run-impl-RunStore-andnot_sorted-loop-i-2-init,
+    run-impl-RunStore-andnot_sorted-loop-i-2-preserved, run-impl-RunStore-andnot_sorted-returns
+pub mod KeepRuns
+pub from Rattle.roarproof.crate.proofs.KeepRuns use
+    container-impl-Container-keep_in-and_sorted-requires, container-impl-Container-keep_in-from_sorted-then-m-n-requires,
+    container-impl-Container-keep_out-andnot_sorted-requires,
+    container-impl-Container-keep_out-from_sorted-then-m-n-requires
+pub mod RunAndnot
+pub from Rattle.roarproof.crate.proofs.RunAndnot use
+    run-impl-RunStore-andnot_runs-loop-i-init, run-impl-RunStore-andnot_runs-push_run-requires,
+    run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires, run-impl-RunStore-andnot_runs-cast-lo-else-j-len,
+    run-impl-RunStore-andnot_runs-push_run-else-j-len-requires, run-impl-RunStore-andnot_runs-loop-i-preserved,
+    run-impl-RunStore-andnot_runs-returns
 -- Task 06g: what the other libraries do.
 pub mod Decode
 pub from Rattle.roarproof.crate.proofs.Decode use

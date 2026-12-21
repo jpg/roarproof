@@ -1,0 +1,471 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for the array-with-bitset kernels of src/array.rt that build a
+-- bitset (task 06f): `or_into`, `flip_into` and `clear_from` copy the
+-- bitset's words once (`BitsetStore::to_words`), then set, flip or clear the
+-- bit of each array value in its word, keeping the count as they go. The
+-- invariant states the words' values value by value; `ext` closes the
+-- result.
+from RattleGenerated.Prelude use ThisTarget
+mod BitsInto ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, eqb, false, inl, inr, length, not, refl, take,
+    true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌-◌, ◌||◌, ◌&&◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-to_words-loop-i-preserved-goal, bitset-impl-BitsetStore-to_words-returns-clause-values-goal,
+    array-impl-ArrayStore-or_into-overflow_add-count-goal, array-impl-ArrayStore-or_into-loop-i-preserved-goal,
+    array-impl-ArrayStore-or_into-cast-result-goal, array-impl-ArrayStore-or_into-returns-clause-left-goal,
+    array-impl-ArrayStore-or_into-returns-clause-right-goal,
+    array-impl-ArrayStore-clear_from-loop-i-preserved-goal, array-impl-ArrayStore-clear_from-cast-result-goal,
+    array-impl-ArrayStore-clear_from-returns-goal,
+    array-impl-ArrayStore-flip_into-loop-i-preserved-goal, array-impl-ArrayStore-flip_into-overflow_add-count-goal,
+    array-impl-ArrayStore-flip_into-cast-result-goal, array-impl-ArrayStore-flip_into-returns-clause-right-goal,
+    array-impl-ArrayStore-flip_into-returns-clause-left-goal
+from native.Bits use test_bit
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use values, words_values
+from Rattle.roarproof.specs.Lemmas.Containers use words_ascending
+from Rattle.roarproof.specs.Lemmas.Bits use
+    insert_bit, remove_bit, mask_zero, mask_nonzero, member_at, words_wf, add_present, length_add_absent,
+    length_remove_present
+from Rattle.roarproof.specs.Lemmas.Model use cardinality_below, all_contains, contains_add, contains_remove, contains_or,
+    contains_andnot, contains_xor, contains_append, ext
+from Rattle.roarproof.specs.Lemmas.Merge use asc_or, asc_andnot, asc_xor
+from Rattle.roarproof.specs.Model use Ascending, All, add, remove, or, andnot, xor, xorb, contains
+from native.Bool use eqb-eq-true_iff
+from native.Bits use bit_xor-eq-add, bit_or-eq-add, bit_and-two-pow, bit_xor-zero
+from native.List use get_elem?, take_of_length-le, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- BitsetStore::to_words: the words, pushed one at a time.
+
+pub bitset-impl-BitsetStore-to_words-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-to_words-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_words-loop-i-preserved known =
+    let ws = known.fields_of-self.words in
+    let i = known.loop-i.i in
+    let v = known.element-value.value in
+    let found : get_elem? ws i ≡ Some v = grind only (known.element-value.is, known.deref-2.ensures.value) in
+    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next ws i found)
+     ∙ ap (λ k. take k ws) (sym known.i.is))
+
+pub bitset-impl-BitsetStore-to_words-returns-clause-values {𝓁}
+    : bitset-impl-BitsetStore-to_words-returns-clause-values-goal {𝓁}
+bitset-impl-BitsetStore-to_words-returns-clause-values known =
+    let ws = known.fields_of-self.words in
+    let whole : known.loop-i.words ≡ ws =
+        known.loop-i.invariant.1
+        ∙ take_of_length-le ws (omega only (known.loop-i-test.is, known.len.ensures.value)) in
+    ap values known.fields_of-self.is ∙ ap (words_values 0) (sym whole)
+
+-- Facts about the value at `i`, shared by the three kernels.
+
+take_has : (vals : List ℕ) (i x y : ℕ) → get_elem? vals i ≡ Some x
+    → contains (take (i + 1) vals) y ≡ (contains (take i vals) y || (eqb y x || false))
+take_has vals i x y f = ap (λ L. contains L y) (take_next vals i f) ∙ contains_append (take i vals) [ x ] y
+
+-- 1,024 words hold at most 65,536 values.
+words_le : (ws : List ℕ) → length ws ≡ 1024 → length (words_values 0 ws) ≤ 65536
+words_le ws len = cardinality_below 65536 (words_values 0 ws) (words_wf ws len)
+
+or_step : (e t b : Bool) → (e || (t || b)) ≡ ((t || (e || false)) || b)
+or_step true true b = refl
+or_step true false b = refl
+or_step false true b = refl
+or_step false false b = refl
+
+or_flip : (a b : Bool) → (a || b) ≡ (b || a)
+or_flip true true = refl
+or_flip true false = refl
+or_flip false true = refl
+or_flip false false = refl
+
+-- ArrayStore::or_into
+
+pub array-impl-ArrayStore-or_into-overflow_add-count {𝓁} : array-impl-ArrayStore-or_into-overflow_add-count-goal {𝓁}
+array-impl-ArrayStore-or_into-overflow_add-count known =
+    let inv = known.loop-i.invariant in
+    let le = words_le known.loop-i.words inv.1 in
+    let c = inv.2 in
+    let a = known.wide_words.address_space in
+    omega
+
+pub array-impl-ArrayStore-or_into-loop-i-preserved {𝓁} : array-impl-ArrayStore-or_into-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-or_into-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let w = known.element-value-2.value in
+    let ws = known.loop-i.words in
+    let W = words_values 0 ws in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
+    let found : get_elem? ws (x / 64) ≡ Some w =
+        grind only (known.element-value-2.is, known.deref-w.ensures.value, known.k.is) in
+    let mv : known.bit-m.result ≡ 2 ^ (x % 64) = known.bit-m.ensures.value in
+    let new : known.borrow-deref_mut.new ≡ set ws (x / 64) (bit_or w (2 ^ (x % 64))) =
+        grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.k.is, mv) in
+    let vals2 : words_values 0 known.borrow-deref_mut.new ≡ add x W =
+        ap (words_values 0) new ∙ insert_bit ws x w inv.1 known.ranges-x.x found in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let shape : length known.borrow-deref_mut.new ≡ 1024 =
+        ap length new ∙ length-set ws (x / 64) (bit_or w (2 ^ (x % 64))) ∙ inv.1 in
+    let has : (y : ℕ) → contains (words_values 0 known.borrow-deref_mut.new) y
+          ≡ (contains (take (i + 1) vals) y || contains vb y) =
+        λ y. ap (λ L. contains L y) vals2 ∙ contains_add x W y
+           ∙ ap (λ b. eqb y x || b) (inv.3 y)
+           ∙ or_step (eqb y x) (contains (take i vals) y) (contains vb y)
+           ∙ sym (ap (λ b. b || contains vb y) (take_has vals i x y fl)) in
+    let asc = words_ascending 0 ws in
+    let lens : length (words_values 0 known.borrow-deref_mut.new) ≡ length (add x W) = ap length vals2 in
+    elim known.if-w-eq0.branch [
+      inl way ↦
+        let zero_bit = mask_zero w (x % 64) (subst (λ b. bit_and w b ≡ 0) mv way.if-w-eq0.is) in
+        let absent : contains W x ≡ false = member_at ws x w found ∙ zero_bit in
+        let grows = length_add_absent x W asc absent in
+        let c = inv.2 in
+        rw known.i.is (bound, shape, omega only (way.count-is, way.count.is, c, grows, lens), has)
+    | inr way ↦
+        let one_bit = mask_nonzero w (x % 64) (λ e. way.if-w-eq0.is (subst (λ b. bit_and w b ≡ 0) (sym mv) e)) in
+        let present : contains W x ≡ true = member_at ws x w found ∙ one_bit in
+        let same : length (add x W) ≡ length W = ap length (add_present x W asc present) in
+        let c = inv.2 in
+        rw known.i.is (bound, shape, omega only (way.count-is, c, same, lens), has)
+    ]
+
+pub array-impl-ArrayStore-or_into-cast-result {𝓁} : array-impl-ArrayStore-or_into-cast-result-goal {𝓁}
+array-impl-ArrayStore-or_into-cast-result known =
+    let inv = known.loop-i.invariant in
+    let le = words_le known.loop-i.words inv.1 in
+    let c = inv.2 in
+    omega
+
+-- At the end, the words hold the values of either side.
+or_done : (vals ws : List ℕ) (va vb : List ℕ) (i : ℕ) → length vals ≤ i → va ≡ vals
+    → ((y : ℕ) → contains (words_values 0 ws) y ≡ (contains (take i vals) y || contains vb y))
+    → (y : ℕ) → contains (words_values 0 ws) y ≡ (contains va y || contains vb y)
+or_done vals ws va vb i ge sa h y = h y ∙ ap (λ L. contains L y || contains vb y) (take_of_length-le vals ge ∙ sym sa)
+
+pub array-impl-ArrayStore-or_into-returns-clause-right {𝓁} : array-impl-ArrayStore-or_into-returns-clause-right-goal {𝓁}
+array-impl-ArrayStore-or_into-returns-clause-right known =
+    let vals = known.fields_of-self.vals in
+    let ws = known.loop-i.words in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let e : values known.from_words.result ≡ words_values 0 ws = ap values known.from_words.ensures.value in
+    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
+    let ascB : Ascending vb =
+        subst Ascending (sym known.to_words-words.ensures.values) (words_ascending 0 known.to_words-words.result) in
+    let h = or_done vals ws va vb known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) sa
+        known.loop-i.invariant.3 in
+    ext (values known.from_words.result) (or va vb) (subst Ascending (sym e) (words_ascending 0 ws)) (asc_or va vb ascA ascB)
+      (λ y. ap (λ L. contains L y) e ∙ h y ∙ sym (contains_or va vb y))
+
+pub array-impl-ArrayStore-or_into-returns-clause-left {𝓁} : array-impl-ArrayStore-or_into-returns-clause-left-goal {𝓁}
+array-impl-ArrayStore-or_into-returns-clause-left known =
+    let vals = known.fields_of-self.vals in
+    let ws = known.loop-i.words in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let e : values known.from_words.result ≡ words_values 0 ws = ap values known.from_words.ensures.value in
+    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
+    let ascB : Ascending vb =
+        subst Ascending (sym known.to_words-words.ensures.values) (words_ascending 0 known.to_words-words.result) in
+    let h = or_done vals ws va vb known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) sa
+        known.loop-i.invariant.3 in
+    ext (values known.from_words.result) (or vb va) (subst Ascending (sym e) (words_ascending 0 ws)) (asc_or vb va ascB ascA)
+      (λ y. ap (λ L. contains L y) e ∙ h y ∙ or_flip (contains va y) (contains vb y) ∙ sym (contains_or vb va y))
+
+-- Shared by clear_from and flip_into.
+
+-- Writing back the word that was read changes nothing.
+set_found : (ws : List ℕ) (k w : ℕ) → get_elem? ws k ≡ Some w → set ws k w ≡ ws
+set_found [] k w f = absurd (grind only (f))
+set_found (a ∷ r) zero w f = let e : a ≡ w = grind only (f) in ap (λ z. z ∷ r) (sym e)
+set_found (a ∷ r) (suc k) w f = ap (λ t. a ∷ t) (set_found r k w f)
+
+-- A pointwise goal, split on whether the point is `x`.
+by_eq : (x y : ℕ) (G : ℕ → Type 0) → (eqb x x ≡ true → G x) → (eqb y x ≡ false → G y) → G y
+by_eq x y G gt gf =
+    elim (eqb y x) as (λ e. eqb y x ≡ e → G y) [
+      true ↦ λ h.
+        let yx : y ≡ x = (eqb-eq-true_iff y x).0 h in
+        subst G (sym yx) (gt (subst (λ z. eqb z x ≡ true) yx h))
+    | false ↦ λ h. gf h
+    ] refl
+
+andnot_step : (e t b : Bool) → (not e && (b && not t)) ≡ (b && not (t || (e || false)))
+andnot_step true true true = refl
+andnot_step true true false = refl
+andnot_step true false true = refl
+andnot_step true false false = refl
+andnot_step false true true = refl
+andnot_step false true false = refl
+andnot_step false false true = refl
+andnot_step false false false = refl
+
+absent_x : (b t : Bool) → false ≡ (b && not (t || (true || false)))
+absent_x true true = refl
+absent_x true false = refl
+absent_x false true = refl
+absent_x false false = refl
+
+keep_or : (b t : Bool) → (b && not t) ≡ (b && not (t || (false || false)))
+keep_or b true = refl
+keep_or b false = refl
+
+-- ArrayStore::clear_from
+
+pub array-impl-ArrayStore-clear_from-loop-i-preserved {𝓁} : array-impl-ArrayStore-clear_from-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-clear_from-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let w = known.element-value-2.value in
+    let j = x % 64 in
+    let ws = known.loop-i.words in
+    let W = words_values 0 ws in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
+    let found : get_elem? ws (x / 64) ≡ Some w =
+        grind only (known.element-value-2.is, known.deref-w.ensures.value, known.k.is) in
+    let mv : known.bit-m.result ≡ 2 ^ j = known.bit-m.ensures.value in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let asc = words_ascending 0 ws in
+    let N = known.borrow-deref_mut.new in
+    let back : (y : ℕ) → (contains vb y && not (contains (take i vals) y || (eqb y x || false)))
+          ≡ (contains vb y && not (contains (take (i + 1) vals) y)) =
+        λ y. sym (ap (λ b. contains vb y && not b) (take_has vals i x y fl)) in
+    elim known.if-hit-ne0.branch [
+      inl way ↦
+        let one_bit : test_bit w j ≡ true =
+            mask_nonzero w j (λ e. way.if-hit-ne0.is (known.hit.is ∙ ap (bit_and w) mv ∙ e)) in
+        let hv : known.hit.result ≡ 2 ^ j =
+            known.hit.is ∙ ap (bit_and w) mv ∙ bit_and-two-pow j w ∙ ap (λ c. cond c (2 ^ j) 0) one_bit in
+        let new : N ≡ set ws (x / 64) (bit_xor w (2 ^ j)) =
+            grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.k.is, hv) in
+        let vals2 : words_values 0 N ≡ remove x W =
+            ap (words_values 0) new ∙ remove_bit ws x w inv.1 known.ranges-x.x found one_bit in
+        let present : contains W x ≡ true = member_at ws x w found ∙ one_bit in
+        let shrink = length_remove_present x W asc present in
+        let lens : length (words_values 0 N) ≡ length (remove x W) = ap length vals2 in
+        let c = inv.2 in
+        rw known.i.is (bound,
+          ap length new ∙ length-set ws (x / 64) (bit_xor w (2 ^ j)) ∙ inv.1,
+          omega only (way.count-is, way.count.is, c, shrink, lens),
+          (λ y. ap (λ L. contains L y) vals2 ∙ contains_remove x W y
+             ∙ ap (λ b. not (eqb y x) && b) (inv.3 y)
+             ∙ andnot_step (eqb y x) (contains (take i vals) y) (contains vb y) ∙ back y))
+    | inr way ↦
+        let zero_bit = mask_zero w j (sym (ap (bit_and w) mv) ∙ sym known.hit.is ∙ way.if-hit-ne0.is) in
+        let absent : contains W x ≡ false = member_at ws x w found ∙ zero_bit in
+        let new : N ≡ set ws (x / 64) w =
+            grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.k.is,
+              way.if-hit-ne0.is, bit_xor-zero w) in
+        let same : N ≡ ws = new ∙ set_found ws (x / 64) w found in
+        let sv : words_values 0 N ≡ W = ap (words_values 0) same in
+        let lens : length (words_values 0 N) ≡ length W = ap length sv in
+        let c = inv.2 in
+        let G : ℕ → Type 0 = λ z. contains (words_values 0 N) z ≡ (contains vb z && not (contains (take (i + 1) vals) z)) in
+        rw known.i.is (bound,
+          ap length same ∙ inv.1,
+          omega only (way.count-is, c, lens),
+          (λ y. by_eq x y G
+            (λ hxx. ap (λ L. contains L x) sv ∙ absent
+               ∙ absent_x (contains vb x) (contains (take i vals) x)
+               ∙ sym (ap (λ e. contains vb x && not (contains (take i vals) x || (e || false))) hxx) ∙ back x)
+            (λ h. ap (λ L. contains L y) sv ∙ inv.3 y
+               ∙ keep_or (contains vb y) (contains (take i vals) y)
+               ∙ sym (ap (λ e. contains vb y && not (contains (take i vals) y || (e || false))) h) ∙ back y)))
+    ]
+
+pub array-impl-ArrayStore-clear_from-cast-result {𝓁} : array-impl-ArrayStore-clear_from-cast-result-goal {𝓁}
+array-impl-ArrayStore-clear_from-cast-result known =
+    let inv = known.loop-i.invariant in
+    let le = words_le known.loop-i.words inv.1 in
+    let c = inv.2 in
+    omega
+
+pub array-impl-ArrayStore-clear_from-returns {𝓁} : array-impl-ArrayStore-clear_from-returns-goal {𝓁}
+array-impl-ArrayStore-clear_from-returns known =
+    let vals = known.fields_of-self.vals in
+    let ws = known.loop-i.words in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let e : values known.from_words.result ≡ words_values 0 ws = ap values known.from_words.ensures.value in
+    let T : take known.loop-i.i vals ≡ va =
+        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
+    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
+    let ascB : Ascending vb =
+        subst Ascending (sym known.to_words-words.ensures.values) (words_ascending 0 known.to_words-words.result) in
+    ext (values known.from_words.result) (andnot vb va) (subst Ascending (sym e) (words_ascending 0 ws))
+      (asc_andnot vb va ascB ascA)
+      (λ y. ap (λ L. contains L y) e ∙ known.loop-i.invariant.3 y
+         ∙ ap (λ L. contains vb y && not (contains L y)) T ∙ sym (contains_andnot vb va y))
+
+-- ArrayStore::flip_into: an array value is new to what was read so far, so
+-- its bit ends up set exactly when the bitset lacked it.
+
+get_all : (P : ℕ → Type 0) (s : List ℕ) (i x : ℕ) → All P s → get_elem? s i ≡ Some x → P x
+get_all P [] i x h f = absurd (grind only (f))
+get_all P (a ∷ r) zero x h f = let e : a ≡ x = grind only (f) in subst P e h.0
+get_all P (a ∷ r) (suc i) x h f = get_all P r i x h.1 f
+
+take_below : (s : List ℕ) (i x : ℕ) → Ascending s → get_elem? s i ≡ Some x → All (λ z. z < x) (take i s)
+take_below [] i x h f = absurd (grind only (f))
+take_below (a ∷ r) zero x h f = tt
+take_below (a ∷ r) (suc i) x h f = (get_all (λ z. a < z) r i x h.0 f, take_below r i x h.1 f)
+
+miss : (s : List ℕ) (x : ℕ) → All (λ z. z < x) s → contains s x ≡ false
+miss s x h =
+    elim (contains s x) as (λ b. contains s x ≡ b → b ≡ false) [
+      true ↦ λ e. absurd (let g = all_contains (λ z. z < x) s x h e in omega only (g))
+    | false ↦ λ _. refl
+    ] refl
+
+xorb_f : (t b : Bool) → xorb t b ≡ xorb (t || false) b
+xorb_f true b = refl
+xorb_f false b = refl
+
+xorb_flip : (a b : Bool) → xorb a b ≡ xorb b a
+xorb_flip true true = refl
+xorb_flip true false = refl
+xorb_flip false true = refl
+xorb_flip false false = refl
+
+flip_ins : (t b v : Bool) → t ≡ false → v ≡ xorb t b → v ≡ false → (true || v) ≡ xorb (t || (true || false)) b
+flip_ins t b v ht h2 h3 =
+    subst (λ s. v ≡ xorb s b → (true || v) ≡ xorb (s || (true || false)) b) (sym ht) (λ g. sym (ap not (sym g ∙ h3))) h2
+
+flip_del : (t b v : Bool) → t ≡ false → v ≡ xorb t b → v ≡ true → (not true && v) ≡ xorb (t || (true || false)) b
+flip_del t b v ht h2 h3 =
+    subst (λ s. v ≡ xorb s b → (not true && v) ≡ xorb (s || (true || false)) b) (sym ht)
+      (λ g. sym (ap not (sym g ∙ h3))) h2
+
+pub array-impl-ArrayStore-flip_into-loop-i-preserved {𝓁} : array-impl-ArrayStore-flip_into-loop-i-preserved-goal {𝓁}
+array-impl-ArrayStore-flip_into-loop-i-preserved known =
+    let vals = known.fields_of-self.vals in
+    let vb = values known.args.b.now in
+    let i = known.loop-i.i in
+    let x = known.element-value.value in
+    let w = known.element-value-2.value in
+    let j = x % 64 in
+    let ws = known.loop-i.words in
+    let W = words_values 0 ws in
+    let inv = known.loop-i.invariant in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
+    let found : get_elem? ws (x / 64) ≡ Some w =
+        grind only (known.element-value-2.is, known.deref-w.ensures.value, known.k.is) in
+    let mv : known.bit-m.result ≡ 2 ^ j = known.bit-m.ensures.value in
+    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+    let asc = words_ascending 0 ws in
+    let N = known.borrow-deref_mut.new in
+    let tx : contains (take i vals) x ≡ false =
+        miss (take i vals) x (take_below vals i x known.invariant_of-self.sorted.0 fl) in
+    let R : ℕ → Bool = λ y. xorb (contains (take (i + 1) vals) y) (contains vb y) in
+    let back : (y : ℕ) → xorb (contains (take i vals) y || (eqb y x || false)) (contains vb y) ≡ R y =
+        λ y. sym (ap (λ c. xorb c (contains vb y)) (take_has vals i x y fl)) in
+    let G : ℕ → Type 0 = λ z. contains (words_values 0 N) z ≡ R z in
+    elim known.if-w-eq0.branch [
+      inl way ↦
+        let hz : bit_and w (2 ^ j) ≡ 0 = subst (λ b. bit_and w b ≡ 0) mv way.if-w-eq0.is in
+        let xo : bit_xor w (2 ^ j) ≡ bit_or w (2 ^ j) = bit_xor-eq-add w (2 ^ j) hz ∙ sym (bit_or-eq-add w (2 ^ j) hz) in
+        let new : N ≡ set ws (x / 64) (bit_or w (2 ^ j)) =
+            grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.k.is, mv, xo) in
+        let vals2 : words_values 0 N ≡ add x W = ap (words_values 0) new ∙ insert_bit ws x w inv.1 known.ranges-x.x found in
+        let absent : contains W x ≡ false = member_at ws x w found ∙ mask_zero w j hz in
+        let grows = length_add_absent x W asc absent in
+        let lens : length (words_values 0 N) ≡ length (add x W) = ap length vals2 in
+        let c = inv.2 in
+        let cO : (y : ℕ) → contains (words_values 0 N) y ≡ (eqb y x || contains W y) =
+            λ y. ap (λ L. contains L y) vals2 ∙ contains_add x W y in
+        rw known.i.is (bound,
+          ap length new ∙ length-set ws (x / 64) (bit_or w (2 ^ j)) ∙ inv.1,
+          omega only (way.count-is, way.count.is, c, grows, lens),
+          (λ y. by_eq x y G
+            (λ hxx. cO x ∙ ap (λ e. e || contains W x) hxx
+               ∙ flip_ins (contains (take i vals) x) (contains vb x) (contains W x) tx (inv.3 x) absent
+               ∙ sym (ap (λ e. xorb (contains (take i vals) x || (e || false)) (contains vb x)) hxx) ∙ back x)
+            (λ h. cO y ∙ ap (λ e. e || contains W y) h ∙ inv.3 y
+               ∙ xorb_f (contains (take i vals) y) (contains vb y)
+               ∙ sym (ap (λ e. xorb (contains (take i vals) y || (e || false)) (contains vb y)) h) ∙ back y)))
+    | inr way ↦
+        let one_bit = mask_nonzero w j (λ e. way.if-w-eq0.is (subst (λ b. bit_and w b ≡ 0) (sym mv) e)) in
+        let new : N ≡ set ws (x / 64) (bit_xor w (2 ^ j)) =
+            grind only (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.k.is, mv) in
+        let vals2 : words_values 0 N ≡ remove x W =
+            ap (words_values 0) new ∙ remove_bit ws x w inv.1 known.ranges-x.x found one_bit in
+        let present : contains W x ≡ true = member_at ws x w found ∙ one_bit in
+        let shrink = length_remove_present x W asc present in
+        let lens : length (words_values 0 N) ≡ length (remove x W) = ap length vals2 in
+        let c = inv.2 in
+        let cO : (y : ℕ) → contains (words_values 0 N) y ≡ (not (eqb y x) && contains W y) =
+            λ y. ap (λ L. contains L y) vals2 ∙ contains_remove x W y in
+        rw known.i.is (bound,
+          ap length new ∙ length-set ws (x / 64) (bit_xor w (2 ^ j)) ∙ inv.1,
+          omega only (way.count-is, way.count.is, c, shrink, lens),
+          (λ y. by_eq x y G
+            (λ hxx. cO x ∙ ap (λ e. not e && contains W x) hxx
+               ∙ flip_del (contains (take i vals) x) (contains vb x) (contains W x) tx (inv.3 x) present
+               ∙ sym (ap (λ e. xorb (contains (take i vals) x || (e || false)) (contains vb x)) hxx) ∙ back x)
+            (λ h. cO y ∙ ap (λ e. not e && contains W y) h ∙ inv.3 y
+               ∙ xorb_f (contains (take i vals) y) (contains vb y)
+               ∙ sym (ap (λ e. xorb (contains (take i vals) y || (e || false)) (contains vb y)) h) ∙ back y)))
+    ]
+
+pub array-impl-ArrayStore-flip_into-overflow_add-count {𝓁} : array-impl-ArrayStore-flip_into-overflow_add-count-goal {𝓁}
+array-impl-ArrayStore-flip_into-overflow_add-count known =
+    let inv = known.loop-i.invariant in
+    let le = words_le known.loop-i.words inv.1 in
+    let c = inv.2 in
+    let a = known.wide_words.address_space in
+    omega
+
+pub array-impl-ArrayStore-flip_into-cast-result {𝓁} : array-impl-ArrayStore-flip_into-cast-result-goal {𝓁}
+array-impl-ArrayStore-flip_into-cast-result known =
+    let inv = known.loop-i.invariant in
+    let le = words_le known.loop-i.words inv.1 in
+    let c = inv.2 in
+    omega
+
+pub array-impl-ArrayStore-flip_into-returns-clause-right {𝓁} : array-impl-ArrayStore-flip_into-returns-clause-right-goal {𝓁}
+array-impl-ArrayStore-flip_into-returns-clause-right known =
+    let vals = known.fields_of-self.vals in
+    let ws = known.loop-i.words in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let e : values known.from_words.result ≡ words_values 0 ws = ap values known.from_words.ensures.value in
+    let T : take known.loop-i.i vals ≡ va =
+        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
+    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
+    let ascB : Ascending vb =
+        subst Ascending (sym known.to_words-words.ensures.values) (words_ascending 0 known.to_words-words.result) in
+    ext (values known.from_words.result) (xor va vb) (subst Ascending (sym e) (words_ascending 0 ws)) (asc_xor va vb ascA ascB)
+      (λ y. ap (λ L. contains L y) e ∙ known.loop-i.invariant.3 y
+         ∙ ap (λ L. xorb (contains L y) (contains vb y)) T ∙ sym (contains_xor va vb y))
+
+pub array-impl-ArrayStore-flip_into-returns-clause-left {𝓁} : array-impl-ArrayStore-flip_into-returns-clause-left-goal {𝓁}
+array-impl-ArrayStore-flip_into-returns-clause-left known =
+    let vals = known.fields_of-self.vals in
+    let ws = known.loop-i.words in
+    let va = values known.args.self.now in
+    let vb = values known.args.b.now in
+    let sa : va ≡ vals = ap values known.fields_of-self.is in
+    let e : values known.from_words.result ≡ words_values 0 ws = ap values known.from_words.ensures.value in
+    let T : take known.loop-i.i vals ≡ va =
+        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
+    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
+    let ascB : Ascending vb =
+        subst Ascending (sym known.to_words-words.ensures.values) (words_ascending 0 known.to_words-words.result) in
+    ext (values known.from_words.result) (xor vb va) (subst Ascending (sym e) (words_ascending 0 ws)) (asc_xor vb va ascB ascA)
+      (λ y. ap (λ L. contains L y) e ∙ known.loop-i.invariant.3 y
+         ∙ ap (λ L. xorb (contains L y) (contains vb y)) T ∙ xorb_flip (contains va y) (contains vb y)
+         ∙ sym (contains_xor vb va y))

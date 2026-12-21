@@ -10,10 +10,6 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, length, refl, take, true, ℕ, ⊤,
     ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
 from Rattle.roarproof.crate.needs use
-    array-impl-ArrayStore-and_bits-loop-i-preserved-goal, array-impl-ArrayStore-and_bits-returns-clause-values-goal,
-    array-impl-ArrayStore-and_bits-returns-clause-sorted-goal,
-    array-impl-ArrayStore-andnot_bits-loop-i-preserved-goal, array-impl-ArrayStore-andnot_bits-returns-clause-values-goal,
-    array-impl-ArrayStore-andnot_bits-returns-clause-sorted-goal,
     container-impl-Container-keep_in-loop-i-preserved-goal, container-impl-Container-keep_in-from_sorted-2-requires-goal,
     container-impl-Container-keep_in-returns-clause-values-goal,
     container-impl-Container-and-returns-then-not-self_array-clause-values-goal,
@@ -21,14 +17,8 @@ from Rattle.roarproof.crate.needs use
     container-impl-Container-keep_out-returns-clause-values-goal
 from RattleGenerated.Prelude use not
 from Rattle.roarproof.crate.needs use
-    array-impl-ArrayStore-or_into-loop-i-init-goal, array-impl-ArrayStore-or_into-loop-i-preserved-goal,
-    array-impl-ArrayStore-or_into-returns-clause-right-goal, array-impl-ArrayStore-or_into-returns-clause-left-goal,
-    array-impl-ArrayStore-clear_from-loop-i-init-goal, array-impl-ArrayStore-clear_from-loop-i-preserved-goal,
-    array-impl-ArrayStore-clear_from-returns-goal,
     array-impl-ArrayStore-and_search-loop-i-preserved-goal, array-impl-ArrayStore-and_search-returns-clause-values-goal,
-    array-impl-ArrayStore-and_search-returns-clause-flipped-goal, array-impl-ArrayStore-and_search-returns-clause-sorted-goal,
-    array-impl-ArrayStore-flip_into-loop-i-init-goal, array-impl-ArrayStore-flip_into-loop-i-preserved-goal,
-    array-impl-ArrayStore-flip_into-returns-clause-right-goal, array-impl-ArrayStore-flip_into-returns-clause-left-goal
+    array-impl-ArrayStore-and_search-returns-clause-flipped-goal, array-impl-ArrayStore-and_search-returns-clause-sorted-goal
 from native.Bool use eqb-eq-true_iff
 from Rattle.roarproof.specs.Model use add, remove, xor, xorb, All
 from Rattle.roarproof.specs.Lemmas.Model use all_contains, contains_xor
@@ -58,7 +48,7 @@ container-impl-Container-keep_in-loop-i-preserved known =
     let i = known.loop-i.i in
     let x = known.element-value.value in
     let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-2.ensures.value) in
     let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
     elim known.if-contains.branch [
       inl way ↦
@@ -111,7 +101,7 @@ container-impl-Container-keep_out-loop-i-preserved known =
     let i = known.loop-i.i in
     let x = known.element-value.value in
     let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-2.ensures.value) in
     let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
     elim known.if-not-contains.branch [
       inl way ↦
@@ -165,209 +155,6 @@ container-impl-Container-and-returns-then-not-self_array-clause-values known =
         (container_wf known.args.other.now known.check-then-not-self_array.ensures.ok).0
         (container_wf known.args.self.now known.check.ensures.ok).0
 
--- ArrayStore::and_bits / andnot_bits: the array's values filtered by a test
--- of the bitset's bit.
-
-pub array-impl-ArrayStore-and_bits-loop-i-preserved {𝓁} : array-impl-ArrayStore-and_bits-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-and_bits-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let vb = values known.args.b.now in
-    let i = known.loop-i.i in
-    let x = known.element-value.value in
-    let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
-    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
-    elim known.if-contains.branch [
-      inl way ↦
-        let hp : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-contains.is in
-        rw known.i.is (bound, way.out-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ x ]) inv.1
-           ∙ sym (filter_keep (λ y. contains vb y) vals i x fl hp))
-    | inr way ↦
-        let hp : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-contains.is in
-        rw known.i.is (bound, way.out-is ∙ inv.1 ∙ sym (filter_skip (λ y. contains vb y) vals i x fl hp))
-    ]
-
-pub array-impl-ArrayStore-and_bits-returns-clause-values {𝓁} : array-impl-ArrayStore-and_bits-returns-clause-values-goal {𝓁}
-array-impl-ArrayStore-and_bits-returns-clause-values known =
-    keep_done known.fields_of-self.vals known.loop-i.out (values known.args.b.now) (values known.args.self.now)
-      known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) known.loop-i.invariant.1
-      (sym (ap values known.fields_of-self.is))
-
-pub array-impl-ArrayStore-and_bits-returns-clause-sorted {𝓁} : array-impl-ArrayStore-and_bits-returns-clause-sorted-goal {𝓁}
-array-impl-ArrayStore-and_bits-returns-clause-sorted known =
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let sa : va ≡ known.fields_of-self.vals = ap values known.fields_of-self.is in
-    let done = keep_done known.fields_of-self.vals known.loop-i.out vb va
-      known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) known.loop-i.invariant.1 (sym sa) in
-    subst Ascending (sym done)
-      (ascending_filter (λ y. contains vb y) va (subst Ascending (sym sa) known.invariant_of-self.sorted.0))
-
-pub array-impl-ArrayStore-andnot_bits-loop-i-preserved {𝓁} : array-impl-ArrayStore-andnot_bits-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-andnot_bits-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let vb = values known.args.b.now in
-    let i = known.loop-i.i in
-    let x = known.element-value.value in
-    let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
-    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
-    elim known.if-not-contains.branch [
-      inl way ↦
-        let hc : contains vb x ≡ false = sym known.contains.ensures.value ∙ way.if-not-contains.is in
-        let hp : not (contains vb x) ≡ true = ap not hc in
-        rw known.i.is (bound, way.out-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ x ]) inv.1
-           ∙ sym (filter_keep (λ y. not (contains vb y)) vals i x fl hp))
-    | inr way ↦
-        let hc : contains vb x ≡ true = sym known.contains.ensures.value ∙ way.if-not-contains.is in
-        let hp : not (contains vb x) ≡ false = ap not hc in
-        rw known.i.is (bound, way.out-is ∙ inv.1 ∙ sym (filter_skip (λ y. not (contains vb y)) vals i x fl hp))
-    ]
-
-pub array-impl-ArrayStore-andnot_bits-returns-clause-values {𝓁}
-    : array-impl-ArrayStore-andnot_bits-returns-clause-values-goal {𝓁}
-array-impl-ArrayStore-andnot_bits-returns-clause-values known =
-    out_done known.fields_of-self.vals known.loop-i.out (values known.args.b.now) (values known.args.self.now)
-      known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) known.loop-i.invariant.1
-      (sym (ap values known.fields_of-self.is))
-
-pub array-impl-ArrayStore-andnot_bits-returns-clause-sorted {𝓁}
-    : array-impl-ArrayStore-andnot_bits-returns-clause-sorted-goal {𝓁}
-array-impl-ArrayStore-andnot_bits-returns-clause-sorted known =
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let sa : va ≡ known.fields_of-self.vals = ap values known.fields_of-self.is in
-    let done = out_done known.fields_of-self.vals known.loop-i.out vb va
-      known.loop-i.i (omega only (known.loop-i-test.is, known.len-n.ensures.value)) known.loop-i.invariant.1 (sym sa) in
-    subst Ascending (sym done)
-      (ascending_filter (λ y. not (contains vb y)) va (subst Ascending (sym sa) known.invariant_of-self.sorted.0))
-
--- ArrayStore::or_into / clear_from: a copy of the bitset with the array's
--- bits set or cleared one at a time, stated value by value and closed with
--- `ext`.
-
-take_has : (vals : List ℕ) (i x y : ℕ) → get_elem? vals i ≡ Some x
-    → contains (take (i + 1) vals) y ≡ (contains (take i vals) y || (eqb y x || false))
-take_has vals i x y f = ap (λ L. contains L y) (take_next vals i f) ∙ contains_append (take i vals) [ x ] y
-
-bit_asc : (c : Container) → IsBitset c → Ascending (values c)
-bit_asc c h = subst (λ d. Ascending (values d)) (sym h.0) (words_ascending 0 (words_of c))
-
-or_step : (e t b : Bool) → (e || (t || b)) ≡ ((t || (e || false)) || b)
-or_step true true b = refl
-or_step true false b = refl
-or_step false true b = refl
-or_step false false b = refl
-
-or_flip : (a b : Bool) → (a || b) ≡ (b || a)
-or_flip true true = refl
-or_flip true false = refl
-or_flip false true = refl
-or_flip false false = refl
-
-andnot_step : (e t b : Bool) → (not e && (b && not t)) ≡ (b && not (t || (e || false)))
-andnot_step true true true = refl
-andnot_step true true false = refl
-andnot_step true false true = refl
-andnot_step true false false = refl
-andnot_step false true true = refl
-andnot_step false true false = refl
-andnot_step false false true = refl
-andnot_step false false false = refl
-
-and_true : (b : Bool) → b ≡ (b && true)
-and_true true = refl
-and_true false = refl
-
-pub array-impl-ArrayStore-or_into-loop-i-init {𝓁} : array-impl-ArrayStore-or_into-loop-i-init-goal {𝓁}
-array-impl-ArrayStore-or_into-loop-i-init known =
-    let e = known.copy-out.ensures.value in
-    (omega, (λ y. ap (λ c. contains (values c) y) e),
-     subst (λ c. Ascending (values c)) (sym e) (bit_asc known.args.b.now known.check.ensures.value))
-
-pub array-impl-ArrayStore-or_into-loop-i-preserved {𝓁} : array-impl-ArrayStore-or_into-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-or_into-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let vb = values known.args.b.now in
-    let i = known.loop-i.i in
-    let x = known.element-value.value in
-    let inv = known.loop-i.invariant in
-    let V = values known.loop-i.out in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
-    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
-    rw known.i.is (bound,
-      (λ y. ap (λ L. contains L y) known.insert.ensures.values ∙ contains_add x V y
-         ∙ ap (λ b. eqb y x || b) (inv.1 y)
-         ∙ or_step (eqb y x) (contains (take i vals) y) (contains vb y)
-         ∙ sym (ap (λ b. b || contains vb y) (take_has vals i x y fl))),
-      subst Ascending (sym known.insert.ensures.values) (ascending_add x V inv.2))
-
-pub array-impl-ArrayStore-or_into-returns-clause-right {𝓁} : array-impl-ArrayStore-or_into-returns-clause-right-goal {𝓁}
-array-impl-ArrayStore-or_into-returns-clause-right known =
-    let vals = known.fields_of-self.vals in
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let inv = known.loop-i.invariant in
-    let sa : va ≡ vals = ap values known.fields_of-self.is in
-    let T : take known.loop-i.i vals ≡ va =
-        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
-    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
-    let ascB : Ascending vb = bit_asc known.args.b.now known.check.ensures.value in
-    ext (values known.loop-i.out) (or va vb) inv.2 (asc_or va vb ascA ascB)
-      (λ y. inv.1 y ∙ ap (λ L. contains L y || contains vb y) T ∙ sym (contains_or va vb y))
-
-pub array-impl-ArrayStore-or_into-returns-clause-left {𝓁} : array-impl-ArrayStore-or_into-returns-clause-left-goal {𝓁}
-array-impl-ArrayStore-or_into-returns-clause-left known =
-    let vals = known.fields_of-self.vals in
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let inv = known.loop-i.invariant in
-    let sa : va ≡ vals = ap values known.fields_of-self.is in
-    let T : take known.loop-i.i vals ≡ va =
-        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
-    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
-    let ascB : Ascending vb = bit_asc known.args.b.now known.check.ensures.value in
-    ext (values known.loop-i.out) (or vb va) inv.2 (asc_or vb va ascB ascA)
-      (λ y. inv.1 y ∙ ap (λ L. contains L y || contains vb y) T ∙ or_flip (contains va y) (contains vb y)
-         ∙ sym (contains_or vb va y))
-
-pub array-impl-ArrayStore-clear_from-loop-i-init {𝓁} : array-impl-ArrayStore-clear_from-loop-i-init-goal {𝓁}
-array-impl-ArrayStore-clear_from-loop-i-init known =
-    let e = known.copy-out.ensures.value in
-    (omega, (λ y. ap (λ c. contains (values c) y) e ∙ and_true (contains (values known.args.b.now) y)),
-     subst (λ c. Ascending (values c)) (sym e) (bit_asc known.args.b.now known.check.ensures.value))
-
-pub array-impl-ArrayStore-clear_from-loop-i-preserved {𝓁} : array-impl-ArrayStore-clear_from-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-clear_from-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let vb = values known.args.b.now in
-    let i = known.loop-i.i in
-    let x = known.element-value.value in
-    let inv = known.loop-i.invariant in
-    let V = values known.loop-i.out in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
-    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
-    rw known.i.is (bound,
-      (λ y. ap (λ L. contains L y) known.remove.ensures.values ∙ contains_remove x V y
-         ∙ ap (λ b. not (eqb y x) && b) (inv.1 y)
-         ∙ andnot_step (eqb y x) (contains (take i vals) y) (contains vb y)
-         ∙ sym (ap (λ b. contains vb y && not b) (take_has vals i x y fl))),
-      subst Ascending (sym known.remove.ensures.values) (ascending_filter (λ z. not (eqb z x)) V inv.2))
-
-pub array-impl-ArrayStore-clear_from-returns {𝓁} : array-impl-ArrayStore-clear_from-returns-goal {𝓁}
-array-impl-ArrayStore-clear_from-returns known =
-    let vals = known.fields_of-self.vals in
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let inv = known.loop-i.invariant in
-    let sa : va ≡ vals = ap values known.fields_of-self.is in
-    let T : take known.loop-i.i vals ≡ va =
-        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
-    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
-    let ascB : Ascending vb = bit_asc known.args.b.now known.check.ensures.value in
-    ext (values known.loop-i.out) (andnot vb va) inv.2 (asc_andnot vb va ascB ascA)
-      (λ y. inv.1 y ∙ ap (λ L. contains vb y && not (contains L y)) T ∙ sym (contains_andnot vb va y))
-
 -- ArrayStore::and_search: the small array's values filtered by a binary
 -- search in the large one.
 
@@ -420,145 +207,3 @@ array-impl-ArrayStore-and_search-returns-clause-sorted known =
     subst Ascending (sym done)
       (ascending_filter (λ y. contains vb y) va (subst Ascending (sym sa) known.invariant_of-self.sorted.0))
 
--- ArrayStore::flip_into: a copy of the bitset with the array's bits flipped.
--- An array value is new to what was read so far, so its bit ends up set
--- exactly when the bitset lacked it.
-
-get_all : (P : ℕ → Type 0) (s : List ℕ) (i x : ℕ) → All P s → get_elem? s i ≡ Some x → P x
-get_all P [] i x h f = absurd (grind only (f))
-get_all P (a ∷ r) zero x h f = let e : a ≡ x = grind only (f) in subst P e h.0
-get_all P (a ∷ r) (suc i) x h f = get_all P r i x h.1 f
-
-take_below : (s : List ℕ) (i x : ℕ) → Ascending s → get_elem? s i ≡ Some x → All (λ z. z < x) (take i s)
-take_below [] i x h f = absurd (grind only (f))
-take_below (a ∷ r) zero x h f = tt
-take_below (a ∷ r) (suc i) x h f = (get_all (λ z. a < z) r i x h.0 f, take_below r i x h.1 f)
-
-miss : (s : List ℕ) (x : ℕ) → All (λ z. z < x) s → contains s x ≡ false
-miss s x h =
-    elim (contains s x) as (λ b. contains s x ≡ b → b ≡ false) [
-      true ↦ λ e. absurd (let g = all_contains (λ z. z < x) s x h e in omega only (g))
-    | false ↦ λ _. refl
-    ] refl
-
-not_t : (b : Bool) → not b ≡ true → b ≡ false
-not_t true h = sym h
-not_t false h = refl
-
-not_f : (b : Bool) → not b ≡ false → b ≡ true
-not_f true h = refl
-not_f false h = sym h
-
-xorb_f : (t b : Bool) → xorb t b ≡ xorb (t || false) b
-xorb_f true b = refl
-xorb_f false b = refl
-
-xorb_flip : (a b : Bool) → xorb a b ≡ xorb b a
-xorb_flip true true = refl
-xorb_flip true false = refl
-xorb_flip false true = refl
-xorb_flip false false = refl
-
-flip_ins : (t b v : Bool) → t ≡ false → v ≡ xorb t b → v ≡ false → (true || v) ≡ xorb (t || (true || false)) b
-flip_ins t b v ht h2 h3 =
-    subst (λ s. v ≡ xorb s b → (true || v) ≡ xorb (s || (true || false)) b) (sym ht) (λ g. sym (ap not (sym g ∙ h3))) h2
-
-flip_rem : (t b v : Bool) → t ≡ false → v ≡ xorb t b → v ≡ true
-    → (not true && (true || v)) ≡ xorb (t || (true || false)) b
-flip_rem t b v ht h2 h3 =
-    subst (λ s. v ≡ xorb s b → (not true && (true || v)) ≡ xorb (s || (true || false)) b) (sym ht)
-      (λ g. sym (ap not (sym g ∙ h3))) h2
-
-pub array-impl-ArrayStore-flip_into-loop-i-init {𝓁} : array-impl-ArrayStore-flip_into-loop-i-init-goal {𝓁}
-array-impl-ArrayStore-flip_into-loop-i-init known =
-    let e = known.copy-out.ensures.value in
-    (omega, (λ y. ap (λ c. contains (values c) y) e),
-     subst (λ c. Ascending (values c)) (sym e) (bit_asc known.args.b.now known.check.ensures.value))
-
-pub array-impl-ArrayStore-flip_into-loop-i-preserved {𝓁} : array-impl-ArrayStore-flip_into-loop-i-preserved-goal {𝓁}
-array-impl-ArrayStore-flip_into-loop-i-preserved known =
-    let vals = known.fields_of-self.vals in
-    let vb = values known.args.b.now in
-    let i = known.loop-i.i in
-    let x = known.element-value.value in
-    let inv = known.loop-i.invariant in
-    let V = values known.loop-i.out in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-x.ensures.value) in
-    let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
-    let tx : contains (take i vals) x ≡ false =
-        miss (take i vals) x (take_below vals i x known.invariant_of-self.sorted.0 fl) in
-    let hA : values known.borrow-insert.new ≡ add x V = known.insert.ensures.values in
-    let O : ℕ → Bool = λ y. contains (values known.if-not-insert.out) y in
-    let R : ℕ → Bool = λ y. xorb (contains (take (i + 1) vals) y) (contains vb y) in
-    let back : (y : ℕ) → xorb (contains (take i vals) y || (eqb y x || false)) (contains vb y) ≡ R y =
-        λ y. sym (ap (λ c. xorb c (contains vb y)) (take_has vals i x y fl)) in
-    let split : (y : ℕ) → (eqb x x ≡ true → O x ≡ R x) → (eqb y x ≡ false → O y ≡ R y) → O y ≡ R y =
-        λ y gt gf.
-          elim (eqb y x) as (λ e. eqb y x ≡ e → O y ≡ R y) [
-            true ↦ λ h.
-              let yx : y ≡ x = (eqb-eq-true_iff y x).0 h in
-              subst (λ z. O z ≡ R z) (sym yx) (gt (subst (λ z. eqb z x ≡ true) yx h))
-          | false ↦ λ h. gf h
-          ] refl in
-    elim known.if-not-insert.branch [
-      inl way ↦
-        let vx : contains V x ≡ true =
-            not_f (contains V x) (sym known.insert.ensures.fresh ∙ way.if-not-insert.is) in
-        let hO : values known.if-not-insert.out ≡ remove x (add x V) =
-            ap values way.out-is ∙ way.remove.ensures.values ∙ ap (remove x) hA in
-        let cO : (y : ℕ) → O y ≡ (not (eqb y x) && (eqb y x || contains V y)) =
-            λ y. ap (λ L. contains L y) hO ∙ contains_remove x (add x V) y
-              ∙ ap (λ c. not (eqb y x) && c) (contains_add x V y) in
-        rw known.i.is (bound,
-          (λ y. split y
-            (λ hxx. cO x ∙ ap (λ e. not e && (e || contains V x)) hxx
-              ∙ flip_rem (contains (take i vals) x) (contains vb x) (contains V x) tx (inv.1 x) vx
-              ∙ sym (ap (λ e. xorb (contains (take i vals) x || (e || false)) (contains vb x)) hxx) ∙ back x)
-            (λ h. cO y ∙ ap (λ e. not e && (e || contains V y)) h ∙ inv.1 y
-              ∙ xorb_f (contains (take i vals) y) (contains vb y)
-              ∙ sym (ap (λ e. xorb (contains (take i vals) y || (e || false)) (contains vb y)) h) ∙ back y)),
-          subst Ascending (sym hO) (ascending_filter (λ z. not (eqb z x)) (add x V) (ascending_add x V inv.2)))
-    | inr way ↦
-        let vx : contains V x ≡ false =
-            not_t (contains V x) (sym known.insert.ensures.fresh ∙ way.if-not-insert.is) in
-        let hO : values known.if-not-insert.out ≡ add x V = ap values way.out-is ∙ hA in
-        let cO : (y : ℕ) → O y ≡ (eqb y x || contains V y) = λ y. ap (λ L. contains L y) hO ∙ contains_add x V y in
-        rw known.i.is (bound,
-          (λ y. split y
-            (λ hxx. cO x ∙ ap (λ e. e || contains V x) hxx
-              ∙ flip_ins (contains (take i vals) x) (contains vb x) (contains V x) tx (inv.1 x) vx
-              ∙ sym (ap (λ e. xorb (contains (take i vals) x || (e || false)) (contains vb x)) hxx) ∙ back x)
-            (λ h. cO y ∙ ap (λ e. e || contains V y) h ∙ inv.1 y
-              ∙ xorb_f (contains (take i vals) y) (contains vb y)
-              ∙ sym (ap (λ e. xorb (contains (take i vals) y || (e || false)) (contains vb y)) h) ∙ back y)),
-          subst Ascending (sym hO) (ascending_add x V inv.2))
-    ]
-
-pub array-impl-ArrayStore-flip_into-returns-clause-right {𝓁} : array-impl-ArrayStore-flip_into-returns-clause-right-goal {𝓁}
-array-impl-ArrayStore-flip_into-returns-clause-right known =
-    let vals = known.fields_of-self.vals in
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let inv = known.loop-i.invariant in
-    let sa : va ≡ vals = ap values known.fields_of-self.is in
-    let T : take known.loop-i.i vals ≡ va =
-        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
-    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
-    let ascB : Ascending vb = bit_asc known.args.b.now known.check.ensures.value in
-    ext (values known.loop-i.out) (xor va vb) inv.2 (asc_xor va vb ascA ascB)
-      (λ y. inv.1 y ∙ ap (λ L. xorb (contains L y) (contains vb y)) T ∙ sym (contains_xor va vb y))
-
-pub array-impl-ArrayStore-flip_into-returns-clause-left {𝓁} : array-impl-ArrayStore-flip_into-returns-clause-left-goal {𝓁}
-array-impl-ArrayStore-flip_into-returns-clause-left known =
-    let vals = known.fields_of-self.vals in
-    let va = values known.args.self.now in
-    let vb = values known.args.b.now in
-    let inv = known.loop-i.invariant in
-    let sa : va ≡ vals = ap values known.fields_of-self.is in
-    let T : take known.loop-i.i vals ≡ va =
-        take_of_length-le vals (omega only (known.loop-i-test.is, known.len-n.ensures.value)) ∙ sym sa in
-    let ascA : Ascending va = subst Ascending (sym sa) known.invariant_of-self.sorted.0 in
-    let ascB : Ascending vb = bit_asc known.args.b.now known.check.ensures.value in
-    ext (values known.loop-i.out) (xor vb va) inv.2 (asc_xor vb va ascB ascA)
-      (λ y. inv.1 y ∙ ap (λ L. xorb (contains L y) (contains vb y)) T ∙ xorb_flip (contains va y) (contains vb y)
-         ∙ sym (contains_xor vb va y))

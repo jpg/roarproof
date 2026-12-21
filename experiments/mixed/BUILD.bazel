@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Task 06f, part 1: the successive workload per pair of container kinds
+# (docs/reports/06f-run-and-mixed-kernels.md).
+#
+#   bazel build //experiments/mixed:profile_mixed \
+#     //experiments/mixed:profile_mixed_croaring_default //experiments/bench:data
+#   bazel-bin/experiments/mixed/profile_mixed 7 SET.bin...
+#   bazel-bin/experiments/mixed/profile_mixed_croaring_default 7 SET.bin...
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+rattle_binary(
+    name = "profile_mixed",
+    o3 = True,
+    tags = ["manual"],
+    deps = [
+        "//:roarproof",
+        "@rattle//library/std",
+    ],
+)
+
+# The machine code of the profile, with the library's loops inlined in it:
+#   bazel run //experiments/kernels:show_asm -- PATTERN \
+#     $PWD/bazel-bin/experiments/mixed/profile_mixed.asm
+genrule(
+    name = "profile_mixed_asm",
+    srcs = [":profile_mixed"],
+    outs = ["profile_mixed.asm"],
+    cmd = "objdump -d --no-show-raw-insn -M intel -C $(location :profile_mixed) > $@",
+    tags = ["manual"],
+)
+
+[cc_binary(
+    name = "profile_mixed_croaring_" + variant,
+    srcs = ["c/profile_mixed.c"],
+    copts = ["-O3"],
+    tags = ["manual"],
+    deps = [
+        "//experiments/bench:common",
+        "//experiments/bench:croaring_" + variant,
+    ],
+) for variant in ["default", "avx2"]]
+
+# compare_steps OLD.txt NEW.txt LIB.txt...: before and after a step.
+cc_binary(
+    name = "compare_steps",
+    srcs = ["c/compare.c"],
+    copts = ["-O2"],
+    linkopts = ["-lm"],
+)
+
+# tabulate_mixed OURS.txt THEIRS.txt: the tables of the report's part 1.
+cc_binary(
+    name = "tabulate_mixed",
+    srcs = ["c/tabulate.c"],
+    copts = ["-O2"],
+)

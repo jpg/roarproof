@@ -1,0 +1,12 @@
+BB census-income 58 19 44096 and 16500
+BB census-income 58 19 44096 and+to_array 211898
+BB census-income 58 19 44096 or 16945
+BB weather_sept_85 99 54 53556 and 31138
+BB weather_sept_85 99 54 53556 and+to_array 365202
+BB weather_sept_85 99 54 53556 or 30726
+BB census-income_srt 0 0 0 and 26
+BB census-income_srt 0 0 0 and+to_array 26
+BB census-income_srt 0 0 0 or 26
+BB weather_sept_85_srt 0 0 0 and 25
+BB weather_sept_85_srt 0 0 0 and+to_array 25
+BB weather_sept_85_srt 0 0 0 or 25

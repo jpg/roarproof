@@ -6,6 +6,7 @@
 //! beside the pieces.
 //!
 //!   profile_kernels [R]
+//!   profile_kernels R synthetic   (task 06f: 256 distinct pairs, out of L2)
 //!
 //! Two pairs of 1,024 random words (each bit set with probability 1/2, as in
 //! the protocol's dense input). Each line: the piece, then the median, min
@@ -425,11 +426,216 @@ fn store_of(w: &[u64; 1024]) -> BitsetStore {
     s
 }
 
+/// Task 06f: `Simd` loads and AND, each lane counted by `popcnt`, no CSA.
+fn simd_and_count_lanes_only(a: &[u64; 1024], b: &[u64; 1024]) -> u64 {
+    let mut c = 0u64;
+    let mut i = 0;
+    while i < 1024 {
+        c += lanes(ld2(a, b, i));
+        i += 4;
+    }
+    c
+}
+
+/// Task 06f: the CSA of 4 vectors, nothing stored.
+fn simd_and_count_csa4(a: &[u64; 1024], b: &[u64; 1024]) -> u64 {
+    let z = u64x4::splat(0);
+    let (mut ones, mut twos, mut ta, mut tb, mut fours) = (z, z, z, z, z);
+    let mut total = 0u64;
+    let mut i = 0;
+    while i < 1024 {
+        let o = ones;
+        csa(&mut ta, &mut ones, o, ld2(a, b, i), ld2(a, b, i + 4));
+        let o = ones;
+        csa(&mut tb, &mut ones, o, ld2(a, b, i + 8), ld2(a, b, i + 12));
+        let t = twos;
+        csa(&mut fours, &mut twos, t, ta, tb);
+        total += lanes(fours);
+        i += 16;
+    }
+    4 * total + 2 * lanes(twos) + lanes(ones)
+}
+
+/// Task 06f: the CSA of 8 over the two halves of the arrays at once (two
+/// streams per input, two trees), nothing stored.
+fn simd_and_count_csa8_split(a: &[u64; 1024], b: &[u64; 1024]) -> u64 {
+    let z = u64x4::splat(0);
+    let (mut ones, mut twos, mut ta, mut tb, mut fours) = (z, z, z, z, z);
+    let (mut ones2, mut twos2, mut ta2, mut tb2, mut fours2) = (z, z, z, z, z);
+    let mut total = 0u64;
+    let mut i = 0;
+    while i < 512 {
+        let o = ones;
+        csa(&mut ta, &mut ones, o, ld2(a, b, i), ld2(a, b, i + 4));
+        let o = ones2;
+        csa(&mut ta2, &mut ones2, o, ld2(a, b, i + 512), ld2(a, b, i + 516));
+        let o = ones;
+        csa(&mut tb, &mut ones, o, ld2(a, b, i + 8), ld2(a, b, i + 12));
+        let o = ones2;
+        csa(&mut tb2, &mut ones2, o, ld2(a, b, i + 520), ld2(a, b, i + 524));
+        let t = twos;
+        csa(&mut fours, &mut twos, t, ta, tb);
+        let t = twos2;
+        csa(&mut fours2, &mut twos2, t, ta2, tb2);
+        total += lanes(fours) + lanes(fours2);
+        i += 16;
+    }
+    4 * total + 2 * (lanes(twos) + lanes(twos2)) + lanes(ones) + lanes(ones2)
+}
+
+/// Task 06f: the same pieces over 256 pairs of distinct inputs, as the
+/// protocol's synthetic row (4 MiB of inputs, so out of L2). Each line is ns
+/// per pair, over 100 passes over the 256 pairs.
+fn synthetic(reps: usize) {
+    let n = 256;
+    let mut a: Vec<Box<[u64; 1024]>> = Vec::new();
+    let mut b: Vec<Box<[u64; 1024]>> = Vec::new();
+    let mut sa: Vec<BitsetStore> = Vec::new();
+    let mut sb: Vec<BitsetStore> = Vec::new();
+    let mut k = 0;
+    while k < n {
+        a.push(Box::new(random_words(1000 + k as u64)));
+        b.push(Box::new(random_words(5000 + k as u64)));
+        sa.push(store_of(&a[k]));
+        sb.push(store_of(&b[k]));
+        k += 1;
+    }
+    let mut k = 0;
+    while k < 4 {
+        let pa = &a[k][0] as *const u64 as usize;
+        let pb = &b[k][0] as *const u64 as usize;
+        let v: Vec<u64> = vec![0u64; 1024];
+        let ps = &v[0] as *const u64 as usize;
+        println!("ALIGN a {} b {} vec {}", pa % 64, pb % 64, ps % 64);
+        k += 1;
+    }
+    let mut outs: Vec<Box<[u64; 1024]>> = Vec::new();
+    let mut k = 0;
+    while k < n {
+        outs.push(Box::new([0u64; 1024]));
+        k += 1;
+    }
+    let names = [
+        "S loads (xor-fold a, b)",
+        "S scalar and+count (06a)",
+        "S simd and, CSA8, no store",
+        "S simd CSA8, one array",
+        "S and+count+push (06a and)",
+        "S BitsetStore::and (lib)",
+        "S zeroed Vec + simd CSA8",
+        "S simd CSA8 into reused out",
+        "S zeroed Vec alone",
+        "S scalar and+count, reused",
+        "S simd and+store, reused",
+        "S reserve+push, no count",
+        "S simd and, lane popcnt",
+        "S simd and, CSA4, no store",
+        "S simd and, CSA4 x2 halves",
+        "L BitsetStore::and, kept",
+        "L and+count+push, kept",
+        "L zeroed + simd CSA4, kept",
+        "L zeroed + simd lanes, kept",
+        "L zeroed + simd CSA8, kept",
+    ];
+    let mut piece = 0;
+    while piece < names.len() {
+        let mut t = Vec::new();
+        let mut check = 0u64;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c = 0u64;
+            let mut pass = 0;
+            while pass < 100 {
+                if piece >= 15 {
+                    // As the bitmap-level `and` does: all 256 results live
+                    // until the pass ends.
+                    let mut kept: Vec<Vec<u64>> = Vec::new();
+                    let mut kept_s: Vec<BitsetStore> = Vec::new();
+                    let mut k = 0;
+                    while k < n {
+                        if piece == 15 {
+                            let x = sa[k].and(&sb[k]);
+                            c = c.wrapping_add(x.len() as u64);
+                            kept_s.push(x);
+                        } else if piece == 16 {
+                            let (v, s) = and_count_push(&a[k], &b[k]);
+                            c = c.wrapping_add(s);
+                            kept.push(v);
+                        } else {
+                            let mut v: Vec<u64> = vec![0u64; 1024];
+                            let s = {
+                                let arr: &mut [u64; 1024] = (&mut v[..]).try_into().unwrap();
+                                if piece == 17 {
+                                    simd_and_csa4(arr, &a[k], &b[k])
+                                } else if piece == 18 {
+                                    simd_and_count_lanes(arr, &a[k], &b[k])
+                                } else {
+                                    simd_and_csa8(arr, &a[k], &b[k])
+                                }
+                            };
+                            c = c.wrapping_add(s);
+                            kept.push(v);
+                        }
+                        k += 1;
+                    }
+                    pass += 1;
+                    continue;
+                }
+                let mut k = 0;
+                while k < n {
+                    c = c.wrapping_add(match piece {
+                        0 => loads(&a[k], &b[k]),
+                        1 => and_count(&a[k], &b[k]),
+                        2 => simd_and_count_csa8(&a[k], &b[k]),
+                        3 => simd_count_csa8(&a[k]),
+                        4 => and_count_push(&a[k], &b[k]).1,
+                        5 => sa[k].and(&sb[k]).len() as u64,
+                        6 => {
+                            let mut v = Box::new([0u64; 1024]);
+                            simd_and_csa8(&mut v, &a[k], &b[k])
+                        }
+                        7 => simd_and_csa8(&mut outs[k], &a[k], &b[k]),
+                        8 => {
+                            let v: Vec<u64> = vec![0u64; 1024];
+                            v[k % 1024]
+                        }
+                        9 => and_count_store(&mut outs[k], &a[k], &b[k]),
+                        10 => {
+                            and_store(&mut outs[k], &a[k], &b[k]);
+                            outs[k][k % 1024]
+                        }
+                        11 => and_push(&a[k], &b[k])[k % 1024],
+                        12 => simd_and_count_lanes_only(&a[k], &b[k]),
+                        13 => simd_and_count_csa4(&a[k], &b[k]),
+                        _ => simd_and_count_csa8_split(&a[k], &b[k]),
+                    });
+                    k += 1;
+                }
+                pass += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                // 100 passes of 256 pairs: INNER pairs, as `line` divides.
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        line(names[piece], &mut t, check);
+        piece += 1;
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut reps: usize = 7;
-    if args.len() == 2 {
+    if args.len() >= 2 {
         reps = args[1].parse().unwrap();
+    }
+    if args.len() == 3 {
+        synthetic(reps);
+        return;
     }
     // On the heap, each in its own allocation, as a bitset store's words are.
     let a = Box::new(random_words(1));
