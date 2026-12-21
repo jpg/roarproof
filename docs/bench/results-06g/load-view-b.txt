@@ -1,0 +1,15 @@
+LOAD sparse bitmaps 1 bytes 20501214 deserialize_ns 4756535 view_ns 3385642 validate_ns 3318574 view_all_decode_one_ns 8065416 sink 79907696
+LOAD dense1 bitmaps 1 bytes 2099208 deserialize_ns 190127 view_ns 62325 validate_ns 61413 view_all_decode_one_ns 237897 sink 67134832
+LOAD runs bitmaps 1 bytes 279716 deserialize_ns 64105 view_ns 53859 validate_ns 53432 view_all_decode_one_ns 117962 sink 268861368
+LOAD census-income bitmaps 200 bytes 2246711 deserialize_ns 290643 view_ns 166920 validate_ns 158737 view_all_decode_one_ns 163141 sink 1158656
+LOAD census-income_srt bitmaps 200 bytes 455805 deserialize_ns 97909 view_ns 66925 validate_ns 64794 view_all_decode_one_ns 65848 sink 1158656
+LOAD census1881 bitmaps 200 bytes 1891964 deserialize_ns 368565 view_ns 282461 validate_ns 263818 view_all_decode_one_ns 268121 sink 5432
+LOAD census1881_srt bitmaps 200 bytes 184033 deserialize_ns 78775 view_ns 33550 validate_ns 32619 view_all_decode_one_ns 33467 sink 4984
+LOAD dimension_003 bitmaps 15482 bytes 268633 deserialize_ns 1129749 view_ns 277772 validate_ns 252769 view_all_decode_one_ns 270266 sink 371672
+LOAD dimension_008 bitmaps 5240 bytes 114002 deserialize_ns 418240 view_ns 108755 validate_ns 99149 view_all_decode_one_ns 105616 sink 126024
+LOAD dimension_033 bitmaps 173 bytes 72865 deserialize_ns 66277 view_ns 24316 validate_ns 20830 view_all_decode_one_ns 22559 sink 4160
+LOAD uscensus2000 bitmaps 200 bytes 31308 deserialize_ns 43256 view_ns 9546 validate_ns 8767 view_all_decode_one_ns 9877 sink 6984
+LOAD weather_sept_85 bitmaps 200 bytes 8656773 deserialize_ns 1225820 view_ns 748133 validate_ns 753677 view_all_decode_one_ns 746576 sink 6552
+LOAD weather_sept_85_srt bitmaps 200 bytes 684777 deserialize_ns 189953 view_ns 114946 validate_ns 111624 view_all_decode_one_ns 115156 sink 5744
+LOAD wikileaks-noquotes bitmaps 200 bytes 202770 deserialize_ns 100816 view_ns 50408 validate_ns 45806 view_all_decode_one_ns 48769 sink 5040
+LOAD wikileaks-noquotes_srt bitmaps 200 bytes 58726 deserialize_ns 59376 view_ns 19161 validate_ns 17419 view_all_decode_one_ns 18846 sink 8552
