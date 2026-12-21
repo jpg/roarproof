@@ -593,7 +593,8 @@ commands in `make-tables.sh` there.
 - **Fastest overall holds on this machine:** 0.74 of the fastest library's
   time over the 100 comparisons and over 115, and 0.84–0.86 when the libraries
   may use their in-place calls. It is a geometric mean, not a clean sweep. We
-  win 61 of the 100 comparisons, and lose 39.
+  win 61 of the 100 comparisons, and lose 39. Our AVX-512 build, which only
+  changes the count, gives 0.73 over the 100 (60 wins).
 - **Where it holds with room to spare:** building an index (6.0× faster, all
   15 inputs), loading a checked file (13 of 15, 1.36× faster on average),
   opening files in place and using a few (10 of 12 sets), and real-data set

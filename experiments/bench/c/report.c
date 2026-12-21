@@ -16,7 +16,7 @@
 #include <string.h>
 
 typedef struct {
-  char impl[32], workload[16], input[32], op[48], allocs[16];
+  char impl[48], workload[16], input[32], op[48], allocs[16];
   double per, bytes, check, rss, med, min, max;
   int n;
 } row;
@@ -97,7 +97,7 @@ static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof
 // The direct encoder (task 06b), in Rattle or in C: its files are the planned
 // ones, never larger than another writer's.
 static int is_planned(const char *impl) {
-  return !strncmp(impl, "roarproof-encode_sorted", 23) || !strncmp(impl, "c-encoder", 9);
+  return (!strncmp(impl, "roarproof", 9) && strstr(impl, "encode_sorted")) || !strncmp(impl, "c-encoder", 9);
 }
 
 // Another project's library, as opposed to ours or memcpy.
