@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Task 06c: the dense kernels' profile and disassembly
+# (docs/reports/06c-dense-kernels.md).
+#
+#   bazel build //experiments/kernels:all
+#   bazel-bin/experiments/kernels/profile_kernels 9
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+# bazel run //experiments/kernels:show_asm -- PATTERN   (or --list)
+genrule(
+    name = "show_asm_exe",
+    srcs = ["show_asm.sh"],
+    outs = ["show_asm_exe.sh"],
+    cmd = "cp $< $@ && chmod +x $@",
+    executable = True,
+    tags = ["manual"],
+)
+
+sh_binary(
+    name = "show_asm",
+    srcs = [":show_asm_exe"],
+    data = [":profile_kernels_asm"],
+    tags = ["manual"],
+)
+
+rattle_binary(
+    name = "profile_kernels",
+    o3 = True,
+    tags = ["manual"],
+    deps = [
+        "//:roarproof",
+        "@rattle//library/std",
+    ],
+)
+
+# The machine code of the profile and of the library's loops in it.
+genrule(
+    name = "profile_kernels_asm",
+    srcs = [":profile_kernels"],
+    outs = ["profile_kernels.asm"],
+    cmd = "objdump -d --no-show-raw-insn -M intel -C $(location :profile_kernels) > $@",
+    tags = ["manual"],
+)
