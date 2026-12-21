@@ -340,3 +340,37 @@ were added.
 2. `run_count` on bitsets through the same CSA count.
 3. Ask upstream for a verified way to build a `Vec` from a kernel without
    zeroing it (about 15% of each materializing op here).
+
+## Review notes (added at review, 2026-12-21)
+
+- **Verdict, independently:** a fresh clone of `0f90bd6` on the dev box, with no
+  disk cache, `bazel build --define checked=off //...`: exit 0 in 5 min 3 s.
+  Then `//:roarproof.avx512` and its harness, also with `checked=off`: exit 0.
+- **Planted bugs:** all refused.
+  - `csa`'s carry with `u & b` for `u & c`;
+  - `or_words`' final sum counting `fours` twice instead of four times;
+  - `andnot_at` without its `!`;
+  - `and_count_v4`'s loop stopping one turn early (`cmp rax 1016`). Both the
+    AVX-512 build and the default one refuse it, so the default verdict checks
+    the machine code's proof too, although the reference body runs there.
+- **Contracts:** the 132 public functions of `main` are unchanged, and existing
+  spec files gained only the line that lists the new one.
+- **Pinned rerun** (`docs/bench/results-06c/review/`): every harness on the full
+  suite, one at a time under `taskset -c 2`; 3,885 result checks, 0 mismatches,
+  and the AVX-512 build's results equal the default build's. It confirms this
+  report's in-cache numbers.
+- **What the report missed: on 256 pairs the kernels are slower than the code
+  they replaced.** The report compares with 06a's numbers, from another
+  session. Side by side on one box, three pinned rounds each
+  (`review/before-after.txt`), `and`, `or`, `xor` and `andnot` went from
+  760–764 to 823–834 ns, and the count from 474 to 512. The count allocates and
+  zeroes nothing, so zeroing the result can't be the whole reason. The cause
+  isn't known. We still lead the libraries on the four that build a result.
+- **`encode_sorted` moved on some run-heavy sets,** although its source didn't
+  change: 1.36 times the old time on census-income_srt, 1.27 on dimension_033
+  and 1.20 on weather_sept_85_srt, against 0.88 on wikileaks-noquotes_srt. It is
+  repeatable, so it comes from how the compiler laid out or inlined the code.
+  It still leads every library on all 15 inputs.
+- **The overall number** (100 comparisons, every library build): 1.23 times the
+  fastest rival's time, from 1.25 after 06b, with 45 wins, from 44. With the
+  AVX-512 build in place of the default one: 1.22, 45 wins.

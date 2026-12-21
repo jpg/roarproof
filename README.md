@@ -246,14 +246,14 @@ Nanoseconds per pair of containers:
 
 | Implementation | `and` | `and` count | `or` | `xor` | `andnot` |
 |---|---|---|---|---|---|
-| roarproof, scalar | 866 (492) | 549 (268) | 867 (498) | 867 (498) | 879 (540) |
-| roarproof, `Simd` | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roarproof, `asm fn` (AVX2) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| roarproof, `asm fn` (AVX-512 build) | _tbd_ | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| CRoaring, AVX2 build | 986 (414) | 533 (183) | 908 (356) | 908 (363) | 908 (359) |
-| CRoaring, default build (AVX-512) | 2,820 (299) | 494 (78) | 2,737 (299) | 2,731 (293) | 2,740 (269) |
-| roaring-rs | 2,752 (819) | 732 (725) | 2,734 (820) | 2,737 (820) | 2,737 (820) |
-| Roaring for Go | 1,496 (1,042) | 510 (76) | 1,314 (1,033) | 1,495 (1,122) | 1,502 (1,115) |
+| roarproof, scalar (before task 06c) | 760 (444) | 474 (235) | 760 (444) | 762 (445) | 764 (490) |
+| **roarproof, `Simd`** | 823 (**251**) | 512 (187) | 825 (252) | 830 (253) | 828 (252) |
+| roarproof, `asm fn` (AVX-512 build) | 830 (253) | 452 (74) | 825 (239) | 831 (239) | 826 (242) |
+| CRoaring, AVX2 build | 924 (374) | 497 (162) | 848 (316) | 873 (318) | 864 (314) |
+| CRoaring, default build (AVX-512) | 2,701 (275) | 455 (60) | 2,623 (241) | 2,621 (243) | 2,624 (239) |
+| roaring-rs | 2,630 (780) | 689 (686) | 2,620 (781) | 2,626 (775) | 2,625 (778) |
+| roaring-rs, x86-64-v3 | 2,235 (338) | 460 (216) | 2,229 (342) | 2,232 (337) | 2,236 (340) |
+| Roaring for Go | 1,439 (1,014) | 464 (65) | 1,231 (977) | 1,438 (1,039) | 1,443 (1,035) |
 
 Each cell gives two figures:
 
@@ -263,8 +263,9 @@ Each cell gives two figures:
   kernels.
 
 The CPU is a Xeon Platinum 8488C, and each figure is the median of 7 passes.
-The minimum and maximum, and the same operations on the twelve real data
-sets, are in [the task 06a report](docs/reports/06a-benchmarks.md#1-dense-intersections).
+The minimum and maximum are in `docs/bench/results-06c/review/`. CRoaring's and
+Go's x86-64-v3 builds are within 4% of the rows shown. No AVX2 `asm fn` was
+written: `Simd` already beats CRoaring's AVX2 build wherever a result is built.
 
 The count column uses each library's count-only call; ours is `and_len`,
 which counts without building the result.
@@ -278,21 +279,18 @@ which counts without building the result.
   verdict holds only on processors that have it, so this is a separate build of
   roarproof. CRoaring instead picks its kernel at run time.
 
-**What we found** (scalar code only, before task 06c):
+**What we found** (task 06c, pinned rerun at review):
 
-- **On 256 pairs we are already ahead of every library:** 866–879 ns
-  against 908–986 for CRoaring's AVX2 build.
-  - This workload is bound by memory.
-  - CRoaring's default build and roaring-rs lose about 1.8 µs per pair to
-    page faults, as glibc trims each freed 8 KiB result. With trimming off,
-    CRoaring's default build takes about 950 ns.
-  - The count is 11% behind CRoaring's default build (549 against 494).
-- **In the cache, the kernels show:**
-  - we are 1.2–1.5× slower than CRoaring's AVX2 build, and 1.5× slower on
-    the count;
-  - against AVX-512 we are 1.6–2.0× slower, and 3.4× on the count, where
-    Go's assembly popcount is equally fast.
-- **Neither target is met yet.** They are task 06c's.
+- **Building a result in the cache** (`and`, `or`, `xor`, `andnot`): 1.8–1.9×
+  faster than our scalar code, 20–33% faster than CRoaring's AVX2 build, and
+  within 6% of its AVX-512 build.
+- **Counting in the cache:** the `Simd` kernel is 15% behind CRoaring's AVX2
+  build and 3.1× behind its AVX-512 one. Our AVX-512 build is 1.2× behind.
+- **On 256 pairs,** a workload bound by memory, we lead every library on the
+  four operations that build a result, and are 13% behind on the count (level
+  in the AVX-512 build). But the new kernels are 8–9% *slower* there than the
+  scalar loops they replaced. We don't know why yet.
+- **The targets:** both are met on every column but the count in the cache.
 
 #### 2. Writing an existing bitmap
 
@@ -421,10 +419,10 @@ design's, and the gap left is in one container writer.
 5. **Portable format:** validation and round-trip proofs. Go public here.
    *Done* ([report][serial]).
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
-   benchmarks. *In progress:* [benchmarks](docs/tasks/06a-benchmarks.md) and
-   [the direct encoder](docs/tasks/06b-direct-encoder.md) are done. Under way,
-   side by side: [dense kernels](docs/tasks/06c-dense-kernels.md),
-   [block writes](docs/tasks/06d-writing.md),
+   benchmarks. *In progress:* [benchmarks](docs/tasks/06a-benchmarks.md),
+   [the direct encoder](docs/tasks/06b-direct-encoder.md) and
+   [dense kernels](docs/tasks/06c-dense-kernels.md) are done. Next, side by
+   side: [block writes](docs/tasks/06d-writing.md),
    [array kernels](docs/tasks/06e-array-kernels.md), and
    [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md). Then
    [the final measurement](docs/tasks/06g-final-measurement.md).

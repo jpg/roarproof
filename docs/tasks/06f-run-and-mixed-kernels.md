@@ -55,6 +55,14 @@ Profile the successive workload on census-income, weather_sept_85, their
 pairs of each kind, and what each costs, against the fastest library. Name the
 three largest costs before changing anything.
 
+**First, a loose end from task 06c** (its report's "Review notes"). Its bitset
+kernels are about twice as fast in the cache, but 8–9% *slower* than the scalar
+loops they replaced over 256 pairs of containers, which is bound by memory. The
+count is slower too, and it allocates nothing. Find out why (prefetching, the
+order of the loads, the bounds checks, the zeroed result), and fix it if the
+fix keeps the gain in the cache. `src/kernels.rt` is yours for this. Take at
+most an hour.
+
 ## Part 2: array with bitset
 
 `or`, `xor` and `andnot` copy the bitset's words once, then set, flip or clear
