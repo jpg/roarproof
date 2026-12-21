@@ -26,3 +26,11 @@ CountAt g a b i total ones twos fours =
         ≡ 8 * total + 4 * length (words_values 0 fours) + 2 * length (words_values 0 twos)
           + length (words_values 0 ones))
     × (total ≤ 8 * i)
+
+-- The label of `and_count_v4`'s loop.
+abbrev pub turn : ℕ
+turn = 0
+
+-- The label after it.
+abbrev pub finish : ℕ
+finish = 1

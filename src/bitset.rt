@@ -188,7 +188,7 @@ impl BitsetStore {
     pub(crate) fn and_len(&self, other: &BitsetStore) -> usize
         ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
     {
-        crate::kernels::and_count(&self.words, &other.words) as usize
+        crate::kernels::and_count_v4(&self.words, &other.words) as usize
     }
 
     /// How many of the 64 values of word `k` are present: its set bits.

@@ -103,6 +103,7 @@ kernels-andnot_words = record {
 abbrev pub kernels-and_count {𝓁} : kernels-and_count-given {𝓁, _}
 kernels-and_count = record {
   loop-i = λ now. CountAt bit_and now.a.now now.b.now now.i now.total now.ones now.twos now.fours;
+  loop-i-measure = λ now. 1024 - now.i;
 }
 
 abbrev pub array-impl-ArrayStore-and_bits {𝓁} : array-impl-ArrayStore-and_bits-given {𝓁, _}

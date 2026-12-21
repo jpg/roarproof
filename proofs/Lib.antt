@@ -215,10 +215,12 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-find_key-loop-i-preserved, view-find_key-returns,
     view-jump_has-container_has-requires, view-jump_has-returns
 
+pub mod CountV4
+pub from Rattle.roarproof.crate.proofs.CountV4 use kernels-and_count_v4-asm-by_hand
 pub mod AndLen
 pub from Rattle.roarproof.crate.proofs.AndLen use
-    bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len,
-    bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len, bitset-impl-BitsetStore-and_len-returns,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len, bitset-impl-BitsetStore-and_len-returns,
     array-impl-ArrayStore-count_in-loop-i-preserved, array-impl-ArrayStore-count_in-returns,
     run-impl-RunStore-count_in-loop-k-init, run-impl-RunStore-count_in-cast-s-2,
     run-impl-RunStore-count_in-overflow_add-count, run-impl-RunStore-count_in-loop-k-preserved,

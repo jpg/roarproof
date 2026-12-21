@@ -12,8 +12,8 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], bit_and, cond, drop, false, inl, inr, length, not, refl, take, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌-◌
 from Rattle.roarproof.crate.needs use
-    bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len-goal,
-    bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len-goal, bitset-impl-BitsetStore-and_len-returns-goal,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len-goal,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len-goal, bitset-impl-BitsetStore-and_len-returns-goal,
     array-impl-ArrayStore-count_in-loop-i-preserved-goal, array-impl-ArrayStore-count_in-returns-goal,
     run-impl-RunStore-count_in-loop-k-init-goal, run-impl-RunStore-count_in-cast-s-2-goal,
     run-impl-RunStore-count_in-overflow_add-count-goal, run-impl-RunStore-count_in-loop-k-preserved-goal,
@@ -96,22 +96,22 @@ bits_done ws vs ws' vs' count x y lw lv ea eb h ex ey =
     ∙ ap (λ l. length (and l (words_values 0 vs))) (sym ex)
     ∙ ap (λ l. length (and (values x) l)) (sym ey)
 
-pub bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len {𝓁}
-    : bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len-goal {𝓁}
-bitset-impl-BitsetStore-and_len-and_count-requires-clause-a_len known =
+pub bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len {𝓁}
+    : bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len-goal {𝓁}
+bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len known =
     ap length known.deref.ensures.value ∙ known.invariant_of-self.shape
 
-pub bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len {𝓁}
-    : bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len-goal {𝓁}
-bitset-impl-BitsetStore-and_len-and_count-requires-clause-b_len known =
+pub bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len {𝓁}
+    : bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len-goal {𝓁}
+bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len known =
     ap length known.deref-2.ensures.value ∙ known.invariant_of-other.shape
 
 pub bitset-impl-BitsetStore-and_len-returns {𝓁} : bitset-impl-BitsetStore-and_len-returns-goal {𝓁}
 bitset-impl-BitsetStore-and_len-returns known =
     bits_done known.fields_of-self.words known.fields_of-other.words known.deref.result.now known.deref-2.result.now
-      known.and_count.result known.args.self.now known.args.other.now known.invariant_of-self.shape
+      known.and_count_v4.result known.args.self.now known.args.other.now known.invariant_of-self.shape
       known.invariant_of-other.shape known.deref.ensures.value known.deref-2.ensures.value
-      known.and_count.ensures.count
+      known.and_count_v4.ensures.count
       (ap values known.fields_of-self.is) (ap values known.fields_of-other.is)
 
 -- Arrays: value by value.
