@@ -68,7 +68,8 @@ from Rattle.roarproof.crate.given use
     kernels-andnot_words-given, kernels-and_count-given
 from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 -- Task 06f.
-from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given, bitset-impl-BitsetStore-to_words-given
+from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given, bitset-impl-BitsetStore-to_words-given,
+    run-impl-RunStore-xor_runs-given
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -134,6 +135,28 @@ array-impl-ArrayStore-count_bits = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
       × (now.count ≡ length (and (take now.i now.fields_of-self.vals) (values now.b.now)))
       × (now.count ≤ now.i);
+}
+
+-- The values pushed and the pending run, against the runs not yet read,
+-- hold what exactly one store holds; everything pushed is below the pending
+-- run, with a gap; the runs not yet read start at or after it; and each
+-- pending value lies, with a gap, below the runs of one of the stores not
+-- yet read.
+abbrev pub run-impl-RunStore-xor_runs {𝓁} : run-impl-RunStore-xor_runs-given {𝓁, _}
+run-impl-RunStore-xor_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × ((y : ℕ) → xorb (contains (values now.out ++ interval now.cs now.k) y)
+            (xorb (contains (runs_values (drop now.i now.fields_of-self.runs)) y)
+              (contains (runs_values (drop now.j now.fields_of-other.runs)) y))
+          ≡ xorb (contains (runs_values now.fields_of-self.runs) y) (contains (runs_values now.fields_of-other.runs) y))
+      × All (λ y. y + 1 < now.cs) (values now.out)
+      × All (λ z. now.cs ≤ z) (runs_values (drop now.i now.fields_of-self.runs))
+      × All (λ z. now.cs ≤ z) (runs_values (drop now.j now.fields_of-other.runs))
+      × (now.cs + now.k ≤ 65536)
+      × Ascending (values now.out)
+      × All (λ y. All (λ w. y + 1 < w) (runs_values (drop now.i now.fields_of-self.runs))
+            ⊎ All (λ w. y + 1 < w) (runs_values (drop now.j now.fields_of-other.runs)))
+          (interval now.cs now.k);
 }
 
 abbrev pub bitset-impl-BitsetStore-to_words {𝓁} : bitset-impl-BitsetStore-to_words-given {𝓁, _}

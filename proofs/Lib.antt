@@ -376,6 +376,10 @@ pub from Rattle.roarproof.crate.proofs.BitsInto use
     array-impl-ArrayStore-flip_into-loop-i-preserved, array-impl-ArrayStore-flip_into-overflow_add-count,
     array-impl-ArrayStore-flip_into-cast-result, array-impl-ArrayStore-flip_into-returns-clause-right,
     array-impl-ArrayStore-flip_into-returns-clause-left
+pub mod RunXor
+pub from Rattle.roarproof.crate.proofs.RunXor use
+    run-impl-RunStore-xor_runs-loop-i-init, run-impl-RunStore-xor_runs-loop-i-preserved,
+    run-impl-RunStore-xor_runs-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

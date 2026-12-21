@@ -60,17 +60,17 @@ runs_ok_drop rs zero ok = ok
 runs_ok_drop [] (suc k) ok = tt
 runs_ok_drop (h ∷ t) (suc k) ok = runs_ok_drop t k ok.2
 
-head_split : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → get_elem? rs k ≡ Some r
+pub head_split : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → get_elem? rs k ≡ Some r
     → runs_values (drop k rs) ≡ interval r.0 (suc r.1) ++ runs_values (drop (k + 1) rs)
 head_split rs k r found = ap runs_values (drop_next rs k found)
 
-rest_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
+pub rest_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
     → All (λ z. suc (r.0 + r.1) < z) (runs_values (drop (k + 1) rs))
 rest_above rs k r ok found =
     let o : RunsOk (r ∷ drop (k + 1) rs) = subst RunsOk (drop_next rs k found) (runs_ok_drop rs k ok) in
     runs_after (r.0 + r.1) (drop (k + 1) rs) o.2 o.1
 
-whole_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
+pub whole_above : (rs : List (ℕ × ℕ)) (k : ℕ) (r : ℕ × ℕ) → RunsOk rs → get_elem? rs k ≡ Some r
     → All (λ z. r.0 ≤ z) (runs_values (drop k rs))
 whole_above rs k r ok found =
     let R = runs_values (drop (k + 1) rs) in
@@ -84,7 +84,7 @@ asc_drop rs k ok = runs_ascending (drop k rs) (runs_ok_drop rs k ok)
 
 -- Lists
 
-not_in : (s : List ℕ) (x : ℕ) (P : ℕ → Type 0) → All P s → (P x → ⊥) → contains s x ≡ false
+pub not_in : (s : List ℕ) (x : ℕ) (P : ℕ → Type 0) → All P s → (P x → ⊥) → contains s x ≡ false
 not_in s x P hs np =
     elim (contains s x) as (λ b. contains s x ≡ b → b ≡ false) [
       true ↦ λ h. absurd (np (all_contains P s x hs h))
@@ -404,7 +404,7 @@ and_false : (b : Bool) → (b && false) ≡ false
 and_false true = refl
 and_false false = refl
 
-iv_out : (a n y : ℕ) → ((a ≤ y) × (y < a + n) → ⊥) → contains (interval a n) y ≡ false
+pub iv_out : (a n y : ℕ) → ((a ≤ y) × (y < a + n) → ⊥) → contains (interval a n) y ≡ false
 iv_out a n y np = not_in (interval a n) y (λ z. (a ≤ z) × (z < a + n)) (interval_all (λ z. (a ≤ z) × (z < a + n)) a n (λ z p q. (p, q))) np
 
 all_filter : (P : ℕ → Type 0) (p : ℕ → Bool) (s : List ℕ) → All P s → All P (filter p s)
@@ -844,11 +844,11 @@ or_mid true b c d = refl
 or_mid false true c d = refl
 or_mid false false c d = refl
 
-all_zero : (s : List ℕ) → All (λ z. 0 ≤ z) s
+pub all_zero : (s : List ℕ) → All (λ z. 0 ≤ z) s
 all_zero [] = tt
 all_zero (x ∷ r) = (omega, all_zero r)
 
-lt_of_get : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → get_elem? rs i ≡ Some r → i < length rs
+pub lt_of_get : (rs : List (ℕ × ℕ)) (i : ℕ) (r : ℕ × ℕ) → get_elem? rs i ≡ Some r → i < length rs
 lt_of_get [] i r f = absurd (grind only (f))
 lt_of_get (q ∷ t) zero r f = omega
 lt_of_get (q ∷ t) (suc i) r f = let h = lt_of_get t i r f in omega only (h)
@@ -901,7 +901,7 @@ ext_step V cs k k2 s n R R2 T O hR hA h1 h2 h3 h4 h5 h6 =
     , elim h6 [ inl e ↦ omega only (e, O.3) | inr e ↦ omega only (e, h2) ]
     , O.4 )
 
-asc_close : (V V2 : List ℕ) (cs k : ℕ) → Ascending V → All (λ y. y + 1 < cs) V → V2 ≡ V ++ interval cs k
+pub asc_close : (V V2 : List ℕ) (cs k : ℕ) → Ascending V → All (λ y. y + 1 < cs) V → V2 ≡ V ++ interval cs k
     → Ascending V2
 asc_close V V2 cs k a g e =
     subst Ascending (sym e)
@@ -962,7 +962,7 @@ pick_b rsA rsB i j N r ok f hN hA =
     , all_append (λ z. r.0 ≤ z) XA XB' hA
         (all_mono (λ z. suc (r.0 + r.1) < z) (λ z. r.0 ≤ z) (λ z h. omega only (h)) XB' (rest_above rsB j r ok f)) )
 
-none_left : (rs : List (ℕ × ℕ)) (k x : ℕ) → length rs ≤ k → All (λ z. x ≤ z) (runs_values (drop k rs))
+pub none_left : (rs : List (ℕ × ℕ)) (k x : ℕ) → length rs ≤ k → All (λ z. x ≤ z) (runs_values (drop k rs))
 none_left rs k x h = subst (λ L. All (λ z. x ≤ z) (runs_values L)) (sym (drop_of_length-le rs h)) tt
 
 pub run-impl-RunStore-or_runs-loop-i-init {𝓁} : run-impl-RunStore-or_runs-loop-i-init-goal {𝓁}

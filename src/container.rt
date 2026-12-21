@@ -538,6 +538,14 @@ impl Container {
                     c.check();
                     return c;
                 }
+                Store::Array(b) => {
+                    let q = b.to_runs();
+                    let r = p.andnot_runs(&q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
                 _ => {}
             },
             _ => {}
@@ -593,6 +601,25 @@ impl Container {
                     c.check();
                     return c;
                 }
+                Store::Array(b) => {
+                    let q = b.to_runs();
+                    let r = p.or_runs(&q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            Store::Array(a) => match &other.store {
+                Store::Run(q) => {
+                    let p = a.to_runs();
+                    let r = p.or_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
                 _ => {}
             },
             _ => {}
@@ -642,6 +669,25 @@ impl Container {
         match &self.store {
             Store::Run(p) => match &other.store {
                 Store::Run(q) => {
+                    let r = p.xor_runs(q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                Store::Array(b) => {
+                    let q = b.to_runs();
+                    let r = p.xor_runs(&q);
+                    let card = r.len();
+                    let c = Container::from_runs(r, card);
+                    c.check();
+                    return c;
+                }
+                _ => {}
+            },
+            Store::Array(a) => match &other.store {
+                Store::Run(q) => {
+                    let p = a.to_runs();
                     let r = p.xor_runs(q);
                     let card = r.len();
                     let c = Container::from_runs(r, card);
