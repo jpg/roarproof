@@ -1,5 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# Array and run kernels, and block writes: design notes for task 06d
+# Array and run kernels, and block writes: design notes for tasks 06d to 06f
+
+Three tasks share these notes. They run at the same time on separate boxes,
+and each brief says which files are its own:
+
+- **06d, writing:** steps 5 and 6 of "The algorithms";
+- **06e, arrays:** steps 1 to 3;
+- **06f, runs and mixed pairs:** step 4.
+
+"The order of work" below was written for one task; each brief gives its own
+part of it. 06g then measures everything together.
 
 Tasks 06b and 06c take on two of the protocol's workloads: building from
 sorted IDs, and bitset with bitset. These notes are about the rest, where the
