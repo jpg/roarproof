@@ -371,7 +371,6 @@ pub from Rattle.roarproof.crate.proofs.ArrayKernels use
     array_kernels-block_mask-returns-then-bl-last-clause-bits, array_kernels-block_mask-returns-then-bl-last-clause-next,
     array_kernels-block_mask-returns-then-p-m-clause-bits, array_kernels-block_mask-returns-then-p-m-clause-next,
     array_kernels-block_mask-scan-preserved,
-    array_kernels-and_len-lanes-preserved, array_kernels-and_len-loop-i-preserved,
     array_kernels-and_len-and_len-requires, array_kernels-and_len-overflow_add-result, array_kernels-and_len-returns,
     array_kernels-and-lanes-preserved, array_kernels-and-loop-i-preserved, array_kernels-and-rest-preserved,
     array_kernels-andnot-lanes-preserved, array_kernels-andnot-loop-i-preserved,
@@ -433,6 +432,9 @@ pub from Rattle.roarproof.crate.proofs.ViewSearch use
     view-find_key_sorted-loop-lo-init, view-find_key_sorted-loop-lo-preserved, view-find_key_sorted-returns,
     view-runs_find-loop-lo-init, view-runs_find-loop-lo-preserved, view-runs_find-returns-then-low-l,
     view-runs_find-returns
+pub mod PopLanes
+pub from Rattle.roarproof.crate.proofs.PopLanes use
+    array_kernels-and_len-cast-count, array_kernels-and_len-loop-i-preserved
 pub mod ViewMax
 pub from Rattle.roarproof.crate.proofs.ViewMax use
     view-impl-View-a-max-returns-then-not-has_offsets, view-impl-View-a-max-read-requires,
