@@ -1,0 +1,8 @@
+CROARING_AA bazel-bin/experiments/bench/data/census1881.bin pairs 44 and 3.37 count 1.23 andnot 4.23 (0)
+CROARING_AA bazel-bin/experiments/bench/data/census1881_srt.bin pairs 72 and 4.37 count 0.77 andnot 4.90 (0)
+CROARING_AA bazel-bin/experiments/bench/data/uscensus2000.bin pairs 26 and 1.64 count 0.29 andnot 1.81 (0)
+CROARING_AA bazel-bin/experiments/bench/data/wikileaks-noquotes.bin pairs 5 and 0.36 count 0.10 andnot 0.37 (0)
+CROARING_AA bazel-bin/experiments/bench/data/wikileaks-noquotes_srt.bin pairs 4 and 0.29 count 0.08 andnot 0.31 (0)
+CROARING_AA bazel-bin/experiments/bench/data/dimension_033.bin pairs 14 and 0.92 count 0.19 andnot 1.01 (0)
+CROARING_AA bazel-bin/experiments/bench/data/census-income.bin pairs 389 and 176.36 count 156.10 andnot 185.29 (0)
+CROARING_AA bazel-bin/experiments/bench/data/weather_sept_85.bin pairs 1558 and 997.41 count 974.01 andnot 1061.54 (0)
