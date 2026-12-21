@@ -1513,6 +1513,57 @@ fn write_wl(path: &str, reps: usize) {
     report("write", &base_name(path), "serialize", 1, bytes, check, &t);
 }
 
+/// Task 06g: where the writing workload's time goes. ns per pass over every
+/// bitmap of one input: `serialized_size` alone, `serialize` alone, and
+/// `serialize_into` one buffer that is cleared and reused.
+fn write_prof(path: &str, reps: usize) {
+    let b = build_all(&load_sets(path));
+    let mut t_size = Vec::new();
+    let mut t_ser = Vec::new();
+    let mut t_into = Vec::new();
+    let mut sink: u64 = 0;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            sink += b[i].serialized_size() as u64;
+            i += 1;
+        }
+        t_size.push(nanos(&t0));
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            out.push(b[i].serialize());
+            i += 1;
+        }
+        t_ser.push(nanos(&t0));
+        sink += out.len() as u64;
+        drop(out);
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            buf.clear();
+            b[i].serialize_into(&mut buf);
+            sink += buf.len() as u64;
+            i += 1;
+        }
+        t_into.push(nanos(&t0));
+        r += 1;
+    }
+    println!(
+        "WPROF {} bitmaps {} serialized_size_ns {} serialize_ns {} serialize_into_reused_ns {} sink {}",
+        base_name(path),
+        b.len(),
+        median(t_size),
+        median(t_ser),
+        median(t_into),
+        sink
+    );
+}
+
 /// Task 06g part 5: loading the bytes that `serialize` wrote for one input
 /// of the writing workload. ns per pass over every bitmap of the input, for
 /// `deserialize`, `View::new`, and `validate`; a mismatch with the bitmaps
@@ -2741,6 +2792,12 @@ fn main() {
         let mut i = 2;
         while i < n {
             load_wl(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "writeprof" {
+        let mut i = 2;
+        while i < n {
+            write_prof(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "probe" {
