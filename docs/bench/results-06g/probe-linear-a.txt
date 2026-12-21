@@ -1,0 +1,15 @@
+PROBE sparse bitmaps 1 probes 130 view_contains_ns 1008739 bitmap_contains_ns 9537 sink 520
+PROBE dense1 bitmaps 1 probes 130 view_contains_ns 4525 bitmap_contains_ns 1107 sink 808
+PROBE runs bitmaps 1 probes 130 view_contains_ns 24708 bitmap_contains_ns 3501 sink 1040
+PROBE census-income bitmaps 200 probes 24786 view_contains_ns 10540167 bitmap_contains_ns 651668 sink 117360
+PROBE census-income_srt bitmaps 200 probes 24534 view_contains_ns 5627257 bitmap_contains_ns 586149 sink 160472
+PROBE census1881 bitmaps 200 probes 8690 view_contains_ns 1521716 bitmap_contains_ns 241305 sink 57048
+PROBE census1881_srt bitmaps 200 probes 8310 view_contains_ns 210590 bitmap_contains_ns 120767 sink 55752
+PROBE dimension_003 bitmaps 15482 probes 782028 view_contains_ns 7528196 bitmap_contains_ns 3293166 sink 6141408
+PROBE dimension_008 bitmaps 5240 probes 276558 view_contains_ns 2915020 bitmap_contains_ns 1668563 sink 2147696
+PROBE dimension_033 bitmaps 173 probes 18388 view_contains_ns 295343 bitmap_contains_ns 183539 sink 144912
+PROBE uscensus2000 bitmaps 200 probes 4890 view_contains_ns 85848 bitmap_contains_ns 72563 sink 20816
+PROBE weather_sept_85 bitmaps 200 probes 26712 view_contains_ns 13328074 bitmap_contains_ns 1808699 sink 122776
+PROBE weather_sept_85_srt bitmaps 200 probes 26546 view_contains_ns 2088002 bitmap_contains_ns 645079 sink 176888
+PROBE wikileaks-noquotes bitmaps 200 probes 19302 view_contains_ns 582443 bitmap_contains_ns 456793 sink 140992
+PROBE wikileaks-noquotes_srt bitmaps 200 probes 18486 view_contains_ns 511883 bitmap_contains_ns 236184 sink 137856

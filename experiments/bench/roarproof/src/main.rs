@@ -1604,6 +1604,86 @@ fn load_wl(path: &str, reps: usize) {
     );
 }
 
+/// Task 06g part 5.5: `contains` read in place. For each bitmap of one
+/// input, 64 of its values and the 64 values one past them (mostly misses);
+/// ns per pass over every probe, through `View::contains` on the serialized
+/// bytes and through `RoaringBitmap::contains`. A disagreement is reported.
+fn probe_wl(path: &str, reps: usize) {
+    use roarproof::view::View;
+    let b = build_all(&load_sets(path));
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut probes: Vec<Vec<u32>> = Vec::new();
+    let mut n_probes: u64 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        blobs.push(b[i].serialize());
+        let vals = b[i].to_vec();
+        let mut ps: Vec<u32> = Vec::new();
+        if !vals.is_empty() {
+            let step = if vals.len() > 64 { vals.len() / 64 } else { 1 };
+            let mut j = 0;
+            while j < vals.len() {
+                ps.push(vals[j]);
+                ps.push(vals[j].wrapping_add(1));
+                j += step;
+            }
+        }
+        n_probes += ps.len() as u64;
+        probes.push(ps);
+        i += 1;
+    }
+    let mut vs: Vec<View> = Vec::new();
+    let mut i = 0;
+    while i < blobs.len() {
+        vs.push(View::new(&blobs[i]).unwrap());
+        i += 1;
+    }
+    let mut t_view = Vec::new();
+    let mut t_bm = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut hits_v: u64 = 0;
+        let mut i = 0;
+        while i < vs.len() {
+            for &x in probes[i].iter() {
+                if vs[i].contains(x) {
+                    hits_v += 1;
+                }
+            }
+            i += 1;
+        }
+        t_view.push(nanos(&t0));
+        let t0 = Instant::now();
+        let mut hits_b: u64 = 0;
+        let mut i = 0;
+        while i < b.len() {
+            for &x in probes[i].iter() {
+                if b[i].contains(x) {
+                    hits_b += 1;
+                }
+            }
+            i += 1;
+        }
+        t_bm.push(nanos(&t0));
+        if hits_v != hits_b {
+            println!("MISMATCH probe {} {} {}", base_name(path), hits_v, hits_b);
+        }
+        sink += hits_v;
+        r += 1;
+    }
+    println!(
+        "PROBE {} bitmaps {} probes {} view_contains_ns {} bitmap_contains_ns {} sink {}",
+        base_name(path),
+        blobs.len(),
+        n_probes,
+        median(t_view),
+        median(t_bm),
+        sink
+    );
+}
+
 /// Task 06g part 5: writes `outdir/NAME.blobs`, the bytes that `serialize`
 /// writes for each bitmap of one input (a u32 length, then the bytes), for
 /// the other libraries' `load` modes.
@@ -2661,6 +2741,12 @@ fn main() {
         let mut i = 2;
         while i < n {
             load_wl(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "probe" {
+        let mut i = 2;
+        while i < n {
+            probe_wl(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "walkbench" {
