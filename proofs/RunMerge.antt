@@ -29,7 +29,7 @@ from Rattle.roarproof.specs.Lemmas.Merge use asc_or
 from Rattle.roarproof.specs.Model use or, andnot
 from Rattle.roarproof.crate.needs use
     run-impl-RunStore-complement-loop-i-init-goal, run-impl-RunStore-complement-loop-i-preserved-goal,
-    run-impl-RunStore-complement-returns-goal, run-impl-RunStore-andnot_runs-returns-goal
+    run-impl-RunStore-complement-returns-goal
 from Rattle.roarproof.specs.Lemmas.Merge use asc_andnot
 from Rattle.roarproof.specs.Lemmas.Model use contains_andnot
 from Rattle.roarproof.specs.Lemmas.Containers use runs_all
@@ -1260,21 +1260,3 @@ run-impl-RunStore-complement-returns known =
       (runs_ascending rs ok)
     ∙ ap (λ L. andnot (interval 0 65536) L) (sym (ap values known.fields_of-self.is))
 
--- RunStore::andnot_runs: the values of the first store that lie in the gaps
--- of the second.
-
-pub run-impl-RunStore-andnot_runs-returns {𝓁} : run-impl-RunStore-andnot_runs-returns-goal {𝓁}
-run-impl-RunStore-andnot_runs-returns known =
-    let rs = known.fields_of-self.runs in
-    let A = runs_values rs in
-    let B = values known.args.other.now in
-    let C = values known.complement-c.result in
-    let eC : C ≡ andnot (interval 0 65536) B = known.complement-c.ensures.value in
-    let sa : values known.args.self.now ≡ A = ap values known.fields_of-self.is in
-    let same : All (λ y. contains C y ≡ not (contains B y)) A =
-        runs_all (λ y. contains C y ≡ not (contains B y)) rs known.invariant_of-self.ok
-          (λ y lt. ap (λ L. contains L y) eC ∙ contains_andnot (interval 0 65536) B y
-             ∙ ap (λ b. b && not (contains B y)) (contains_interval 0 65536 y (omega) lt)) in
-    known.and_runs.ensures.value ∙ ap (λ L. and L C) sa
-    ∙ filter_same (λ y. contains C y) (λ y. not (contains B y)) A same
-    ∙ ap (λ L. andnot L B) (sym sa)

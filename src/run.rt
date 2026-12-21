@@ -467,15 +467,54 @@ impl RunStore {
         out
     }
 
-    /// The values of this store that the other does not hold, as runs: the
-    /// overlaps of this store's runs with the other's gaps.
+    /// The values of this store that the other does not hold, as runs, by one
+    /// walk over both lists of runs: what is left of run `i` starts at `lo`,
+    /// the higher of its start and `x`, the end of the last run of `other`
+    /// that cut it. A run of `other` past it pushes it; one that meets it
+    /// pushes what lies before, and either leaves `x` at its end or covers
+    /// the rest.
     pub(crate) fn andnot_runs(&self, other: &RunStore) -> RunStore
         ensures { specs.values result ≡ specs.andnot (specs.values self.now) (specs.values other.now) }
     {
-        // Reading a field lets the proof see this store's invariant.
-        let _ = self.runs.len();
-        let c = other.complement();
-        self.and_runs(&c)
+        let _ = other.runs.len();
+        let mut out = RunStore::new();
+        let mut x: u32 = 0;
+        let mut i = 0;
+        let mut j = 0;
+        while i < self.runs.len() {
+            let (sa, la) = self.runs[i];
+            let a = sa as u32;
+            let e = a + la as u32 + 1;
+            let mut lo = a;
+            if a < x {
+                lo = x;
+            }
+            if j < other.runs.len() {
+                let (sb, lb) = other.runs[j];
+                let b = sb as u32;
+                let f = b + lb as u32 + 1;
+                if f <= lo {
+                    j += 1;
+                } else if e <= b {
+                    out.push_run(lo as u16, (e - 1 - lo) as u16);
+                    i += 1;
+                } else {
+                    if lo < b {
+                        out.push_run(lo as u16, (b - 1 - lo) as u16);
+                    }
+                    if f < e {
+                        x = f;
+                        j += 1;
+                    } else {
+                        i += 1;
+                    }
+                }
+            } else {
+                out.push_run(lo as u16, (e - 1 - lo) as u16);
+                i += 1;
+            }
+        }
+        out
     }
 
     /// The values exactly one of the two stores holds, as runs, by one walk

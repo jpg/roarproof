@@ -69,7 +69,9 @@ from Rattle.roarproof.crate.given use
 from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 -- Task 06f.
 from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given, bitset-impl-BitsetStore-to_words-given,
-    run-impl-RunStore-xor_runs-given, run-impl-RunStore-and_sorted-given, run-impl-RunStore-andnot_sorted-given
+    run-impl-RunStore-xor_runs-given, run-impl-RunStore-and_sorted-given, run-impl-RunStore-andnot_sorted-given,
+    run-impl-RunStore-andnot_runs-given
+from RattleGenerated.Prelude use leb
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -174,6 +176,20 @@ run-impl-RunStore-andnot_sorted = record {
         ≡ andnot now.vals.now (runs_values now.fields_of-self.runs));
   loop-i-2 = λ now. (now.i ≤ length now.vals.now)
       × (now.out ++ drop now.i now.vals.now ≡ andnot now.vals.now (runs_values now.fields_of-self.runs));
+}
+
+-- Runs less runs: what is pushed, then the values from `x` on of the runs
+-- from `i`, less the runs from `j`, is all of it; what is pushed lies below
+-- what is left, with a gap; and `x` is at most the end of run `i`.
+abbrev pub run-impl-RunStore-andnot_runs {𝓁} : run-impl-RunStore-andnot_runs-given {𝓁, _}
+run-impl-RunStore-andnot_runs = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.j ≤ length now.fields_of-other.runs)
+      × (values now.out ++ andnot (filter (λ y. leb now.x y) (runs_values (drop now.i now.fields_of-self.runs)))
+          (runs_values (drop now.j now.fields_of-other.runs))
+        ≡ andnot (runs_values now.fields_of-self.runs) (runs_values now.fields_of-other.runs))
+      × All (λ y. All (λ z. y + 1 < z) (andnot (filter (λ w. leb now.x w) (runs_values (drop now.i now.fields_of-self.runs)))
+          (runs_values (drop now.j now.fields_of-other.runs)))) (values now.out)
+      × ((r : ℕ × ℕ) → get_elem? now.fields_of-self.runs now.i ≡ Some r → now.x ≤ r.0 + r.1);
 }
 
 abbrev pub bitset-impl-BitsetStore-to_words {𝓁} : bitset-impl-BitsetStore-to_words-given {𝓁, _}

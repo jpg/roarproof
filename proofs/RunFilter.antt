@@ -54,7 +54,7 @@ past D J X q hD hJ =
 and_past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J → and D (J ++ X) ≡ and D X
 and_past D J X q hD hJ = filter_eq (λ y. contains (J ++ X) y) (λ y. contains X y) D (past D J X q hD hJ)
 
-andnot_past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J → andnot D (J ++ X) ≡ andnot D X
+pub andnot_past : (D J X : List ℕ) (q : ℕ) → All (λ y. q < y) D → All (λ z. z ≤ q) J → andnot D (J ++ X) ≡ andnot D X
 andnot_past D J X q hD hJ =
     filter_eq (λ y. not (contains (J ++ X) y)) (λ y. not (contains X y)) D
       (all_mono (λ y. contains (J ++ X) y ≡ contains X y) (λ y. not (contains (J ++ X) y) ≡ not (contains X y))

@@ -270,7 +270,7 @@ pub from Rattle.roarproof.crate.proofs.RunMerge use
     run-impl-RunStore-or_runs-loop-i-init, run-impl-RunStore-or_runs-loop-i-preserved,
     run-impl-RunStore-or_runs-returns,
     run-impl-RunStore-complement-loop-i-init, run-impl-RunStore-complement-loop-i-preserved,
-    run-impl-RunStore-complement-returns, run-impl-RunStore-andnot_runs-returns
+    run-impl-RunStore-complement-returns
 pub mod RunCount
 pub from Rattle.roarproof.crate.proofs.RunCount use
     run-impl-RunStore-rank-loop-k-preserved, run-impl-RunStore-rank-returns,
@@ -391,6 +391,12 @@ pub from Rattle.roarproof.crate.proofs.KeepRuns use
     container-impl-Container-keep_in-and_sorted-requires, container-impl-Container-keep_in-from_sorted-then-m-n-requires,
     container-impl-Container-keep_out-andnot_sorted-requires,
     container-impl-Container-keep_out-from_sorted-then-m-n-requires
+pub mod RunAndnot
+pub from Rattle.roarproof.crate.proofs.RunAndnot use
+    run-impl-RunStore-andnot_runs-loop-i-init, run-impl-RunStore-andnot_runs-push_run-requires,
+    run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires, run-impl-RunStore-andnot_runs-cast-lo-else-j-len,
+    run-impl-RunStore-andnot_runs-push_run-else-j-len-requires, run-impl-RunStore-andnot_runs-loop-i-preserved,
+    run-impl-RunStore-andnot_runs-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
