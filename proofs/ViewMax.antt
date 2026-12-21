@@ -1,0 +1,188 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g: `View::max` (src/view.rt). With an offset header, the last
+-- container is read where the offset header says it starts, and its largest
+-- value is the bitmap's (proofs/Max.antt `bitmap_last`); without one, the
+-- view decodes, and `normalize` keeps the values.
+
+from RattleGenerated.Prelude use ThisTarget
+mod ViewMax ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    view-impl-View-a-max-returns-then-not-has_offsets-goal, view-impl-View-a-max-read-requires-goal,
+    view-impl-View-a-max-max_value-requires-goal, view-impl-View-a-max-returns-goal
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, length, refl, true, ℕ, ⊤,
+    ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, inl, inr
+from Prim.Native.Nat use suc
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?
+from Rattle.roarproof.specs.Containers use
+    Bitmap, BitmapOk, Container, ContainerOk, ContainersOk, bitmap_values, keys, values
+from Rattle.roarproof.specs.Format use container, decode, entries, first_flag, normalize_container
+from Prim.Native.Nat use zero
+from RattleGenerated.Prelude use ◌∷◌
+from Rattle.roarproof.specs.Lemmas.Normalize use normalize_container_values, normalize_values
+from Rattle.roarproof.specs.Lemmas.Decode use decode_is_well_formed, none_some, some_inj
+from Rattle.roarproof.specs.Lemmas.Bitmap use length_keys
+from Rattle.roarproof.specs.Lemmas.InPlace use containers_keys, firsts_vals, flag_bits, pairv, u16v, u32v, vals_at,
+    vals_length
+from Rattle.roarproof.specs.Lemmas.Reading use at, hdr_runs, norm_read
+from Rattle.roarproof.specs.Lemmas.View use ViewOk, jump_fact, or_empty
+from Rattle.roarproof.crate.proofs.Max use bitmap_last
+
+-- What the containers of a good bitmap are, one at a time.
+pub ok_at : (E : Bitmap) (i : ℕ) (e : ℕ × Container) → ContainersOk E → get_elem? E i ≡ Some e
+    → ContainerOk e.1 × (0 < length (values e.1))
+ok_at [] i e h g = absurd (none_some e g)
+ok_at (q ∷ rest) zero e h g = let x : q ≡ e = some_inj q e g in subst (λ z. ContainerOk z.1 × (0 < length (values z.1))) x (h.0, h.1)
+ok_at (q ∷ rest) (suc i) e h g = ok_at rest i e h.2 g
+
+-- A reader that read `c` normalized gives `normalize_container c`.
+pub read_norm : (bs : List ℕ) (f : Container × ℕ) (c : Container) (z : List ℕ)
+    → at bs (Some f) ≡ norm_read (Some (c, z)) → f.0 ≡ normalize_container c
+read_norm bs f c z h = ap (λ q. q.0) (some_inj (f.0, drop f.1 bs) (normalize_container c, z) h)
+
+-- The view's bitmap is the decoded one, which is good, and has `count` containers.
+pub view_entries : (bs : List ℕ) (count : ℕ) (hr : Bool) (fa : ℕ) (ho : Bool) (p1 p2 p3 : ℕ)
+    → (ok : ViewOk bs count hr fa ho p1 p2 p3)
+    → (or_empty (decode bs) ≡ entries ok.0) × BitmapOk (entries ok.0) × (length (entries ok.0) ≡ count)
+view_entries bs count hr fa ho p1 p2 p3 ok =
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs fa count) hr in
+    let ks : keys (entries ok.0) ≡ vals_at (u16v bs) p1 4 count =
+        containers_keys (length bs) ds fl (drop p3 bs) (drop (length bs) bs) ok.0 ok.1 ∙ firsts_vals bs p1 4 count in
+    let l1 = length_keys (entries ok.0) in
+    let l2 = ap length ks ∙ vals_length (u16v bs) p1 4 count in
+    ( ap or_empty ok.2
+    , decode_is_well_formed bs (entries ok.0, ok.2)
+    , sym l1 ∙ l2 )
+
+-- The view's facts, with an offset header.
+abbrev pub with_offs : (bs : List ℕ) (count : ℕ) (hr : Bool) (fa : ℕ) (ho : Bool) (p1 p2 p3 : ℕ) → ho ≡ true
+    → ViewOk bs count hr fa ho p1 p2 p3 → ViewOk bs count hr fa true p1 p2 p3
+with_offs bs count hr fa ho p1 p2 p3 t ok = (ok.0, ok.1, ok.2, ok.3, ok.4, ok.5, ok.6, λ u. ok.7 t)
+
+pub view-impl-View-a-max-returns-then-not-has_offsets {𝓁} : view-impl-View-a-max-returns-then-not-has_offsets-goal {𝓁}
+view-impl-View-a-max-returns-then-not-has_offsets known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let ok = known.invariant_of-self.ok in
+    let V = view_entries bs F.count F.has_runs F.flags_at F.has_offsets F.p1 F.p2 F.p3 ok in
+    let SE : known.args.self.now ≡ entries ok.0 = F.is ∙ V.0 in
+    let wf : BitmapOk known.args.self.now = subst BitmapOk (sym SE) V.1 in
+    known.max.ensures.value
+    ∙ ap (λ b. get_elem? (bitmap_values b) (length (bitmap_values b) - 1)) known.to_bitmap.ensures.value
+    ∙ ap (λ l. get_elem? l (length l - 1)) (normalize_values known.args.self.now wf)
+
+pub view-impl-View-a-max-read-requires {𝓁} : view-impl-View-a-max-read-requires-goal {𝓁}
+view-impl-View-a-max-read-requires known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let i = known.i.result in
+    let ok = with_offs bs F.count F.has_runs F.flags_at F.has_offsets F.p1 F.p2 F.p3 known.if-not-has_offsets.is
+        known.invariant_of-self.ok in
+    let nz = known.if-count-eq0.is in
+    let ii = known.i.is in
+    let lt : i < F.count = omega in
+    let J = jump_fact bs F.count F.has_runs F.flags_at F.p1 F.p2 F.p3 i known.ranges-fields_of-self.self-bytes-items
+        ok lt in
+    let j3 = J.3 in
+    let epos : known.pos.result ≡ u32v bs (F.p2 + 4 * i) = known.pos.is ∙ known.u32_at.ensures.value in
+    let c = known.card.is in
+    let r = known.u16_at-2.range in
+    record {
+      unnamed-1 = omega;
+      unnamed-2 = omega;
+      unnamed-3 = omega;
+    }
+
+-- A container of a good bitmap, read and normalized, has the same values,
+-- and some.
+pub last_read : (bs : List ℕ) (c : Container) (z : List ℕ) (E : Bitmap) (i k : ℕ) (o : Option (Container × List ℕ))
+    (f : Container × ℕ) → ContainersOk E → get_elem? E i ≡ Some (k, c) → o ≡ Some (c, z)
+    → at bs (Some f) ≡ norm_read o
+    → (values f.0 ≡ values c) × (0 < length (values c))
+last_read bs c z E i k o f cs g oe h =
+    let A = ok_at E i (k, c) cs g in
+    let n : f.0 ≡ normalize_container c = read_norm bs f c z (h ∙ ap norm_read oe) in
+    (ap values n ∙ normalize_container_values c A.0, A.1)
+
+-- No container read where `jump_fact` says there is one: impossible.
+pub read_none : (bs : List ℕ) (c : Container) (z : List ℕ) (o : Option (Container × List ℕ))
+    (r : Option (Container × ℕ)) → o ≡ Some (c, z) → r ≡ None → at bs r ≡ norm_read o → ⊥
+read_none bs c z o r oe e h = none_some (normalize_container c, z) (sym (ap (at bs) e) ∙ h ∙ ap norm_read oe)
+pub view-impl-View-a-max-max_value-requires {𝓁} : view-impl-View-a-max-max_value-requires-goal {𝓁}
+view-impl-View-a-max-max_value-requires known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let i = known.i.result in
+    let ok = with_offs bs F.count F.has_runs F.flags_at F.has_offsets F.p1 F.p2 F.p3 known.if-not-has_offsets.is
+        known.invariant_of-self.ok in
+    let V = view_entries bs F.count F.has_runs F.flags_at true F.p1 F.p2 F.p3 ok in
+    let nz = known.if-count-eq0.is in
+    let ii = known.i.is in
+    let lt : i < F.count = omega in
+    let J = jump_fact bs F.count F.has_runs F.flags_at F.p1 F.p2 F.p3 i known.ranges-fields_of-self.self-bytes-items
+        ok lt in
+    let fl = hdr_runs F.count (flag_bits bs F.flags_at F.count) F.has_runs in
+    let epos : known.pos.result ≡ u32v bs (F.p2 + 4 * i) = known.pos.is ∙ known.u32_at.ensures.value in
+    let ecard : known.card.result ≡ suc (u16v bs (F.p1 + 4 * i + 2)) =
+        known.card.is ∙ ap (λ y. y + 1) known.u16_at-2.ensures.value
+        ∙ (let e : u16v bs (F.p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (F.p1 + 4 * i + 2)) = omega in e) in
+    let CE : container known.flag_in-run.result known.card.result (drop known.pos.result bs) ≡ Some (J.0, J.1) =
+        ap (λ b. container b known.card.result (drop known.pos.result bs)) known.flag_in-run.ensures.value
+        ∙ ap (λ c. container (first_flag (drop i fl)) c (drop known.pos.result bs)) ecard
+        ∙ ap (λ k. container (first_flag (drop i fl)) (suc (u16v bs (F.p1 + 4 * i + 2))) (drop k bs)) epos
+        ∙ J.2 in
+    let h = ap (at bs) (sym known.in-Some.is) ∙ known.read.ensures.value in
+    let L = last_read bs J.0 J.1 (entries ok.0) i (u16v bs (F.p1 + 4 * i)) _ known.in-Some.field-0 V.1.2 J.4 CE h in
+    subst (λ l. 0 < length l) (sym L.0) L.1
+
+pub view-impl-View-a-max-returns {𝓁} : view-impl-View-a-max-returns-goal {𝓁}
+view-impl-View-a-max-returns known =
+    let F = known.fields_of-self in
+    let bs = F.bytes.now in
+    let i = known.i.result in
+    let ok = with_offs bs F.count F.has_runs F.flags_at F.has_offsets F.p1 F.p2 F.p3 known.if-not-has_offsets.is
+        known.invariant_of-self.ok in
+    let V = view_entries bs F.count F.has_runs F.flags_at true F.p1 F.p2 F.p3 ok in
+    let SE : known.args.self.now ≡ entries ok.0 =
+        F.is ∙ (view_entries bs F.count F.has_runs F.flags_at F.has_offsets F.p1 F.p2 F.p3 known.invariant_of-self.ok).0 in
+    let nz = known.if-count-eq0.is in
+    let ii = known.i.is in
+    let lt : i < F.count = omega in
+    let J = jump_fact bs F.count F.has_runs F.flags_at F.p1 F.p2 F.p3 i known.ranges-fields_of-self.self-bytes-items
+        ok lt in
+    let fl = hdr_runs F.count (flag_bits bs F.flags_at F.count) F.has_runs in
+    let epos : known.pos.result ≡ u32v bs (F.p2 + 4 * i) = known.pos.is ∙ known.u32_at.ensures.value in
+    let ecard : known.card.result ≡ suc (u16v bs (F.p1 + 4 * i + 2)) =
+        known.card.is ∙ ap (λ y. y + 1) known.u16_at-2.ensures.value
+        ∙ (let e : u16v bs (F.p1 + 4 * i + 2) + 1 ≡ suc (u16v bs (F.p1 + 4 * i + 2)) = omega in e) in
+    let CE : container known.flag_in-run.result known.card.result (drop known.pos.result bs) ≡ Some (J.0, J.1) =
+        ap (λ b. container b known.card.result (drop known.pos.result bs)) known.flag_in-run.ensures.value
+        ∙ ap (λ c. container (first_flag (drop i fl)) c (drop known.pos.result bs)) ecard
+        ∙ ap (λ k. container (first_flag (drop i fl)) (suc (u16v bs (F.p1 + 4 * i + 2))) (drop k bs)) epos
+        ∙ J.2 in
+    let E = entries ok.0 in
+    elim known.match-read.branch [
+      inl way ↦
+        absurd (read_none bs J.0 J.1 _ known.read.result CE way.in-None.is known.read.ensures.value)
+    | inr way ↦
+        let f = way.in-Some.field-0 in
+        let h = ap (at bs) (sym way.in-Some.is) ∙ known.read.ensures.value in
+        let k = u16v bs (F.p1 + 4 * i) in
+        let L = last_read bs J.0 J.1 E i k _ f V.1.2 J.4 CE h in
+        let m = way.max_value.result in
+        let gm : get_elem? (values J.0) (length (values J.0) - 1) ≡ Some m =
+            subst (λ l. get_elem? l (length l - 1) ≡ Some m) L.0 way.max_value.ensures.value in
+        let le = V.2 in
+        let pos : 0 < length E = omega in
+        let gi : length E - 1 ≡ i = omega in
+        let g : get_elem? E (length E - 1) ≡ Some (k, J.0) = ap (get_elem? E) gi ∙ J.4 in
+        let ek : known.key.result ≡ k = known.key.is ∙ known.u16_at.ensures.value in
+        way.value-2-is
+        ∙ ap (λ y. Some (y * 65536 + m)) ek
+        ∙ sym (bitmap_last E (k, J.0) m pos g L.1 gm)
+        ∙ ap (λ b. get_elem? (bitmap_values b) (length (bitmap_values b) - 1)) (sym SE)
+    ]

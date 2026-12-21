@@ -90,7 +90,7 @@ nonempty_at [] i e h g = absurd (none_some e g)
 nonempty_at (q ∷ rest) zero e h g = let x : q ≡ e = some_inj q e g in subst (λ z. 0 < length (values z.1)) x h.1
 nonempty_at (q ∷ rest) (suc i) e h g = nonempty_at rest i e h.2 g
 
-bitmap_last : (E : Bitmap) (e : ℕ × Container) (m : ℕ) → 0 < length E → get_elem? E (length E - 1) ≡ Some e
+pub bitmap_last : (E : Bitmap) (e : ℕ × Container) (m : ℕ) → 0 < length E → get_elem? E (length E - 1) ≡ Some e
     → 0 < length (values e.1) → get_elem? (values e.1) (length (values e.1) - 1) ≡ Some m
     → get_elem? (bitmap_values E) (length (bitmap_values E) - 1) ≡ Some (combine e.0 m)
 bitmap_last E e m pos g posm gm =

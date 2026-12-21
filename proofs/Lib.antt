@@ -433,6 +433,10 @@ pub from Rattle.roarproof.crate.proofs.ViewSearch use
     view-find_key_sorted-loop-lo-init, view-find_key_sorted-loop-lo-preserved, view-find_key_sorted-returns,
     view-runs_find-loop-lo-init, view-runs_find-loop-lo-preserved, view-runs_find-returns-then-low-l,
     view-runs_find-returns
+pub mod ViewMax
+pub from Rattle.roarproof.crate.proofs.ViewMax use
+    view-impl-View-a-max-returns-then-not-has_offsets, view-impl-View-a-max-read-requires,
+    view-impl-View-a-max-max_value-requires, view-impl-View-a-max-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

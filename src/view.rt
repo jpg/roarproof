@@ -7,8 +7,10 @@
 use crate::inplace::{ascending_at4, check_header, flag_in, offsets_end, skip_container, u16_at, u32_at, u64_at, walk_in};
 use crate::serial::both;
 use crate::bitmap::RoaringBitmap;
+use crate::container::Container;
 use core::marker::Model;
 
+ghost { from native.List use get_elem? };
 ghost { from Rattle.roarproof.specs.Lemmas.InPlace use u16v, u64v, pairv, vals_at, is_some_b, FlagsFit };
 ghost { from Rattle.roarproof.specs.Lemmas.View use ViewOk, KeyAt, or_empty, has_in };
 
@@ -276,6 +278,33 @@ impl<'a> View<'a> {
             i += 1;
         }
         total
+    }
+
+    /// The largest value, if there is one (task 06g). With an offset header
+    /// it reads only the last container, where the offset header says it
+    /// starts. Without one (run containers, and fewer than four of them) it
+    /// decodes the bitmap.
+    pub fn max(&self) -> Option<u32>
+        ensures {
+            result ≡ get_elem? (specs.bitmap_values self.now) (length (specs.bitmap_values self.now) - 1)
+        }
+    {
+        if self.count == 0 {
+            return None;
+        }
+        if !self.has_offsets {
+            return self.to_bitmap().max();
+        }
+        let bytes = self.bytes;
+        let i = self.count - 1;
+        let key = u16_at(bytes, self.p1 + 4 * i) as u32;
+        let card = (u16_at(bytes, self.p1 + 4 * i + 2) as usize) + 1;
+        let run = flag_in(bytes, self.flags_at, self.has_runs, self.count, i);
+        let pos = u32_at(bytes, self.p2 + 4 * i) as usize;
+        match Container::read(bytes, pos, run, card) {
+            None => None,
+            Some((c, _)) => Some(key * 65536 + (c.max_value() as u32)),
+        }
     }
 
     /// The bitmap that `RoaringBitmap::deserialize` gives on these bytes, with
