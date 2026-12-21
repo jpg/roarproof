@@ -47,6 +47,11 @@ Parameters:
       ap-southeast-1). Changing it replaces the instance and its disk. Latest:
       aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
 
+Conditions:
+  # Further boxes are further stacks (roarproof-dev-2, ...). The first stack's
+  # budget counts them all through the Project tag, and its name must be unique.
+  IsFirstBox: !Equals [!Ref AWS::StackName, roarproof-dev]
+
 Resources:
   DevBoxRole:
     Type: AWS::IAM::Role
@@ -100,7 +105,7 @@ Resources:
             VolumeSize: !Ref VolumeSizeGiB
             Encrypted: true
       Tags:
-        - { Key: Name, Value: roarproof-dev }
+        - { Key: Name, Value: !Ref AWS::StackName }
         - { Key: Project, Value: roarproof }
       UserData:
         Fn::Base64: !Sub |
@@ -225,6 +230,7 @@ Resources:
   # cost allocation tag in the Billing console, or this budget sees nothing.
   DevBoxBudget:
     Type: AWS::Budgets::Budget
+    Condition: IsFirstBox
     Properties:
       Budget:
         BudgetName: roarproof-dev

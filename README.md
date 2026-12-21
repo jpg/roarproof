@@ -421,11 +421,13 @@ design's, and the gap left is in one container writer.
 5. **Portable format:** validation and round-trip proofs. Go public here.
    *Done* ([report][serial]).
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
-   benchmarks. *In progress* as four tasks:
-   [benchmarks](docs/tasks/06a-benchmarks.md) first, then
-   [the direct encoder](docs/tasks/06b-direct-encoder.md),
-   [dense kernels](docs/tasks/06c-dense-kernels.md), and
-   [array and run kernels](docs/tasks/06d-array-run-kernels.md).
+   benchmarks. *In progress:* [benchmarks](docs/tasks/06a-benchmarks.md) and
+   [the direct encoder](docs/tasks/06b-direct-encoder.md) are done. Under way,
+   side by side: [dense kernels](docs/tasks/06c-dense-kernels.md),
+   [block writes](docs/tasks/06d-writing.md),
+   [array kernels](docs/tasks/06e-array-kernels.md), and
+   [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md). Then
+   [the final measurement](docs/tasks/06g-final-measurement.md).
 
 ## Layout
 

@@ -81,7 +81,7 @@ SHA-256 in the report.
 - *Counts:* the libraries' count-only calls (`roaring_bitmap_and_cardinality`,
   `intersection_len`, `AndCardinality`), and roarproof's `and_len`, which task
   06a adds: it counts without building the result.
-- *In place (from task 06d):* the same successive operations through each
+- *In place (in task 06g):* the same successive operations through each
   library's in-place call: CRoaring's `roaring_bitmap_and_inplace`,
   `_or_inplace`, `_xor_inplace` and `_andnot_inplace`; roaring-rs's `&=`, `|=`,
   `^=` and `-=`; and Go's `And`, `Or`, `Xor` and `AndNot` methods. Each pass
