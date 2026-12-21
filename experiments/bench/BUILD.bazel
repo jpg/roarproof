@@ -143,6 +143,19 @@ cc_binary(
     ],
 )
 
+# Task 06e's profiling aid: the container pairs of the successive workload,
+# and plain C kernels timed on its array x array pairs (`pairs SET.bin...`).
+cc_binary(
+    name = "pairs",
+    srcs = ["c/pairs.c"],
+    copts = [
+        "-O3",
+        "-march=x86-64-v3",
+    ],
+    tags = MANUAL,
+    deps = [":common"],
+)
+
 # The seeded generator of the synthetic inputs and of the scripts.
 cc_binary(
     name = "gen",

@@ -254,6 +254,465 @@ fn successive(path: &str, reps: usize) {
     }
 }
 
+/// Task 06e's profile of the successive workload (not part of the protocol):
+/// the same passes cut into their parts. Each line is the median of `reps`
+/// passes, in µs per pass:
+///   and, and_len: the whole operation, as `successive` times it;
+///   walk: a walk over the keys of each pair, counting equal keys;
+///   pairs_and, pairs_or, pairs_xor, pairs_andnot: `Container` ops on the
+///     pairs of equal keys only, with each result's `len`;
+///   pairs_count: `and_len` of one-container bitmaps, one per such pair;
+///   aa_and, aa_count, aa_andnot, aa_or, aa_xor: the same on the
+///     array x array pairs only;
+///   empty: `RoaringBitmap::new()` and its `len` per pair.
+fn profile(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let b = build_all(&sets);
+    // Each bitmap as (key, container, its values) per key, kinds as
+    // run_optimize leaves them.
+    let mut keys: Vec<Vec<u16>> = Vec::new();
+    let mut conts: Vec<Vec<roarproof::container::Container>> = Vec::new();
+    let mut lows: Vec<Vec<RoaringBitmap>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let ids = &sets[s];
+        let mut ks: Vec<u16> = Vec::new();
+        let mut cs: Vec<roarproof::container::Container> = Vec::new();
+        let mut ls: Vec<RoaringBitmap> = Vec::new();
+        let mut i = 0;
+        while i < ids.len() {
+            let k = (ids[i] >> 16) as u16;
+            let mut c = roarproof::container::Container::new();
+            let mut v: Vec<u32> = Vec::new();
+            while i < ids.len() && (ids[i] >> 16) as u16 == k {
+                c.insert((ids[i] & 0xffff) as u16);
+                v.push(ids[i]);
+                i += 1;
+            }
+            let mut one = RoaringBitmap::from_slice(&v);
+            one.run_optimize();
+            ks.push(k);
+            cs.push(c.optimize());
+            ls.push(one);
+        }
+        keys.push(ks);
+        conts.push(cs);
+        lows.push(ls);
+        s += 1;
+    }
+    // The matched pairs: (bitmap, index in it, index in the next).
+    let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+    let mut s = 0;
+    while s + 1 < keys.len() {
+        let (x, y) = (&keys[s], &keys[s + 1]);
+        let (mut i, mut j) = (0, 0);
+        while i < x.len() && j < y.len() {
+            if x[i] < y[j] {
+                i += 1;
+            } else if y[j] < x[i] {
+                j += 1;
+            } else {
+                pairs.push((s, i, j));
+                i += 1;
+                j += 1;
+            }
+        }
+        s += 1;
+    }
+    let name = base_name(path);
+    let mut part = 0;
+    while part < 14 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            if part <= 1 {
+                let mut i = 0;
+                while i + 1 < b.len() {
+                    if part == 1 {
+                        c += b[i].and_len(&b[i + 1]);
+                    } else {
+                        c += b[i].and(&b[i + 1]).len();
+                    }
+                    i += 1;
+                }
+            } else if part == 2 {
+                let mut s = 0;
+                while s + 1 < keys.len() {
+                    let (x, y) = (&keys[s], &keys[s + 1]);
+                    let (mut i, mut j) = (0, 0);
+                    while i < x.len() && j < y.len() {
+                        if x[i] < y[j] {
+                            i += 1;
+                        } else if y[j] < x[i] {
+                            j += 1;
+                        } else {
+                            c += 1;
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                    s += 1;
+                }
+            } else if part <= 6 {
+                let mut p = 0;
+                while p < pairs.len() {
+                    let (s, i, j) = pairs[p];
+                    let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+                    let z = if part == 3 {
+                        x.and(y)
+                    } else if part == 4 {
+                        x.or(y)
+                    } else if part == 5 {
+                        x.xor(y)
+                    } else {
+                        x.andnot(y)
+                    };
+                    c += z.len() as u64;
+                    p += 1;
+                }
+            } else if part == 7 {
+                let mut p = 0;
+                while p < pairs.len() {
+                    let (s, i, j) = pairs[p];
+                    c += lows[s][i].and_len(&lows[s + 1][j]);
+                    p += 1;
+                }
+            } else if part <= 12 {
+                let mut p = 0;
+                while p < pairs.len() {
+                    let (s, i, j) = pairs[p];
+                    let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+                    if x.len() <= 4096 && y.len() <= 4096 && !x.is_run() && !y.is_run() {
+                        c += if part == 8 {
+                            x.and(y).len() as u64
+                        } else if part == 9 {
+                            lows[s][i].and_len(&lows[s + 1][j])
+                        } else if part == 10 {
+                            x.andnot(y).len() as u64
+                        } else if part == 11 {
+                            x.or(y).len() as u64
+                        } else {
+                            x.xor(y).len() as u64
+                        };
+                    }
+                    p += 1;
+                }
+            } else {
+                let mut i = 0;
+                while i + 1 < b.len() {
+                    c += RoaringBitmap::new().len();
+                    i += 1;
+                }
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        t.sort();
+        let names = [
+            "and", "and_len", "walk", "pairs_and", "pairs_or", "pairs_xor", "pairs_andnot", "pairs_count", "aa_and",
+            "aa_count",
+            "aa_andnot", "aa_or", "aa_xor", "empty",
+        ];
+        println!("PROFILE {} {} {:.2} check {}", name, names[part], t[t.len() / 2] as f64 / 1000.0, check);
+        part += 1;
+    }
+    println!("PAIRS {} {} matched of {} bitmap pairs", name, pairs.len(), b.len() - 1);
+}
+
+// Candidate kernels for task 06e, written here in the Rust dialect (with its
+// checks) to compare shapes before proving one. Not roarproof's code.
+fn k_merge(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        if x < y {
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            c += 1;
+            i += 1;
+            j += 1;
+        }
+    }
+    c
+}
+
+fn k_branchfree(a: &[u16], b: &[u16]) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0);
+    while i < n && j < m {
+        let (x, y) = (a[i], b[j]);
+        c += (x == y) as u64;
+        i += (x <= y) as usize;
+        j += (y <= x) as usize;
+    }
+    c
+}
+
+fn k_gallop(a: &[u16], b: &[u16]) -> u64 {
+    let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let m = b.len();
+    let mut j = 0;
+    let mut c = 0;
+    let mut i = 0;
+    while i < a.len() && j < m {
+        let x = a[i];
+        let mut step = 1;
+        let mut lo = j;
+        let mut hi = j;
+        while hi < m && b[hi] < x {
+            lo = hi + 1;
+            hi += step;
+            step *= 2;
+        }
+        if hi > m {
+            hi = m;
+        }
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if b[mid] < x {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        j = lo;
+        if j < m && b[j] == x {
+            c += 1;
+        }
+        i += 1;
+    }
+    c
+}
+
+fn k_simd(a: &[u16], b: &[u16], emit: bool) -> u64 {
+    use core::simd::prelude::*;
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0u64);
+    let mut out: Vec<u16> = Vec::new();
+    while i + 8 <= n && j + 8 <= m {
+        let va = u16x8::from_slice(&a[i..]);
+        let last = a[i + 7];
+        let mut mask: u64 = 0;
+        loop {
+            let vb = u16x8::from_slice(&b[j..]);
+            let e = va.simd_eq(u16x8::splat(vb[0]))
+                | va.simd_eq(u16x8::splat(vb[1]))
+                | va.simd_eq(u16x8::splat(vb[2]))
+                | va.simd_eq(u16x8::splat(vb[3]))
+                | va.simd_eq(u16x8::splat(vb[4]))
+                | va.simd_eq(u16x8::splat(vb[5]))
+                | va.simd_eq(u16x8::splat(vb[6]))
+                | va.simd_eq(u16x8::splat(vb[7]));
+            mask |= e.to_bitmask();
+            let bl = b[j + 7];
+            if bl <= last {
+                j += 8;
+            }
+            if bl >= last {
+                break;
+            }
+            if j + 8 > m {
+                let mut t = j;
+                while t < m {
+                    mask |= va.simd_eq(u16x8::splat(b[t])).to_bitmask();
+                    t += 1;
+                }
+                break;
+            }
+        }
+        if emit {
+            let mut k = 0;
+            while mask != 0 {
+                if mask & 1 != 0 {
+                    out.push(a[i + k]);
+                }
+                mask >>= 1;
+                k += 1;
+            }
+        } else {
+            c += mask.count_ones() as u64;
+        }
+        i += 8;
+    }
+    c + k_merge(&a[i..], &b[j..]) + out.len() as u64
+}
+
+fn k_simd16(a: &[u16], b: &[u16]) -> u64 {
+    use core::simd::prelude::*;
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0u64);
+    while i + 16 <= n && j + 16 <= m {
+        let va = u16x16::from_slice(&a[i..]);
+        let last = a[i + 15];
+        let mut mask: u64 = 0;
+        loop {
+            let vb = u16x16::from_slice(&b[j..]);
+            let mut e = va.simd_eq(u16x16::splat(vb[0]));
+            let mut k = 1;
+            while k < 16 {
+                e = e | va.simd_eq(u16x16::splat(vb[k]));
+                k += 1;
+            }
+            mask |= e.to_bitmask();
+            let bl = b[j + 15];
+            if bl <= last {
+                j += 16;
+            }
+            if bl >= last {
+                break;
+            }
+            if j + 16 > m {
+                let mut t = j;
+                while t < m {
+                    mask |= va.simd_eq(u16x16::splat(b[t])).to_bitmask();
+                    t += 1;
+                }
+                break;
+            }
+        }
+        c += mask.count_ones() as u64;
+        i += 16;
+    }
+    c + k_merge(&a[i..], &b[j..])
+}
+
+fn k_hybrid(a: &[u16], b: &[u16], t: usize) -> u64 {
+    let (n, m) = (a.len(), b.len());
+    if n * t < m || m * t < n {
+        k_gallop(a, b)
+    } else {
+        k_simd(a, b, false)
+    }
+}
+
+fn kernels(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut lows: Vec<Vec<(u16, Vec<u16>)>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let ids = &sets[s];
+        let mut ls: Vec<(u16, Vec<u16>)> = Vec::new();
+        let mut i = 0;
+        while i < ids.len() {
+            let k = (ids[i] >> 16) as u16;
+            let mut v: Vec<u16> = Vec::new();
+            while i < ids.len() && (ids[i] >> 16) as u16 == k {
+                v.push((ids[i] & 0xffff) as u16);
+                i += 1;
+            }
+            ls.push((k, v));
+        }
+        lows.push(ls);
+        s += 1;
+    }
+    // Array x array pairs only: at most 4,096 values, and not runs.
+    let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+    let mut s = 0;
+    while s + 1 < lows.len() {
+        let (x, y) = (&lows[s], &lows[s + 1]);
+        let (mut i, mut j) = (0, 0);
+        while i < x.len() && j < y.len() {
+            if x[i].0 < y[j].0 {
+                i += 1;
+            } else if y[j].0 < x[i].0 {
+                j += 1;
+            } else {
+                let mut c = roarproof::container::Container::new();
+                let mut d = roarproof::container::Container::new();
+                let mut k = 0;
+                while k < x[i].1.len() {
+                    c.insert(x[i].1[k]);
+                    k += 1;
+                }
+                k = 0;
+                while k < y[j].1.len() {
+                    d.insert(y[j].1[k]);
+                    k += 1;
+                }
+                let (c, d) = (c.optimize(), d.optimize());
+                if c.len() <= 4096 && d.len() <= 4096 && !c.is_run() && !d.is_run() {
+                    pairs.push((s, i, j));
+                }
+                i += 1;
+                j += 1;
+            }
+        }
+        s += 1;
+    }
+    let mut p = 0;
+    let mut shown = 0;
+    while p < pairs.len() {
+        let (s, i, j) = pairs[p];
+        let (x, y) = (&lows[s][i].1, &lows[s + 1][j].1);
+        let (u, v) = (k_merge(x, y), k_simd(x, y, false));
+        if u != v && shown < 3 {
+            println!("MISMATCH pair {} sizes {} {} merge {} simd {}", p, x.len(), y.len(), u, v);
+            let mut k = 0;
+            while k < x.len() {
+                if k_merge(&x[k..k + 1], y) == 1 {
+                    println!("  common {} at a[{}]", x[k], k);
+                }
+                k += 1;
+            }
+            shown += 1;
+        }
+        p += 1;
+    }
+    let names = [
+        "merge", "branchfree", "gallop", "simd_count", "simd_and", "simd16_count", "hybrid4", "hybrid8", "hybrid16",
+        "hybrid32", "hybrid64",
+    ];
+    let name = base_name(path);
+    let mut part = 0;
+    while part < 11 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c = 0;
+            let mut p = 0;
+            while p < pairs.len() {
+                let (s, i, j) = pairs[p];
+                let (x, y) = (&lows[s][i].1, &lows[s + 1][j].1);
+                c += if part == 0 {
+                    k_merge(x, y)
+                } else if part == 1 {
+                    k_branchfree(x, y)
+                } else if part == 2 {
+                    k_gallop(x, y)
+                } else if part <= 4 {
+                    k_simd(x, y, part == 4)
+                } else if part == 5 {
+                    k_simd16(x, y)
+                } else {
+                    k_hybrid(x, y, 1 << (part - 4))
+                };
+                p += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        t.sort();
+        println!("KERNEL {} {} {:.2} check {}", name, names[part], t[t.len() / 2] as f64 / 1000.0, check);
+        part += 1;
+    }
+}
+
 fn write_wl(path: &str, reps: usize) {
     let b = build_all(&load_sets(path));
     let mut t = Vec::new();
@@ -681,6 +1140,18 @@ fn main() {
         dense(&args[2], &args[3], reps);
     } else if n == 3 && args[1] == "successive" {
         successive(&args[2], reps);
+    } else if n >= 3 && args[1] == "profile" {
+        let mut i = 2;
+        while i < n {
+            profile(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "kernels" {
+        let mut i = 2;
+        while i < n {
+            kernels(&args[i], reps);
+            i += 1;
+        }
     } else if n == 3 && args[1] == "write" {
         write_wl(&args[2], reps);
     } else if n == 3 && args[1] == "build" {
