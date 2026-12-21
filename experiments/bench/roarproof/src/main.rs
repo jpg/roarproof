@@ -1657,6 +1657,177 @@ fn load_wl(path: &str, reps: usize) {
     );
 }
 
+/// The blobs of a file that `dump` wrote: a u32 length, then the bytes.
+fn read_blob_file(inp: &str) -> Vec<Vec<u8>> {
+    let bytes = std::fs::read(inp).unwrap();
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut p = 0;
+    while p + 4 <= bytes.len() {
+        let len = (bytes[p] as usize)
+            | ((bytes[p + 1] as usize) << 8)
+            | ((bytes[p + 2] as usize) << 16)
+            | ((bytes[p + 3] as usize) << 24);
+        p += 4;
+        out.push(bytes[p..p + len].to_vec());
+        p += len;
+    }
+    out
+}
+
+/// Task 06h: workload 4, loading a file (docs/bench/PROTOCOL.md), on the
+/// blobs that `dump` wrote. `what` is all, load, open or use. RESULT rows,
+/// µs per pass:
+///   load: `deserialize` of every blob, each freed before the next;
+///   open: `View::new` of every blob, each dropped before the next;
+///   load_use, open_use (sets of two or more bitmaps): every blob loaded or
+///     opened and kept, then the middle two intersected, then all freed.
+/// `check` is the sum of the cardinalities (load, open; from the untimed
+/// warm-up pass) or the intersection's (the use rows).
+fn load_rows(inp: &str, what: &str, reps: usize) {
+    use roarproof::view::View;
+    let blobs = read_blob_file(inp);
+    let name = base_name(inp);
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < blobs.len() {
+        total += blobs[i].len() as u64;
+        i += 1;
+    }
+    let all = what == "all";
+    if all || what == "load" {
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut i = 0;
+            while i < blobs.len() {
+                let m = RoaringBitmap::deserialize(&blobs[i]).unwrap();
+                if r == 0 {
+                    c += m.len();
+                }
+                drop(m);
+                i += 1;
+            }
+            let dt = nanos(&t0);
+            if r == 0 {
+                check = c;
+            } else {
+                t.push(dt);
+            }
+            r += 1;
+        }
+        report("load", &name, "load", 1000, total, check, &t);
+    }
+    if all || what == "open" {
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut i = 0;
+            while i < blobs.len() {
+                let v = View::new(&blobs[i]).unwrap();
+                if r == 0 {
+                    c += v.len();
+                }
+                drop(v);
+                i += 1;
+            }
+            let dt = nanos(&t0);
+            if r == 0 {
+                check = c;
+            } else {
+                t.push(dt);
+            }
+            r += 1;
+        }
+        report("open", &name, "open", 1000, total, check, &t);
+    }
+    if (all || what == "use" || what == "load_use") && blobs.len() >= 2 {
+        let mid = blobs.len() / 2 - 1;
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut ms: Vec<RoaringBitmap> = Vec::new();
+            let mut i = 0;
+            while i < blobs.len() {
+                ms.push(RoaringBitmap::deserialize(&blobs[i]).unwrap());
+                i += 1;
+            }
+            let x = ms[mid].and(&ms[mid + 1]);
+            check = x.len();
+            drop(x);
+            drop(ms);
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            r += 1;
+        }
+        report("use", &name, "load_use", 1000, total, check, &t);
+    }
+    if (all || what == "use" || what == "open_use") && blobs.len() >= 2 {
+        let mid = blobs.len() / 2 - 1;
+        let mut t = Vec::new();
+        let mut check: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut vs: Vec<View> = Vec::new();
+            let mut i = 0;
+            while i < blobs.len() {
+                vs.push(View::new(&blobs[i]).unwrap());
+                i += 1;
+            }
+            let a = vs[mid].to_bitmap();
+            let b = vs[mid + 1].to_bitmap();
+            let x = a.and(&b);
+            check = x.len();
+            drop(x);
+            drop(a);
+            drop(b);
+            drop(vs);
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            r += 1;
+        }
+        report("use", &name, "open_use", 1000, total, check, &t);
+    }
+}
+
+/// Task 06h: the damaged files, read in place. Like `read`, but through
+/// `View::new`: writes `[u32 count][values]`, or 0xFFFFFFFF if refused.
+fn read_open(inp: &str, outp: &str) {
+    use roarproof::view::View;
+    let blobs = read_blob_file(inp);
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < blobs.len() {
+        match View::new(&blobs[i]) {
+            None => put_u32(&mut out, 0xffffffff),
+            Some(v) => {
+                let b = v.to_bitmap();
+                let vals = b.to_vec();
+                put_u32(&mut out, vals.len() as u32);
+                let mut k = 0;
+                while k < vals.len() {
+                    put_u32(&mut out, vals[k]);
+                    k += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    std::fs::write(outp, out).unwrap();
+}
+
 /// Task 06g part 5.5: `contains` read in place. For each bitmap of one
 /// input, 64 of its values and the 64 values one past them (mostly misses);
 /// ns per pass over every probe, through `View::contains` on the serialized
@@ -2796,6 +2967,14 @@ fn main() {
             load_wl(&args[i], reps);
             i += 1;
         }
+    } else if n >= 4 && args[1] == "load4" {
+        let mut i = 3;
+        while i < n {
+            load_rows(&args[i], &args[2], reps);
+            i += 1;
+        }
+    } else if n == 4 && args[1] == "readopen" {
+        read_open(&args[2], &args[3]);
     } else if n >= 3 && args[1] == "writeprof" {
         let mut i = 2;
         while i < n {

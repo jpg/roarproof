@@ -179,6 +179,54 @@ func successive(path string, reps int) {
 	}
 }
 
+// inplace (task 06h): the successive operations through the methods that
+// change their receiver (And, Or, Xor, AndNot), on clones of B[i] made before
+// each pass, outside the timed region.
+func inplace(path string, reps int) {
+	b := buildAll(loadSets(path))
+	n := len(b) - 1
+	if n < 0 {
+		n = 0
+	}
+	c := make([]*roaring.Bitmap, n)
+	for o, name := range []string{"and", "or", "xor", "andnot"} {
+		var t []int64
+		var check, total uint64
+		for r := 0; r <= reps; r++ {
+			for i := 0; i < n; i++ {
+				c[i] = b[i].Clone()
+			}
+			runtime.GC()
+			m0 := mallocs()
+			t0 := time.Now()
+			var k uint64
+			for i := 0; i < n; i++ {
+				switch o {
+				case 0:
+					c[i].And(b[i+1])
+				case 1:
+					c[i].Or(b[i+1])
+				case 2:
+					c[i].Xor(b[i+1])
+				default:
+					c[i].AndNot(b[i+1])
+				}
+				k += c[i].GetCardinality()
+			}
+			dt := time.Since(t0).Nanoseconds()
+			if r > 0 {
+				t = append(t, dt)
+				total += mallocs() - m0
+			}
+			check = k
+			for i := range c {
+				c[i] = nil
+			}
+		}
+		report("inplace", baseName(path), name, 1000, 0, float64(total)/float64(reps), check, t)
+	}
+}
+
 func writeWl(path string, reps int) {
 	b := buildAll(loadSets(path))
 	var t []int64
@@ -271,6 +319,11 @@ func suite(dir, what string, reps int) {
 			successive(dir+"/"+n+".bin", reps)
 		}
 	}
+	if all || what == "inplace" {
+		for _, n := range real {
+			inplace(dir+"/"+n+".bin", reps)
+		}
+	}
 	for _, w := range []string{"write", "build"} {
 		if !all && what != w {
 			continue
@@ -340,6 +393,154 @@ func runScripts(in, outp string) {
 	}
 }
 
+// loadOne is the checked load: ReadFrom, then Validate. A panic counts as a
+// refusal, and is reported on stderr (task 06h).
+func loadOne(blob []byte) (b *roaring.Bitmap, err error) {
+	defer func() {
+		if e := recover(); e != nil {
+			fmt.Fprintf(os.Stderr, "ReadFrom panicked: %v\n", e)
+			b, err = nil, fmt.Errorf("panic: %v", e)
+		}
+	}()
+	b = roaring.New()
+	if _, err = b.ReadFrom(bytes.NewReader(blob)); err == nil {
+		err = b.Validate()
+	}
+	return
+}
+
+// openOne is the checked open in place: FromBuffer, which copies no
+// container, then Validate. The bytes must outlive the bitmap.
+func openOne(blob []byte) (b *roaring.Bitmap, err error) {
+	defer func() {
+		if e := recover(); e != nil {
+			fmt.Fprintf(os.Stderr, "FromBuffer panicked: %v\n", e)
+			b, err = nil, fmt.Errorf("panic: %v", e)
+		}
+	}()
+	b = roaring.New()
+	if _, err = b.FromBuffer(blob); err == nil {
+		err = b.Validate()
+	}
+	return
+}
+
+func readBlobFile(in string) ([][]byte, int) {
+	data, err := os.ReadFile(in)
+	if err != nil {
+		panic(err)
+	}
+	var blobs [][]byte
+	total := 0
+	for p := 0; p+4 <= len(data); {
+		n := int(binary.LittleEndian.Uint32(data[p:]))
+		p += 4
+		blobs = append(blobs, data[p:p+n])
+		total += n
+		p += n
+	}
+	return blobs, total
+}
+
+// load4 (task 06h): workload 4 (docs/bench/PROTOCOL.md). Rows, us per pass:
+// load (loadOne) and open (openOne) of every blob; and, on sets of two or more
+// bitmaps, load_use and open_use: every blob read and kept, then the middle
+// two intersected. The collector is off in the pass and runs between passes.
+func load4(in, what string, reps int) {
+	blobs, total := readBlobFile(in)
+	name := strings.TrimSuffix(in[strings.LastIndex(in, "/")+1:], ".blobs")
+	all := what == "all"
+	for way, op := range []string{"load", "open"} {
+		if !all && what != op {
+			continue
+		}
+		f := loadOne
+		if way == 1 {
+			f = openOne
+		}
+		var t []int64
+		var check, counted uint64
+		for r := 0; r <= reps; r++ {
+			runtime.GC()
+			m0 := mallocs()
+			t0 := time.Now()
+			var k uint64
+			for _, blob := range blobs {
+				b, err := f(blob)
+				if err != nil {
+					panic(err)
+				}
+				if r == 0 {
+					k += b.GetCardinality()
+				}
+			}
+			dt := time.Since(t0).Nanoseconds()
+			if r == 0 {
+				check = k
+			} else {
+				t = append(t, dt)
+				counted += mallocs() - m0
+			}
+		}
+		report(op, name, op, 1000, uint64(total), float64(counted)/float64(reps), check, t)
+	}
+	if len(blobs) < 2 || !(all || what == "use") {
+		return
+	}
+	mid := len(blobs)/2 - 1
+	ms := make([]*roaring.Bitmap, len(blobs))
+	for way, op := range []string{"load_use", "open_use"} {
+		f := loadOne
+		if way == 1 {
+			f = openOne
+		}
+		var t []int64
+		var check, counted uint64
+		for r := 0; r <= reps; r++ {
+			for i := range ms {
+				ms[i] = nil
+			}
+			runtime.GC()
+			m0 := mallocs()
+			t0 := time.Now()
+			for i, blob := range blobs {
+				b, err := f(blob)
+				if err != nil {
+					panic(err)
+				}
+				ms[i] = b
+			}
+			x := roaring.And(ms[mid], ms[mid+1])
+			check = x.GetCardinality()
+			dt := time.Since(t0).Nanoseconds()
+			if r > 0 {
+				t = append(t, dt)
+				counted += mallocs() - m0
+			}
+		}
+		report("use", name, op, 1000, uint64(total), float64(counted)/float64(reps), check, t)
+	}
+}
+
+// readOpen (task 06h): the damaged files through openOne; output as read.
+func readOpen(in, outp string) {
+	blobs, _ := readBlobFile(in)
+	var out bytes.Buffer
+	for _, blob := range blobs {
+		b, err := openOne(blob)
+		if err != nil {
+			binary.Write(&out, binary.LittleEndian, uint32(0xffffffff))
+		} else {
+			v := b.ToArray()
+			binary.Write(&out, binary.LittleEndian, uint32(len(v)))
+			binary.Write(&out, binary.LittleEndian, v)
+		}
+	}
+	if err := os.WriteFile(outp, out.Bytes(), 0o644); err != nil {
+		panic(err)
+	}
+}
+
 func readBlobs(in, outp string) {
 	data, err := os.ReadFile(in)
 	if err != nil {
@@ -349,11 +550,7 @@ func readBlobs(in, outp string) {
 	for p := 0; p+4 <= len(data); {
 		n := int(binary.LittleEndian.Uint32(data[p:]))
 		p += 4
-		b := roaring.New()
-		_, err := b.ReadFrom(bytes.NewReader(data[p : p+n]))
-		if err == nil {
-			err = b.Validate()
-		}
+		b, err := loadOne(data[p : p+n])
 		if err != nil {
 			binary.Write(&out, binary.LittleEndian, uint32(0xffffffff))
 		} else {
@@ -455,6 +652,14 @@ func main() {
 		for _, x := range args[2:] {
 			loadWl(x, reps)
 		}
+	case len(args) >= 4 && args[1] == "load4":
+		for _, x := range args[3:] {
+			load4(x, args[2], reps)
+		}
+	case len(args) == 3 && args[1] == "inplace":
+		inplace(args[2], reps)
+	case len(args) == 4 && args[1] == "readopen":
+		readOpen(args[2], args[3])
 	case len(args) == 4 && args[1] == "run":
 		runScripts(args[2], args[3])
 	case len(args) == 4 && args[1] == "read":

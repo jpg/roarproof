@@ -1,0 +1,12 @@
+Task 06h cross-reading, on the merged main (06a-06g), before any timing.
+Scripts: bazel-bin/experiments/bench/data/scripts.bin (gen scripts 20261220 10000).
+Writers: roarproof, croaring-default, roaring-rs, go (`H run SCRIPTS W.blobs`).
+Readers: the same four (`H read W.blobs W.by-R`), each with its checked reader.
+
+All 16 outputs have the same SHA-256:
+84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5
+
+report --values scratch/roarproof.by-roarproof:
+40000 results, 0 refused, 10126 empty, 216695598 values
+
+Mismatches: 0.
