@@ -289,7 +289,11 @@ which counts without building the result.
 - **On 256 pairs,** a workload bound by memory, we lead every library on the
   four operations that build a result, and are 13% behind on the count (level
   in the AVX-512 build). But the new kernels are 8–9% *slower* there than the
-  scalar loops they replaced. We don't know why yet.
+  scalar loops they replaced. Task 06f
+  [found why](docs/reports/06f-run-and-mixed-kernels.md#the-06c-loose-end): the
+  count waits on eight vectors of loads at a time, which costs more when they
+  come from memory. A shorter chain wins most of it back, but is 9% slower in
+  the cache.
 - **The targets:** both are met on every column but the count in the cache.
 
 #### 2. Writing an existing bitmap
@@ -429,10 +433,10 @@ design's, and the proofs cost no speed overall.
    [the direct encoder](docs/tasks/06b-direct-encoder.md),
    [dense kernels](docs/tasks/06c-dense-kernels.md),
    [block writes](docs/tasks/06d-writing.md),
-   [array kernels](docs/tasks/06e-array-kernels.md), and
-   [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md) are done.
-   Under way:
-   [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md). Then
+   [array kernels](docs/tasks/06e-array-kernels.md),
+   [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md), and
+   [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md) are
+   done. Under way:
    [the final measurement](docs/tasks/06h-final-measurement.md).
 
 ## Layout

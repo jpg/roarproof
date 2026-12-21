@@ -376,6 +376,11 @@ pub from Rattle.roarproof.crate.proofs.Unions use
     array_kernels-or-walk-preserved, array_kernels-or-returns-clause-values, array_kernels-or-returns-clause-sorted
 
 -- Task 06f: runs and mixed pairs of containers.
+pub mod ToVec
+pub from Rattle.roarproof.crate.proofs.ToVec use
+    bitset-impl-BitsetStore-to_vec-loop-w-init, bitset-impl-BitsetStore-to_vec-cast-i-2,
+    bitset-impl-BitsetStore-to_vec-loop-w-preserved, bitset-impl-BitsetStore-to_vec-loop-i-preserved,
+    bitset-impl-BitsetStore-to_vec-returns
 pub mod ArrayBits
 pub from Rattle.roarproof.crate.proofs.ArrayBits use
     array-impl-ArrayStore-and_bits-loop-i-preserved, array-impl-ArrayStore-and_bits-returns-clause-values,
@@ -419,11 +424,6 @@ pub from Rattle.roarproof.crate.proofs.RunAndnot use
     run-impl-RunStore-andnot_runs-push_run-else-j-len-requires, run-impl-RunStore-andnot_runs-loop-i-preserved,
     run-impl-RunStore-andnot_runs-returns
 -- Task 06g: what the other libraries do.
-pub mod Decode
-pub from Rattle.roarproof.crate.proofs.Decode use
-    bitset-impl-BitsetStore-to_vec-loop-w-init, bitset-impl-BitsetStore-to_vec-cast-base-2,
-    bitset-impl-BitsetStore-to_vec-loop-w-preserved, bitset-impl-BitsetStore-to_vec-loop-i-preserved,
-    bitset-impl-BitsetStore-to_vec-returns
 pub mod Walk
 pub from Rattle.roarproof.crate.proofs.Walk use
     bitmap-impl-RoaringBitmap-advance-gallop-init, bitmap-impl-RoaringBitmap-advance-gallop-preserved,

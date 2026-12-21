@@ -86,19 +86,3 @@ run-impl-RunStore-to_vec-returns-clause-sorted known =
       known.loop-i.invariant.1 in
     subst Ascending (sym w) (runs_ascending rs known.invariant_of-self.ok)
 
--- Bitsets: word by word, and in each word bit by bit from the bottom, until
--- no set bit is left.
-
-pub wv_in : (base w n : ℕ) → w % 2 ≡ 1 → word_values base w (suc n) ≡ [ base ] ++ word_values (suc base) (w / 2) n
-wv_in base w n odd =
-    let e : eqb (w % 2) 1 ≡ true = (eqb-eq-true_iff (w % 2) 1).1 odd in
-    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
-
-pub wv_out : (base w n : ℕ) → w % 2 ≢ 1 → word_values base w (suc n) ≡ word_values (suc base) (w / 2) n
-wv_out base w n even =
-    let e : eqb (w % 2) 1 ≡ false = (eqb-eq-false_iff (w % 2) 1).1 even in
-    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
-
-pub wv_zero : (base n : ℕ) → word_values base 0 n ≡ []
-wv_zero base zero = refl
-wv_zero base (suc n) = wv_out base 0 n (λ h. absurd (omega only (h))) ∙ wv_zero (suc base) n

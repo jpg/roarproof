@@ -1,0 +1,186 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06f: listing a bitset's values (`BitsetStore::to_vec`) word by word,
+-- and in each word one value a step: `trailing_zeros` finds the lowest set
+-- bit, and the word is shifted down past it. Before 06f the word was halved
+-- one bit a step (task 06a, `proofs/Expand.antt`); the lemmas `wv_in`,
+-- `wv_out` and `wv_zero` moved here with these answers.
+from RattleGenerated.Prelude use ThisTarget
+mod ToVec ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌++◌, ◌+◌,
+    ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌-◌, ◌^◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Containers use values, word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Words use words_snoc
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.List use get_elem?, length-take_of_le, take_of_length-le
+from native.Nat use
+    div-div-eq-div-mul, div-eq_of_lt, div-lt_iff_lt-mul, mod-add-div, mul-div_right, mul-mod_right, pow-add, pow-suc,
+    pow-succ'
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.roarproof.crate.needs use
+    bitset-impl-BitsetStore-to_vec-loop-w-init-goal, bitset-impl-BitsetStore-to_vec-cast-i-2-goal,
+    bitset-impl-BitsetStore-to_vec-loop-w-preserved-goal, bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal,
+    bitset-impl-BitsetStore-to_vec-returns-goal
+
+pub wv_in : (base w n : ℕ) → w % 2 ≡ 1 → word_values base w (suc n) ≡ [ base ] ++ word_values (suc base) (w / 2) n
+wv_in base w n odd =
+    let e : eqb (w % 2) 1 ≡ true = (eqb-eq-true_iff (w % 2) 1).1 odd in
+    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
+
+pub wv_out : (base w n : ℕ) → w % 2 ≢ 1 → word_values base w (suc n) ≡ word_values (suc base) (w / 2) n
+wv_out base w n even =
+    let e : eqb (w % 2) 1 ≡ false = (eqb-eq-false_iff (w % 2) 1).1 even in
+    ap (λ c. cond c [ base ] [] ++ word_values (suc base) (w / 2) n) e
+
+pub wv_zero : (base n : ℕ) → word_values base 0 n ≡ []
+wv_zero base zero = refl
+wv_zero base (suc n) = wv_out base 0 n (λ h. absurd (omega only (h))) ∙ wv_zero (suc base) n
+
+-- The `t` zeros at the bottom of a word stand for no value.
+pub wv_skip : (base w t n : ℕ) → w % 2 ^ t ≡ 0 → t ≤ n
+    → word_values base w n ≡ word_values (base + t) (w / 2 ^ t) (n - t)
+wv_skip base w zero n h le =
+    let e1 : base + zero ≡ base = omega in
+    let e2 : n - zero ≡ n = omega in
+    let e3 : w / 2 ^ zero ≡ w = omega in
+    sym (ap (λ a. word_values a (w / 2 ^ zero) (n - zero)) e1
+        ∙ ap (λ x. word_values base x (n - zero)) e3
+        ∙ ap (word_values base w) e2)
+wv_skip base w (suc t) zero h le = absurd (omega only (le))
+wv_skip base w (suc t) (suc n) h le =
+    let q = w / 2 ^ suc t in
+    let p2 : 2 ^ suc t ≡ 2 * 2 ^ t = pow-succ' 2 t in
+    let whole : w % 2 ^ suc t + 2 ^ suc t * q ≡ w = mod-add-div w (2 ^ suc t) in
+    let dec : w ≡ 2 * (2 ^ t * q) = grind only (whole, h, p2) in
+    let m0 : w % 2 ≡ 0 = ap (λ x. x % 2) dec ∙ mul-mod_right 2 (2 ^ t * q) in
+    let half : w / 2 ≡ 2 ^ t * q = ap (λ x. x / 2) dec ∙ mul-div_right (2 ^ t * q) {m = 2} (omega) in
+    let hm : w / 2 % 2 ^ t ≡ 0 = ap (λ x. x % 2 ^ t) half ∙ mul-mod_right (2 ^ t) q in
+    let ih : word_values (suc base) (w / 2) n ≡ word_values (suc base + t) (w / 2 / 2 ^ t) (n - t) =
+        wv_skip (suc base) (w / 2) t n hm (omega only (le)) in
+    let e1 : suc base + t ≡ base + suc t = omega in
+    let e2 : w / 2 / 2 ^ t ≡ w / 2 ^ suc t = div-div-eq-div-mul w 2 (2 ^ t) ∙ ap (λ d. w / d) (sym p2) in
+    let e3 : n - t ≡ suc n - suc t = omega in
+    wv_out base w n (λ e. absurd (omega only (e, m0))) ∙ ih
+    ∙ ap (λ a. word_values a (w / 2 / 2 ^ t) (n - t)) e1
+    ∙ ap (λ x. word_values (base + suc t) x (n - t)) e2
+    ∙ ap (word_values (base + suc t) (w / 2 ^ suc t)) e3
+
+-- A set bit `t` of a word below `2 ^ m` is below `m`.
+pub tz_below : (w m t : ℕ) → w < 2 ^ m → w / 2 ^ t % 2 ≡ 1 → t < m
+tz_below w m t lt odd =
+    let cases : (t < m) ⊎ (m ≤ t) = omega in
+    elim cases [
+      inl h ↦ h
+    | inr h ↦
+        let le : 2 ^ m ≤ 2 ^ t = two-pow-le-two-pow m t h in
+        let z : w / 2 ^ t ≡ 0 = div-eq_of_lt (omega only (lt, le)) in
+        let o2 : 0 % 2 ≡ 1 = subst (λ x. x % 2 ≡ 1) z odd in
+        absurd (omega only (o2))
+    ]
+
+-- One step of the inner loop: value `64 i + b + t` is listed, and the word
+-- is shifted down past it.
+step : (out out2 T : List ℕ) (i b w t v w2 b2 : ℕ)
+    → w < 2 ^ (64 - b) → out ++ word_values (64 * i + b) w (64 - b) ≡ T
+    → w % 2 ^ t ≡ 0 → w / 2 ^ t % 2 ≡ 1
+    → out2 ≡ out ++ [ v ] → v ≡ 64 * i + b + t → w2 ≡ w / 2 ^ t / 2 ^ 1 → b2 ≡ b + (t + 1)
+    → (b2 ≤ 64) × (w2 < 2 ^ (64 - b2)) × (out2 ++ word_values (64 * i + b2) w2 (64 - b2) ≡ T)
+step out out2 T i b w t v w2 b2 bound inv zeros odd hout hv hw hb =
+    let m = 64 - b in
+    let below : t < m = tz_below w m t bound odd in
+    let k = m - (t + 1) in
+    let base = 64 * i + b in
+    let skip : word_values base w m ≡ word_values (base + t) (w / 2 ^ t) (m - t) =
+        wv_skip base w t m zeros (omega only (below)) in
+    let e1 : m - t ≡ suc k = omega only (below) in
+    let one : word_values (base + t) (w / 2 ^ t) (suc k) ≡ [ base + t ] ++ word_values (suc (base + t)) (w / 2 ^ t / 2) k =
+        wv_in (base + t) (w / 2 ^ t) k odd in
+    let e2 : suc (base + t) ≡ 64 * i + b2 = omega only (hb) in
+    let e3 : k ≡ 64 - b2 = omega only (hb, below) in
+    let e4 : w / 2 ^ t / 2 ≡ w2 = sym hw in
+    let R = word_values (64 * i + b2) w2 (64 - b2) in
+    let ev : base + t ≡ v = omega only (hv) in
+    let split : word_values base w m ≡ [ v ] ++ R =
+        skip ∙ ap (word_values (base + t) (w / 2 ^ t)) e1 ∙ one
+        ∙ ap (λ c. [ c ] ++ word_values (suc (base + t)) (w / 2 ^ t / 2) k) ev
+        ∙ ap (λ c. [ v ] ++ word_values c (w / 2 ^ t / 2) k) e2
+        ∙ ap (λ x. [ v ] ++ word_values (64 * i + b2) x k) e4
+        ∙ ap (λ n. [ v ] ++ word_values (64 * i + b2) w2 n) e3 in
+    let listed : out2 ++ R ≡ T =
+        ap (λ l. l ++ R) hout ∙ append_assoc out [ v ] R ∙ ap (λ l. out ++ l) (sym split) ∙ inv in
+    -- The bound: w2 = w / 2 ^ (t + 1), and w < 2 ^ m = 2 ^ k * 2 ^ (t + 1).
+    let d = 2 ^ t * 2 in
+    let dpos : 0 < d = omega only (two-pow-pos t) in
+    let em : m ≡ k + suc t = omega only (below) in
+    let pm : 2 ^ m ≡ 2 ^ k * d =
+        ap (λ n. 2 ^ n) em ∙ pow-add 2 k (suc t) ∙ ap (λ x. 2 ^ k * x) (pow-suc 2 t) in
+    let lt : w < 2 ^ k * d = subst (λ x. w < x) pm bound in
+    let q : w / d < 2 ^ k = ((div-lt_iff_lt-mul {k = d} {x = w} {y = 2 ^ k} dpos).1) lt in
+    let two : 2 ^ 1 ≡ 2 = refl in
+    let w2d : w2 ≡ w / d = hw ∙ ap (λ x. w / 2 ^ t / x) two ∙ div-div-eq-div-mul w (2 ^ t) 2 in
+    let small : w2 < 2 ^ (64 - b2) = subst (λ x. w2 < 2 ^ x) e3 (subst (λ x. x < 2 ^ k) (sym w2d) q) in
+    (omega only (hb, below), small, listed)
+
+pub bitset-impl-BitsetStore-to_vec-loop-w-init {𝓁} : bitset-impl-BitsetStore-to_vec-loop-w-init-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-w-init known =
+    let ws = known.fields_of-self.words in
+    let i = known.loop-i.i in
+    let w = known.element-value.value in
+    let found : get_elem? ws i ≡ Some w = grind only (known.element-value.is, known.deref-w.ensures.value) in
+    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
+    let lt : length (take i ws) ≡ i = length-take_of_le i ws (omega only (shape, known.loop-i-test.is)) in
+    let base : 0 + 64 * length (take i ws) ≡ 64 * i + 0 = omega only (lt) in
+    let sixty : 64 ≡ 64 - 0 = omega in
+    (omega,
+     subst (λ n. w < 2 ^ n) sixty known.ranges-w.w,
+     ap (λ l. l ++ word_values (64 * i + 0) w (64 - 0)) known.loop-i.invariant.1
+     ∙ ap (λ c. words_values 0 (take i ws) ++ word_values c w (64 - 0)) (sym base)
+     ∙ ap (λ n. words_values 0 (take i ws) ++ word_values (0 + 64 * length (take i ws)) w n) (sym sixty)
+     ∙ sym (words_snoc 0 (take i ws) w)
+     ∙ ap (words_values 0) (sym (take_next ws i found)))
+
+pub bitset-impl-BitsetStore-to_vec-cast-i-2 {𝓁} : bitset-impl-BitsetStore-to_vec-cast-i-2-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-cast-i-2 known =
+    let inv = known.loop-w.invariant in
+    let tz = known.trailing_zeros-t.ensures.value in
+    let pos : 0 < known.loop-w.w = omega only (known.loop-w-test.is) in
+    let below : known.trailing_zeros-t.result < 64 - known.loop-w.b =
+        tz_below known.loop-w.w (64 - known.loop-w.b) known.trailing_zeros-t.result inv.1 ((tz.below_one pos).1) in
+    omega only (below, known.loop-i-test.is, inv.0)
+
+pub bitset-impl-BitsetStore-to_vec-loop-w-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-w-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-w-preserved known =
+    let inv = known.loop-w.invariant in
+    let tz = known.trailing_zeros-t.ensures.value in
+    let pos : 0 < known.loop-w.w = omega only (known.loop-w-test.is) in
+    let i = known.loop-i.i in
+    let t = known.trailing_zeros-t.result in
+    step known.loop-w.out known.borrow-push.new (words_values 0 (take (i + 1) known.fields_of-self.words))
+      i known.loop-w.b known.loop-w.w t ((i * 64 + known.loop-w.b) + t) known.w.result known.b.result
+      inv.1 inv.2 tz.zeros ((tz.below_one pos).1) known.push.ensures.value (omega) known.w.is known.b.is
+
+pub bitset-impl-BitsetStore-to_vec-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-loop-i-preserved known =
+    let inv = known.loop-w.invariant in
+    let i = known.loop-i.i in
+    let b = known.loop-w.b in
+    let out = known.loop-w.out in
+    let rest : word_values (64 * i + b) known.loop-w.w (64 - b) ≡ [] =
+        ap (λ x. word_values (64 * i + b) x (64 - b)) known.loop-w-test.is ∙ wv_zero (64 * i + b) (64 - b) in
+    rw known.i.is
+      (omega only (known.loop-i-test.is),
+       sym (append-nil out) ∙ ap (λ l. out ++ l) (sym rest) ∙ inv.2)
+
+pub bitset-impl-BitsetStore-to_vec-returns {𝓁} : bitset-impl-BitsetStore-to_vec-returns-goal {𝓁}
+bitset-impl-BitsetStore-to_vec-returns known =
+    let ws = known.fields_of-self.words in
+    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
+    let ta : take known.loop-i.i ws ≡ ws =
+        take_of_length-le ws (omega only (shape, known.loop-i-test.is, known.loop-i.invariant.0)) in
+    known.loop-i.invariant.1 ∙ ap (words_values 0) ta ∙ sym (ap values known.fields_of-self.is)
