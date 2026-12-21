@@ -10,7 +10,7 @@ from Rattle.roarproof.crate.needs use
     serial-put_words-loop-i-init-goal, serial-put_words-loop-i-preserved-goal, serial-put_words-index-2-requires-goal,
     serial-put_words-copy_to_slice_unchecked-requires-goal, serial-put_words-returns-goal,
     serial-put_values-loop-i-init-goal, serial-put_values-loop-i-preserved-goal,
-    serial-put_values-returns-goal,
+    serial-put_values-returns-goal, serial-put_values-loop-i-then-r-lt8-preserved-goal,
     serial-gather_values-loop-j-init-goal, serial-gather_values-loop-j-preserved-goal, serial-gather_values-returns-goal,
     serial-gather_pairs-loop-j-init-goal, serial-gather_pairs-loop-j-preserved-goal, serial-gather_pairs-returns-goal,
     serial-put_pairs-loop-n-init-goal, serial-put_pairs-loop-n-preserved-goal, serial-put_pairs-returns-goal,
@@ -26,7 +26,7 @@ from Rattle.core.specs.Numbers.Simd use HasBytes
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, take, true, ℕ, ⊤, ◌++◌, ◌+◌,
-    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌
+    ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌, ◌%◌, ◌/◌, ◌*◌, inl, inr
 from native.List use elements, get_elem?, lengths, take-length, take_of_length-le
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from std.List use append-nil, append_assoc
@@ -148,6 +148,16 @@ serial-gather_values-returns known =
     let done : known.loop-j.j ≡ known.args.r = omega only (known.loop-j-test.is, inv.0) in
     subst (λ k. take (i + k) ws ≡ take i ws ++ take k known.loop-j.buf) done inv.1
 
+pub serial-put_values-loop-i-then-r-lt8-preserved {𝓁} : serial-put_values-loop-i-then-r-lt8-preserved-goal {𝓁}
+serial-put_values-loop-i-then-r-lt8-preserved known =
+    let ws = known.args.vals.now in
+    let inv = known.loop-i-then-r-lt8.invariant in
+    let eq = known.put_u16.ensures.value
+        ∙ all_le_step 2 known.args.out.old ws known.loop-i-then-r-lt8.out known.loop-i-then-r-lt8.i
+            known.element-vals.value known.element-vals.is inv.2 in
+    ( omega only (known.i.is, known.loop-i-then-r-lt8-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (take k ws)) (sym known.i.is) )
+
 pub serial-put_values-returns {𝓁} : serial-put_values-returns-goal {𝓁}
 serial-put_values-returns known =
     let ws = known.args.vals.now in
@@ -155,27 +165,37 @@ serial-put_values-returns known =
     let i = known.loop-i.i in
     let inv = known.loop-i.invariant in
     let r = known.r.result in
-    let g = known.gather_values.result in
-    let s = known.as_slice-2.result.now in
-    let be : s ≡ known.to_le_bytes-b-2.result = known.as_slice-2.ensures.value ∙ known.as_array-2.ensures.value in
-    let lanes : known.from_array.result ≡ g = known.from_array.ensures.value in
-    let glen : length g ≡ 32 = known.gather_values.range-length in
-    let has : HasBytes 2 32 g s =
-        subst (λ b. HasBytes 2 32 g b) (sym be)
-          (subst (λ l. HasBytes 2 32 l known.to_le_bytes-b-2.result) lanes known.to_le_bytes-b-2.ensures.value) in
-    let s_is : s ≡ all_le_bytes 2 g =
-        bytes_all 2 g s (ap length be ∙ known.to_le_bytes-b-2.range-length ∙ ap (λ n. 2 * n) (sym glen))
-          (subst (λ n. HasBytes 2 n g s) (sym glen) has) in
-    let rle : r ≤ 32 = omega only (known.r.is, known.loop-i-test.is) in
-    let tail : known.index-2.result.now ≡ all_le_bytes 2 (take r g) =
-        known.index-2.ensures.value ∙ ap (take (2 * r)) s_is ∙ take_all_le 2 r g (omega only (glen, rle)) in
-    let all : take (i + r) ws ≡ ws = take_of_length-le ws (omega only (known.r.is, inv.0, inv.1)) in
-    known.extend_from_bytes-2.ensures.value ∙ ap (λ o. o ++ known.index-2.result.now) inv.2
-    ∙ append_assoc old (all_le_bytes 2 (take i ws)) known.index-2.result.now
-    ∙ ap (λ l. old ++ (all_le_bytes 2 (take i ws) ++ l)) tail
-    ∙ ap (λ l. old ++ l)
-        (sym (all_le_append 2 (take i ws) (take r g))
-         ∙ ap (all_le_bytes 2) (sym known.gather_values.ensures.value ∙ all))
+    elim known.if-r-lt8.branch [
+      inl way ↦
+        let inv2 = way.loop-i-then-r-lt8.invariant in
+        way.end-out
+        ∙ all_le_end 2 old ws way.loop-i-then-r-lt8.out way.loop-i-then-r-lt8.i
+            (omega only (way.loop-i-then-r-lt8-test.is, inv2.1, known.len-n.ensures.value)) inv2.2
+    | inr way ↦
+        let g = way.gather_values.result in
+        let s = way.as_slice-else-r-lt8.result.now in
+        let be : s ≡ way.to_le_bytes-b-else-r-lt8.result =
+            way.as_slice-else-r-lt8.ensures.value ∙ way.as_array-else-r-lt8.ensures.value in
+        let lanes : way.from_array.result ≡ g = way.from_array.ensures.value in
+        let glen : length g ≡ 32 = way.gather_values.range-length in
+        let has : HasBytes 2 32 g s =
+            subst (λ b. HasBytes 2 32 g b) (sym be)
+              (subst (λ l. HasBytes 2 32 l way.to_le_bytes-b-else-r-lt8.result) lanes
+                 way.to_le_bytes-b-else-r-lt8.ensures.value) in
+        let s_is : s ≡ all_le_bytes 2 g =
+            bytes_all 2 g s (ap length be ∙ way.to_le_bytes-b-else-r-lt8.range-length ∙ ap (λ n. 2 * n) (sym glen))
+              (subst (λ n. HasBytes 2 n g s) (sym glen) has) in
+        let rle : r ≤ 32 = omega only (known.r.is, known.loop-i-test.is) in
+        let ix = way.index-else-r-lt8.result.now in
+        let tail : ix ≡ all_le_bytes 2 (take r g) =
+            way.index-else-r-lt8.ensures.value ∙ ap (take (2 * r)) s_is ∙ take_all_le 2 r g (omega only (glen, rle)) in
+        let all : take (i + r) ws ≡ ws = take_of_length-le ws (omega only (known.r.is, inv.0, inv.1)) in
+        way.extend_from_bytes-else-r-lt8.ensures.value ∙ ap (λ o. o ++ ix) inv.2
+        ∙ append_assoc old (all_le_bytes 2 (take i ws)) ix
+        ∙ ap (λ l. old ++ (all_le_bytes 2 (take i ws) ++ l)) tail
+        ∙ ap (λ l. old ++ l)
+            (sym (all_le_append 2 (take i ws) (take r g))
+             ∙ ap (all_le_bytes 2) (sym way.gather_values.ensures.value ∙ all)) ]
 
 -- Runs: a pair to a four-byte lane, 16 lanes at a time.
 

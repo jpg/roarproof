@@ -84,8 +84,15 @@ pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
         i += 32;
     }
     let r = n - i;
-    let b = Simd::from_array(gather_values(vals, i, r)).to_le_bytes();
-    out.extend_from_bytes(&b.as_array().as_slice()[..2 * r]);
+    if r < 8 {
+        while i < n {
+            put_u16(out, vals[i]);
+            i += 1;
+        }
+    } else {
+        let b = Simd::from_array(gather_values(vals, i, r)).to_le_bytes();
+        out.extend_from_bytes(&b.as_array().as_slice()[..2 * r]);
+    }
 }
 
 /// Pairs `i` to `i + r` of `pairs`, each as one lane `s + 65536 l`, whose

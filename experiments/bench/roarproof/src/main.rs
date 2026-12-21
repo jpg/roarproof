@@ -396,13 +396,27 @@ fn profile(path: &str, reps: usize) {
             sink += out.len() as u64;
             r += 1;
         }
+        // `len` of each, as the descriptive header asks for it.
+        let mut t3 = Vec::new();
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut i = 0;
+            while i < cs.len() {
+                sink += cs[i].len() as u64;
+                i += 1;
+            }
+            t3.push(nanos(&t0));
+            r += 1;
+        }
         line.push_str(&format!(
-            " {} {} bytes {} write_to_ns {} reused_ns {}",
+            " {} {} bytes {} write_to_ns {} reused_ns {} len_ns {}",
             names[k],
             cs.len(),
             total,
             median(t),
-            median(t2)
+            median(t2),
+            median(t3)
         ));
         k += 1;
     }

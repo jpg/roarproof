@@ -811,6 +811,8 @@ abbrev pub serial-put_values {𝓁} : serial-put_values-given {𝓁, _}
 serial-put_values = record {
   loop-i = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
+  loop-i-then-r-lt8 = λ now. (now.i ≤ length now.vals.now) × (now.n ≡ length now.vals.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
 }
 
 -- The values copied so far are the first j lanes.
