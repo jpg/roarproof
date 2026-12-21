@@ -368,6 +368,18 @@ pub from Rattle.roarproof.crate.proofs.ArrayKernels use
     array_kernels-andnot-returns-clause-values,
     array_kernels-and-rest-init, array_kernels-and-returns-clause-values, array_kernels-and-returns-clause-sorted,
     array_kernels-andnot-rest-init, array_kernels-andnot-rest-preserved, array_kernels-andnot-returns-clause-sorted
+pub mod Gallop
+pub from Rattle.roarproof.crate.proofs.Gallop use
+    array_kernels-probe-returns-then-x-b-clause-above, array_kernels-probe-probe-preserved,
+    array_kernels-gallop-bisect-preserved,
+    array_kernels-and_gallop-walk-preserved, array_kernels-and_gallop-returns-clause-values,
+    array_kernels-and_gallop-returns-clause-flipped, array_kernels-and_gallop-returns-clause-sorted,
+    array_kernels-and_len_gallop-walk-preserved, array_kernels-and_len_gallop-returns-clause-values,
+    array_kernels-and_len_gallop-returns-clause-flipped,
+    array_kernels-andnot_gallop-walk-preserved, array_kernels-andnot_gallop-returns-clause-values,
+    array_kernels-andnot_gallop-returns-clause-sorted,
+    array_kernels-andnot_skip-walk-preserved, array_kernels-andnot_skip-returns-clause-values,
+    array_kernels-andnot_skip-returns-clause-sorted
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

@@ -73,7 +73,9 @@ from Rattle.roarproof.specs.Containers use run
 -- Task 06e: the array kernels (src/array_kernels.rt).
 from Rattle.roarproof.crate.given use
     array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given,
-    array_kernels-and-given, array_kernels-andnot-given
+    array_kernels-and-given, array_kernels-andnot-given,
+    array_kernels-probe-given, array_kernels-gallop-given, array_kernels-and_gallop-given,
+    array_kernels-and_len_gallop-given, array_kernels-andnot_gallop-given, array_kernels-andnot_skip-given
 from native.Bits use test_bit
 from native.List use get_or
 
@@ -887,4 +889,48 @@ array_kernels-andnot = record {
   rest = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
       × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
       × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+-- The gallops: the values from `j` to before `lo` are below `x`; in the
+-- binary search, the value at `hi`, if there is one, is at least `x`.
+abbrev pub array_kernels-probe {𝓁} : array_kernels-probe-given {𝓁, _}
+array_kernels-probe = record {
+  probe = λ now. (now.j ≤ now.lo) × (now.lo ≤ now.hi) × (now.hi ≤ length now.b.now)
+      × (now.m ≡ length now.b.now) × (1 ≤ now.step)
+      × ((t : ℕ) → now.j ≤ t → t < now.lo → get_or now.b.now t 0 < now.x);
+}
+
+abbrev pub array_kernels-gallop {𝓁} : array_kernels-gallop-given {𝓁, _}
+array_kernels-gallop = record {
+  bisect = λ now. (now.j ≤ now.lo) × (now.lo ≤ now.hi) × (now.hi ≤ length now.b.now)
+      × ((t : ℕ) → now.j ≤ t → t < now.lo → get_or now.b.now t 0 < now.x)
+      × (now.hi < length now.b.now → now.x ≤ get_or now.b.now now.hi 0);
+}
+
+abbrev pub array_kernels-and_gallop {𝓁} : array_kernels-and_gallop-given {𝓁, _}
+array_kernels-and_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-and_len_gallop {𝓁} : array_kernels-and_len_gallop-given {𝓁, _}
+array_kernels-and_len_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now) × (now.count ≤ now.i)
+      × (now.count + length (and (drop now.i now.a.now) (drop now.j now.b.now)) ≡ length (and now.a.now now.b.now));
+}
+
+abbrev pub array_kernels-andnot_gallop {𝓁} : array_kernels-andnot_gallop-given {𝓁, _}
+array_kernels-andnot_gallop = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-andnot_skip {𝓁} : array_kernels-andnot_skip-given {𝓁, _}
+array_kernels-andnot_skip = record {
+  walk = λ now. (now.i ≤ length now.a.now) × (now.t ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.t now.b.now) ≡ andnot now.a.now now.b.now);
 }

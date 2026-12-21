@@ -209,3 +209,181 @@ pub(crate) fn and_len(a: &[u16], b: &[u16]) -> usize
     }
     count + crate::merge::and_len(&a[i..], &b[j..])
 }
+
+/// Whether a list of `n` values is short enough beside one of `m` to look
+/// its values up by gallops: `n` is less than a 32nd of `m`.
+#[total]
+pub(crate) fn skewed(n: usize, m: usize) -> bool {
+    n < m / 32
+}
+
+/// From `j`, the first window of `b` whose end is at least `x`, by steps of
+/// 1, 2, 4, ... (capped at 4096): the values from `j` to before the first
+/// result are below `x`, and the value at the second result, if there is one,
+/// is at least `x`.
+fn probe(b: &[u16], j: usize, x: u16) -> (usize, usize)
+    requires asc { specs.Ascending b.now }
+    requires fits { j ≤ length b.now }
+    ensures within { (j ≤ result.0) × (result.0 ≤ result.1) × (result.1 ≤ length b.now) }
+    ensures below { (t : ℕ) → j ≤ t → t < result.0 → get_or b.now t 0 < x }
+    ensures above { result.1 < length b.now → x ≤ get_or b.now result.1 0 }
+{
+    let m = b.len();
+    let mut lo = j;
+    let mut hi = j;
+    let mut step: usize = 1;
+    'probe: loop {
+        if hi >= m {
+            return (lo, m);
+        }
+        if x <= b[hi] {
+            return (lo, hi);
+        }
+        lo = hi + 1;
+        if m - hi > step {
+            hi += step;
+        } else {
+            hi = m;
+        }
+        if step < 4096 {
+            step *= 2;
+        }
+    }
+}
+
+/// The first position from `j` on whose value is at least `x`, or the
+/// length of `b`: a probe from `j`, then a binary search in its window.
+fn gallop(b: &[u16], j: usize, x: u16) -> usize
+    requires asc { specs.Ascending b.now }
+    requires fits { j ≤ length b.now }
+    ensures within { (j ≤ result) × (result ≤ length b.now) }
+    ensures below { (t : ℕ) → j ≤ t → t < result → get_or b.now t 0 < x }
+    ensures above { result < length b.now → x ≤ get_or b.now result 0 }
+{
+    let (l, h) = probe(b, j, x);
+    let mut lo = l;
+    let mut hi = h;
+    'bisect: while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if b[mid] < x {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The values in both lists, for a much longer `b`: each value of `a` is
+/// looked for by a gallop in `b` from where the last one ended. The output
+/// is reserved once, to the length of `a`.
+pub(crate) fn and_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.and a.now b.now }
+    ensures flipped { result ≡ specs.and b.now a.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                out.push(x);
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// How many values both lists hold, for a much longer `b`, by gallops.
+pub(crate) fn and_len_gallop(a: &[u16], b: &[u16]) -> usize
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ length (specs.and a.now b.now) }
+    ensures flipped { result ≡ length (specs.and b.now a.now) }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                count += 1;
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    count
+}
+
+/// The values in `a` and not in a much longer `b`, by gallops in `b`; once
+/// `b` runs out, the rest of `a` is copied whole.
+pub(crate) fn andnot_gallop(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    'walk: while i < n && j < m {
+        let x = a[i];
+        j = gallop(b, j, x);
+        if j < m {
+            if b[j] == x {
+                j += 1;
+            } else {
+                out.push(x);
+            }
+        } else {
+            out.push(x);
+        }
+        i += 1;
+    }
+    out.extend_from_copies(&a[i..]);
+    out
+}
+
+/// The values in a much longer `a` and not in `b`: for each value of `b`, a
+/// gallop in `a` finds it, and what lies before it is copied whole.
+pub(crate) fn andnot_skip(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut t: usize = 0;
+    'walk: while t < m && i < n {
+        let y = b[t];
+        let p = gallop(a, i, y);
+        out.extend_from_copies(&a[i..p]);
+        i = p;
+        if i < n {
+            if a[i] == y {
+                i += 1;
+            }
+        }
+        t += 1;
+    }
+    out.extend_from_copies(&a[i..]);
+    out
+}
