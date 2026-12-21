@@ -183,6 +183,26 @@ impl BitsetStore {
         BitsetStore { words, count: self.count }
     }
 
+    /// A copy of the 1,024 words, for kernels that set, flip or clear bits
+    /// a word at a time and rebuild with `from_words`.
+    pub(crate) fn to_words(&self) -> Vec<u64>
+        ensures shape { length result ≡ 1024 }
+        ensures values { specs.values self.now ≡ specs.words_values 0 result }
+    {
+        let mut words = Vec::new();
+        match words.try_extend_from_copies(&self.words) {
+            Ok(_) => return words,
+            Err(_) => {}
+        }
+        words.reserve_exact(1024);
+        let mut i = 0;
+        while i < self.words.len() {
+            words.push(self.words[i]);
+            i += 1;
+        }
+        words
+    }
+
     /// How many values both hold, word by word, allocating nothing:
     /// `kernels::and_count` (`Simd`).
     pub(crate) fn and_len(&self, other: &BitsetStore) -> usize

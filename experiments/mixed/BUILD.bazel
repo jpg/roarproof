@@ -21,6 +21,17 @@ rattle_binary(
     ],
 )
 
+# The machine code of the profile, with the library's loops inlined in it:
+#   bazel run //experiments/kernels:show_asm -- PATTERN \
+#     $PWD/bazel-bin/experiments/mixed/profile_mixed.asm
+genrule(
+    name = "profile_mixed_asm",
+    srcs = [":profile_mixed"],
+    outs = ["profile_mixed.asm"],
+    cmd = "objdump -d --no-show-raw-insn -M intel -C $(location :profile_mixed) > $@",
+    tags = ["manual"],
+)
+
 [cc_binary(
     name = "profile_mixed_croaring_" + variant,
     srcs = ["c/profile_mixed.c"],

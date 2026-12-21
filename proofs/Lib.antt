@@ -92,14 +92,8 @@ pub from Rattle.roarproof.crate.proofs.FastPaths use
     container-impl-Container-and-returns-then-not-self_array-clause-values,
     container-impl-Container-keep_out-loop-i-preserved, container-impl-Container-keep_out-from_sorted-2-requires,
     container-impl-Container-keep_out-returns-clause-values,
-    array-impl-ArrayStore-or_into-loop-i-init, array-impl-ArrayStore-or_into-loop-i-preserved,
-    array-impl-ArrayStore-or_into-returns-clause-right, array-impl-ArrayStore-or_into-returns-clause-left,
-    array-impl-ArrayStore-clear_from-loop-i-init, array-impl-ArrayStore-clear_from-loop-i-preserved,
-    array-impl-ArrayStore-clear_from-returns,
     array-impl-ArrayStore-and_search-loop-i-preserved, array-impl-ArrayStore-and_search-returns-clause-values,
-    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted,
-    array-impl-ArrayStore-flip_into-loop-i-init, array-impl-ArrayStore-flip_into-loop-i-preserved,
-    array-impl-ArrayStore-flip_into-returns-clause-right, array-impl-ArrayStore-flip_into-returns-clause-left
+    array-impl-ArrayStore-and_search-returns-clause-flipped, array-impl-ArrayStore-and_search-returns-clause-sorted
 
 pub mod BitmapOps
 pub from Rattle.roarproof.crate.proofs.BitmapOps use
@@ -371,6 +365,17 @@ pub from Rattle.roarproof.crate.proofs.ArrayBits use
     array-impl-ArrayStore-andnot_bits-loop-i-preserved, array-impl-ArrayStore-andnot_bits-returns-clause-values,
     array-impl-ArrayStore-andnot_bits-returns-clause-sorted,
     array-impl-ArrayStore-count_bits-loop-i-preserved, array-impl-ArrayStore-count_bits-returns
+pub mod BitsInto
+pub from Rattle.roarproof.crate.proofs.BitsInto use
+    bitset-impl-BitsetStore-to_words-loop-i-preserved, bitset-impl-BitsetStore-to_words-returns-clause-values,
+    array-impl-ArrayStore-or_into-overflow_add-count, array-impl-ArrayStore-or_into-loop-i-preserved,
+    array-impl-ArrayStore-or_into-cast-result, array-impl-ArrayStore-or_into-returns-clause-left,
+    array-impl-ArrayStore-or_into-returns-clause-right,
+    array-impl-ArrayStore-clear_from-loop-i-preserved, array-impl-ArrayStore-clear_from-cast-result,
+    array-impl-ArrayStore-clear_from-returns,
+    array-impl-ArrayStore-flip_into-loop-i-preserved, array-impl-ArrayStore-flip_into-overflow_add-count,
+    array-impl-ArrayStore-flip_into-cast-result, array-impl-ArrayStore-flip_into-returns-clause-right,
+    array-impl-ArrayStore-flip_into-returns-clause-left
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

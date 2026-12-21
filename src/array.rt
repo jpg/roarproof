@@ -318,57 +318,79 @@ impl ArrayStore {
         count
     }
 
-    /// The bitset's values and these: a copy of the bitset with each value's
-    /// bit set.
+    /// The bitset's values and these: a copy of the bitset's words with each
+    /// value's bit set, the count kept as it goes; every value writes its
+    /// word back, so there is no branch to mispredict but the count's.
     pub(crate) fn or_into(&self, b: &BitsetStore) -> BitsetStore
         ensures left { specs.values result ≡ specs.or (specs.values b.now) (specs.values self.now) }
         ensures right { specs.values result ≡ specs.or (specs.values self.now) (specs.values b.now) }
     {
-        b.check();
+        let mut words = b.to_words();
+        let mut count = b.len();
         let n = self.vals.len();
-        let mut out = b.copy();
         let mut i = 0;
         while i < n {
-            out.insert(self.vals[i]);
+            let x = self.vals[i];
+            let k = (x / 64) as usize;
+            let m = crate::bitset::bit(x % 64);
+            let w = words[k];
+            if w & m == 0 {
+                count += 1;
+            }
+            words[k] = w | m;
             i += 1;
         }
-        out
+        BitsetStore::from_words(words, count as u32)
     }
 
     /// The values exactly one of the bitset and this array holds: a copy of
-    /// the bitset with each value's bit flipped.
+    /// the bitset's words with each value's bit flipped, as `or_into`.
     pub(crate) fn flip_into(&self, b: &BitsetStore) -> BitsetStore
         ensures left { specs.values result ≡ specs.xor (specs.values b.now) (specs.values self.now) }
         ensures right { specs.values result ≡ specs.xor (specs.values self.now) (specs.values b.now) }
     {
-        b.check();
+        let mut words = b.to_words();
+        let mut count = b.len();
         let n = self.vals.len();
-        let mut out = b.copy();
         let mut i = 0;
         while i < n {
             let x = self.vals[i];
-            if !out.insert(x) {
-                out.remove(x);
+            let k = (x / 64) as usize;
+            let m = crate::bitset::bit(x % 64);
+            let w = words[k];
+            if w & m == 0 {
+                count += 1;
+            } else {
+                count -= 1;
             }
+            words[k] = w ^ m;
             i += 1;
         }
-        out
+        BitsetStore::from_words(words, count as u32)
     }
 
-    /// The bitset's values that are not here: a copy of the bitset with each
-    /// value's bit cleared.
+    /// The bitset's values that are not here: a copy of the bitset's words
+    /// with each value's bit cleared, as `or_into`.
     pub(crate) fn clear_from(&self, b: &BitsetStore) -> BitsetStore
         ensures { specs.values result ≡ specs.andnot (specs.values b.now) (specs.values self.now) }
     {
-        b.check();
+        let mut words = b.to_words();
+        let mut count = b.len();
         let n = self.vals.len();
-        let mut out = b.copy();
         let mut i = 0;
         while i < n {
-            out.remove(self.vals[i]);
+            let x = self.vals[i];
+            let k = (x / 64) as usize;
+            let m = crate::bitset::bit(x % 64);
+            let w = words[k];
+            let hit = w & m;
+            if hit != 0 {
+                count -= 1;
+            }
+            words[k] = w ^ hit;
             i += 1;
         }
-        out
+        BitsetStore::from_words(words, count as u32)
     }
 
     /// How many of the values a run store holds: one walk over the values

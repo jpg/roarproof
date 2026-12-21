@@ -68,7 +68,7 @@ from Rattle.roarproof.crate.given use
     kernels-andnot_words-given, kernels-and_count-given
 from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 -- Task 06f.
-from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given
+from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given, bitset-impl-BitsetStore-to_words-given
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -136,28 +136,33 @@ array-impl-ArrayStore-count_bits = record {
       × (now.count ≤ now.i);
 }
 
+abbrev pub bitset-impl-BitsetStore-to_words {𝓁} : bitset-impl-BitsetStore-to_words-given {𝓁, _}
+bitset-impl-BitsetStore-to_words = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.words) × (now.words ≡ take now.i now.fields_of-self.words);
+}
+
 abbrev pub array-impl-ArrayStore-or_into {𝓁} : array-impl-ArrayStore-or_into-given {𝓁, _}
 array-impl-ArrayStore-or_into = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × ((y : ℕ) → contains (values now.out) y
-          ≡ (contains (take now.i now.fields_of-self.vals) y || contains (values now.b.now) y))
-      × Ascending (values now.out);
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (length now.words ≡ 1024)
+      × (now.count ≡ length (words_values 0 now.words))
+      × ((y : ℕ) → contains (words_values 0 now.words) y
+          ≡ (contains (take now.i now.fields_of-self.vals) y || contains (values now.b.now) y));
 }
 
 abbrev pub array-impl-ArrayStore-flip_into {𝓁} : array-impl-ArrayStore-flip_into-given {𝓁, _}
 array-impl-ArrayStore-flip_into = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × ((y : ℕ) → contains (values now.out) y
-          ≡ xorb (contains (take now.i now.fields_of-self.vals) y) (contains (values now.b.now) y))
-      × Ascending (values now.out);
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (length now.words ≡ 1024)
+      × (now.count ≡ length (words_values 0 now.words))
+      × ((y : ℕ) → contains (words_values 0 now.words) y
+          ≡ xorb (contains (take now.i now.fields_of-self.vals) y) (contains (values now.b.now) y));
 }
 
 abbrev pub array-impl-ArrayStore-clear_from {𝓁} : array-impl-ArrayStore-clear_from-given {𝓁, _}
 array-impl-ArrayStore-clear_from = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals)
-      × ((y : ℕ) → contains (values now.out) y
-          ≡ (contains (values now.b.now) y && not (contains (take now.i now.fields_of-self.vals) y)))
-      × Ascending (values now.out);
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (length now.words ≡ 1024)
+      × (now.count ≡ length (words_values 0 now.words))
+      × ((y : ℕ) → contains (words_values 0 now.words) y
+          ≡ (contains (values now.b.now) y && not (contains (take now.i now.fields_of-self.vals) y)));
 }
 
 abbrev pub array-impl-ArrayStore-count_in {𝓁} : array-impl-ArrayStore-count_in-given {𝓁, _}
