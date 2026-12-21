@@ -1,0 +1,59 @@
+PROF census1881 op and 19.10 n 0 check 23
+PROF census1881 op or 186.87 n 0 check 2007688
+PROF census1881 op xor 186.73 n 0 check 2007665
+PROF census1881 op andnot 126.64 n 0 check 1003833
+PROF census1881 walk - 2.84 n 0 check 61
+PROF census1881 copy and array 1.55 n 0 check 0
+PROF census1881 copy and bitset 1.53 n 0 check 0
+PROF census1881 copy and run 1.74 n 0 check 0
+PROF census1881 copy or array 117.44 n 2556 check 1833824
+PROF census1881 copy or bitset 5.86 n 0 check 0
+PROF census1881 copy or run 8.92 n 245 check 122961
+PROF census1881 copy xor array 100.43 n 2556 check 1833824
+PROF census1881 copy xor bitset 5.82 n 0 check 0
+PROF census1881 copy xor run 8.88 n 245 check 122961
+PROF census1881 copy andnot array 60.90 n 1281 check 910450
+PROF census1881 copy andnot bitset 4.58 n 0 check 0
+PROF census1881 copy andnot run 5.63 n 121 check 63169
+PROF census1881 pair and aa 1.29 n 44 check 0
+PROF census1881 pair and ab 0.18 n 0 check 0
+PROF census1881 pair and ar 7.93 n 7 check 5
+PROF census1881 pair and ba 0.17 n 0 check 0
+PROF census1881 pair and bb 0.17 n 0 check 0
+PROF census1881 pair and br 0.17 n 0 check 0
+PROF census1881 pair and ra 5.76 n 9 check 18
+PROF census1881 pair and rb 0.18 n 0 check 0
+PROF census1881 pair and rr 0.17 n 1 check 0
+PROF census1881 pair or aa 9.94 n 44 check 29163
+PROF census1881 pair or ab 0.17 n 0 check 0
+PROF census1881 pair or ar 5.69 n 7 check 13745
+PROF census1881 pair or ba 0.17 n 0 check 0
+PROF census1881 pair or bb 0.17 n 0 check 0
+PROF census1881 pair or br 0.17 n 0 check 0
+PROF census1881 pair or ra 3.21 n 9 check 6140
+PROF census1881 pair or rb 0.17 n 0 check 0
+PROF census1881 pair or rr 0.25 n 1 check 1855
+PROF census1881 pair xor aa 9.57 n 44 check 29163
+PROF census1881 pair xor ab 0.17 n 0 check 0
+PROF census1881 pair xor ar 5.42 n 7 check 13740
+PROF census1881 pair xor ba 0.17 n 0 check 0
+PROF census1881 pair xor bb 0.17 n 0 check 0
+PROF census1881 pair xor br 0.17 n 0 check 0
+PROF census1881 pair xor ra 2.75 n 9 check 6122
+PROF census1881 pair xor rb 0.17 n 0 check 0
+PROF census1881 pair xor rr 0.35 n 1 check 1855
+PROF census1881 pair andnot aa 2.03 n 44 check 19792
+PROF census1881 pair andnot ab 0.17 n 0 check 0
+PROF census1881 pair andnot ar 10.41 n 7 check 6472
+PROF census1881 pair andnot ba 0.17 n 0 check 0
+PROF census1881 pair andnot bb 0.17 n 0 check 0
+PROF census1881 pair andnot br 0.17 n 0 check 0
+PROF census1881 pair andnot ra 4.10 n 9 check 2172
+PROF census1881 pair andnot rb 0.17 n 0 check 0
+PROF census1881 pair andnot rr 0.23 n 1 check 1778
+PROF census1881 decode and - 0.02 n 0 check 0
+PROF census1881 decode or - 0.02 n 0 check 0
+PROF census1881 decode xor - 0.02 n 0 check 0
+PROF census1881 decode andnot - 0.02 n 0 check 0
+PROF census1881 alloc bb 0.03 n 0 check 0
+PAIRS census1881 61 matched, 2801 lone, 0 bb, of 199 bitmap pairs
