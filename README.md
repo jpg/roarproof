@@ -425,7 +425,8 @@ design's, and the gap left is in one container writer.
    side: [block writes](docs/tasks/06d-writing.md),
    [array kernels](docs/tasks/06e-array-kernels.md), and
    [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md). Then
-   [the final measurement](docs/tasks/06g-final-measurement.md).
+   [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md), and
+   [the final measurement](docs/tasks/06h-final-measurement.md).
 
 ## Layout
 
