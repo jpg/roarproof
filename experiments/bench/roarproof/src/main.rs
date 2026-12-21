@@ -627,6 +627,56 @@ fn k_simd_bits(a: &[u16], b: &[u16]) -> u64 {
     c + k_merge(&a[i..], &b[j..])
 }
 
+// As k_simd's count, with two range checks before each block compare: a
+// block of `b` wholly below the block of `a` is passed over, and one wholly
+// above it ends the block, both with no compare.
+fn k_simd_skip(a: &[u16], b: &[u16]) -> u64 {
+    use core::simd::prelude::*;
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0u64);
+    while i + 8 <= n && j + 8 <= m {
+        let va = u16x8::from_slice(&a[i..]);
+        let first = a[i];
+        let last = a[i + 7];
+        let mut mask: u64 = 0;
+        loop {
+            if b[j] > last {
+                break;
+            }
+            let bl = b[j + 7];
+            if bl >= first {
+                let vb = u16x8::from_slice(&b[j..]);
+                let e = va.simd_eq(u16x8::splat(vb[0]))
+                    | va.simd_eq(u16x8::splat(vb[1]))
+                    | va.simd_eq(u16x8::splat(vb[2]))
+                    | va.simd_eq(u16x8::splat(vb[3]))
+                    | va.simd_eq(u16x8::splat(vb[4]))
+                    | va.simd_eq(u16x8::splat(vb[5]))
+                    | va.simd_eq(u16x8::splat(vb[6]))
+                    | va.simd_eq(u16x8::splat(vb[7]));
+                mask |= e.to_bitmask();
+            }
+            if bl <= last {
+                j += 8;
+            }
+            if bl >= last {
+                break;
+            }
+            if j + 8 > m {
+                let mut t = j;
+                while t < m {
+                    mask |= va.simd_eq(u16x8::splat(b[t])).to_bitmask();
+                    t += 1;
+                }
+                break;
+            }
+        }
+        c += mask.count_ones() as u64;
+        i += 8;
+    }
+    c + k_merge(&a[i..], &b[j..])
+}
+
 // The merges that make a list: branchy, pushing (as merge.rt), and branch-free
 // into a buffer of n + m zeros, cut to length at the end.
 fn k_or_branchy(a: &[u16], b: &[u16]) -> u64 {
@@ -891,11 +941,11 @@ fn kernels(path: &str, reps: usize) {
     let names = [
         "merge", "branchfree", "gallop", "simd_count", "simd_and", "simd16_count", "hybrid4", "hybrid8", "hybrid16",
         "hybrid32", "hybrid64", "simd_bits_count", "or_branchy", "or_branchfree", "xor_branchy", "xor_branchfree",
-        "andnot_branchy", "andnot_branchfree", "or_push", "or_ifs", "xor_ifs",
+        "andnot_branchy", "andnot_branchfree", "or_push", "or_ifs", "xor_ifs", "simd_skip_count",
     ];
     let name = base_name(path);
     let mut part = 0;
-    while part < 21 {
+    while part < 22 {
         let mut t: Vec<u64> = Vec::new();
         let mut check = 0;
         let mut r = 0;
@@ -936,8 +986,10 @@ fn kernels(path: &str, reps: usize) {
                     k_or_push(x, y)
                 } else if part == 19 {
                     k_or_ifs(x, y)
-                } else {
+                } else if part == 20 {
                     k_xor_ifs(x, y)
+                } else {
+                    k_simd_skip(x, y)
                 };
                 p += 1;
             }
