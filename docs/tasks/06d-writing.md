@@ -78,6 +78,13 @@ write. The notes give two ways to build the words: time both, and keep one.
   loss on sparse and run-heavy IDs.
 - Time each half (building the words, writing them) on its own.
 
+**The encoder's run scan is sensitive to how it is compiled.** With task 06c's
+kernels in the crate, `encode_sorted` takes 1.2 to 1.36 times as long on
+census-income_srt, dimension_033 and weather_sept_85_srt, though its source
+didn't change. While you profile it, look at what the compiler does with
+`count_runs` and `write_block`'s run loop (inlining, alignment, bounds checks),
+and prefer a form whose speed doesn't depend on its neighbours.
+
 ## Part 4: the encoder's arrays and runs, if there is time
 
 The same block write for `write_block`'s array containers, and one allocation

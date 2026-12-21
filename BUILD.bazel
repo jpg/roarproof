@@ -8,3 +8,14 @@ rattle_library(
     name = "roarproof",
     deps = ["@rattle//library/std"],
 )
+
+# Task 06c: the same crate for AVX-512 processors, so that its `asm fn`s for
+# them (`kernels::and_count_v4`) run their machine code. Its verdict holds only
+# on processors with AVX-512 VBMI2, VNNI and VPOPCNTDQ; elsewhere a program
+# built from it may die by SIGILL. `//:roarproof` runs their references.
+rattle_library(
+    name = "roarproof.avx512",
+    processor = "x86-64-v4+vbmi2+vnni+vpopcntdq",
+    tags = ["manual"],
+    deps = ["@rattle//library/std"],
+)

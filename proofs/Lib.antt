@@ -82,14 +82,8 @@ pub from Rattle.roarproof.crate.proofs.Bitmap use
 
 pub mod Words
 pub from Rattle.roarproof.crate.proofs.Words use
-    bitset-impl-BitsetStore-and-overflow_add-count, bitset-impl-BitsetStore-and-loop-i-preserved,
-    bitset-impl-BitsetStore-and-returns,
-    bitset-impl-BitsetStore-or-overflow_add-count, bitset-impl-BitsetStore-or-loop-i-preserved,
-    bitset-impl-BitsetStore-or-returns,
-    bitset-impl-BitsetStore-xor-overflow_add-count, bitset-impl-BitsetStore-xor-loop-i-preserved,
-    bitset-impl-BitsetStore-xor-returns,
-    bitset-impl-BitsetStore-andnot-overflow_add-count, bitset-impl-BitsetStore-andnot-loop-i-preserved,
-    bitset-impl-BitsetStore-andnot-returns
+    bitset-impl-BitsetStore-and-returns, bitset-impl-BitsetStore-or-returns,
+    bitset-impl-BitsetStore-xor-returns, bitset-impl-BitsetStore-andnot-returns
 
 pub mod FastPaths
 pub from Rattle.roarproof.crate.proofs.FastPaths use
@@ -221,9 +215,12 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-find_key-loop-i-preserved, view-find_key-returns,
     view-jump_has-container_has-requires, view-jump_has-returns
 
+pub mod CountV4
+pub from Rattle.roarproof.crate.proofs.CountV4 use kernels-and_count_v4-asm-by_hand
 pub mod AndLen
 pub from Rattle.roarproof.crate.proofs.AndLen use
-    bitset-impl-BitsetStore-and_len-loop-i-preserved, bitset-impl-BitsetStore-and_len-returns,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len, bitset-impl-BitsetStore-and_len-returns,
     array-impl-ArrayStore-count_in-loop-i-preserved, array-impl-ArrayStore-count_in-returns,
     run-impl-RunStore-count_in-loop-k-init, run-impl-RunStore-count_in-cast-s-2,
     run-impl-RunStore-count_in-overflow_add-count, run-impl-RunStore-count_in-loop-k-preserved,
@@ -305,6 +302,21 @@ pub from Rattle.roarproof.crate.proofs.Fill use
     run-impl-RunStore-count_in_bits-overflow_add-count-then-contains,
     run-impl-RunStore-count_in_bits-loop-x-preserved, run-impl-RunStore-count_in_bits-loop-i-preserved,
     run-impl-RunStore-count_in_bits-returns
+pub mod Kernels
+pub from Rattle.roarproof.crate.proofs.Kernels use
+    kernels-csa-returns, kernels-lanes-returns-clause-count, kernels-and_at-returns,
+    kernels-and_at-returns-clause-stored, kernels-and_words-loop-i-preserved,
+    kernels-and_words-returns-clause-words, kernels-and_words-returns-clause-count,
+    kernels-or_at-returns, kernels-or_at-returns-clause-stored,
+    kernels-xor_at-returns, kernels-xor_at-returns-clause-stored,
+    kernels-andnot_at-returns, kernels-andnot_at-returns-clause-stored, kernels-and_get-returns,
+    kernels-and_count-loop-i-preserved, kernels-and_count-returns-clause-count,
+    kernels-or_words-loop-i-preserved, kernels-or_words-returns-clause-words,
+    kernels-or_words-returns-clause-count,
+    kernels-xor_words-loop-i-preserved, kernels-xor_words-returns-clause-words,
+    kernels-xor_words-returns-clause-count,
+    kernels-andnot_words-loop-i-preserved, kernels-andnot_words-returns-clause-words,
+    kernels-andnot_words-returns-clause-count
 pub mod Encoder
 pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-increasing-loop-j-init, encoder-increasing-loop-j-preserved,
