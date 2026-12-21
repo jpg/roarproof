@@ -82,14 +82,8 @@ pub from Rattle.roarproof.crate.proofs.Bitmap use
 
 pub mod Words
 pub from Rattle.roarproof.crate.proofs.Words use
-    bitset-impl-BitsetStore-and-overflow_add-count, bitset-impl-BitsetStore-and-loop-i-preserved,
-    bitset-impl-BitsetStore-and-returns,
-    bitset-impl-BitsetStore-or-overflow_add-count, bitset-impl-BitsetStore-or-loop-i-preserved,
-    bitset-impl-BitsetStore-or-returns,
-    bitset-impl-BitsetStore-xor-overflow_add-count, bitset-impl-BitsetStore-xor-loop-i-preserved,
-    bitset-impl-BitsetStore-xor-returns,
-    bitset-impl-BitsetStore-andnot-overflow_add-count, bitset-impl-BitsetStore-andnot-loop-i-preserved,
-    bitset-impl-BitsetStore-andnot-returns
+    bitset-impl-BitsetStore-and-returns, bitset-impl-BitsetStore-or-returns,
+    bitset-impl-BitsetStore-xor-returns, bitset-impl-BitsetStore-andnot-returns
 
 pub mod FastPaths
 pub from Rattle.roarproof.crate.proofs.FastPaths use
@@ -124,12 +118,7 @@ pub from Rattle.roarproof.crate.proofs.BitmapOps use
 pub mod Serial
 pub from Rattle.roarproof.crate.proofs.Serial use
     serial-put_u16-returns, serial-put_u32-returns, serial-put_u64-returns,
-    array-impl-ArrayStore-write_to-loop-i-init, array-impl-ArrayStore-write_to-loop-i-preserved,
-    array-impl-ArrayStore-write_to-returns,
-    bitset-impl-BitsetStore-write_to-loop-i-init, bitset-impl-BitsetStore-write_to-loop-i-preserved,
-    bitset-impl-BitsetStore-write_to-returns,
-    run-impl-RunStore-write_to-loop-i-init, run-impl-RunStore-write_to-loop-i-preserved,
-    run-impl-RunStore-write_to-returns, container-impl-Container-byte_len-returns,
+    container-impl-Container-byte_len-returns,
     bitmap-impl-RoaringBitmap-count-returns-clause-bound,
     bitmap-impl-RoaringBitmap-has_runs-returns-then-is_run,
     bitmap-impl-RoaringBitmap-has_runs-loop-i-preserved, bitmap-impl-RoaringBitmap-has_runs-returns,
@@ -221,9 +210,12 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-find_key-loop-i-preserved, view-find_key-returns,
     view-jump_has-container_has-requires, view-jump_has-returns
 
+pub mod CountV4
+pub from Rattle.roarproof.crate.proofs.CountV4 use kernels-and_count_v4-asm-by_hand
 pub mod AndLen
 pub from Rattle.roarproof.crate.proofs.AndLen use
-    bitset-impl-BitsetStore-and_len-loop-i-preserved, bitset-impl-BitsetStore-and_len-returns,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-a_len,
+    bitset-impl-BitsetStore-and_len-and_count_v4-requires-clause-b_len, bitset-impl-BitsetStore-and_len-returns,
     array-impl-ArrayStore-count_in-loop-i-preserved, array-impl-ArrayStore-count_in-returns,
     run-impl-RunStore-count_in-loop-k-init, run-impl-RunStore-count_in-cast-s-2,
     run-impl-RunStore-count_in-overflow_add-count, run-impl-RunStore-count_in-loop-k-preserved,
@@ -305,6 +297,21 @@ pub from Rattle.roarproof.crate.proofs.Fill use
     run-impl-RunStore-count_in_bits-overflow_add-count-then-contains,
     run-impl-RunStore-count_in_bits-loop-x-preserved, run-impl-RunStore-count_in_bits-loop-i-preserved,
     run-impl-RunStore-count_in_bits-returns
+pub mod Kernels
+pub from Rattle.roarproof.crate.proofs.Kernels use
+    kernels-csa-returns, kernels-lanes-returns-clause-count, kernels-and_at-returns,
+    kernels-and_at-returns-clause-stored, kernels-and_words-loop-i-preserved,
+    kernels-and_words-returns-clause-words, kernels-and_words-returns-clause-count,
+    kernels-or_at-returns, kernels-or_at-returns-clause-stored,
+    kernels-xor_at-returns, kernels-xor_at-returns-clause-stored,
+    kernels-andnot_at-returns, kernels-andnot_at-returns-clause-stored, kernels-and_get-returns,
+    kernels-and_count-loop-i-preserved, kernels-and_count-returns-clause-count,
+    kernels-or_words-loop-i-preserved, kernels-or_words-returns-clause-words,
+    kernels-or_words-returns-clause-count,
+    kernels-xor_words-loop-i-preserved, kernels-xor_words-returns-clause-words,
+    kernels-xor_words-returns-clause-count,
+    kernels-andnot_words-loop-i-preserved, kernels-andnot_words-returns-clause-words,
+    kernels-andnot_words-returns-clause-count
 pub mod Encoder
 pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-increasing-loop-j-init, encoder-increasing-loop-j-preserved,
@@ -326,7 +333,7 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_block-loop-t-init, encoder-write_block-loop-e-init,
     encoder-write_block-loop-e-preserved, encoder-write_block-cast-e,
     encoder-write_block-loop-t-preserved, encoder-write_block-loop-t-then-c-le4096-init,
-    encoder-write_block-loop-t-then-c-le4096-preserved, encoder-write_block-loop-t-else-c-le4096-preserved,
+    encoder-write_block-loop-t-then-c-le4096-preserved,
     encoder-write_block-returns,
     encoder-write_containers-loop-i-init, encoder-write_containers-kind_of-kind-requires,
     encoder-write_containers-overflow_add-s, encoder-write_containers-overflow_add-s-2,
@@ -351,6 +358,21 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
     encoder-write_plan-write_descriptive-else-runs-requires, encoder-write_plan-write_offsets-requires,
     encoder-write_plan-write_offsets-else-runs-requires, encoder-write_plan-write_containers-requires,
     encoder-write_plan-write_containers-else-runs-requires, encoder-write_plan-returns
+
+-- Task 06d: block writes
+pub mod BlockWrites
+pub from Rattle.roarproof.crate.proofs.BlockWrites use
+    serial-put_words-loop-i-init, serial-put_words-loop-i-preserved, serial-put_words-index-2-requires,
+    serial-put_words-copy_to_slice_unchecked-requires, serial-put_words-returns,
+    serial-put_values-loop-i-init, serial-put_values-loop-i-preserved,
+    serial-put_values-returns, serial-put_values-loop-i-then-r-lt8-preserved,
+    serial-gather_values-loop-j-init, serial-gather_values-loop-j-preserved, serial-gather_values-returns,
+    serial-gather_pairs-loop-j-init, serial-gather_pairs-loop-j-preserved, serial-gather_pairs-returns,
+    serial-put_pairs-loop-n-init, serial-put_pairs-loop-n-preserved,
+    serial-put_pairs-returns, run-impl-RunStore-write_to-returns
+pub mod BlockWords
+pub from Rattle.roarproof.crate.proofs.BlockWords use
+    encoder-block_words-loop-t-init, encoder-block_words-loop-t-preserved, encoder-block_words-returns
 
 -- Task 06e: the array kernels.
 pub mod ArrayKernels

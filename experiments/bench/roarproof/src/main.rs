@@ -1039,6 +1039,477 @@ fn write_wl(path: &str, reps: usize) {
     report("write", &base_name(path), "serialize", 1, bytes, check, &t);
 }
 
+/// The median of the passes after the first.
+fn median(mut t: Vec<u64>) -> u64 {
+    t.remove(0);
+    t.sort();
+    t[t.len() / 2]
+}
+
+/// Task 06d's profile of writing: per input, the median time (ns per pass
+/// over every bitmap) of `serialized_size` alone, of `serialize` alone, and of
+/// the container bodies alone, each kind on its own: every container of the
+/// input, built by `insert` and `optimize` as `run_optimize` does, written by
+/// `Container::write_to` into one buffer reserved beforehand.
+fn profile(path: &str, reps: usize) {
+    use roarproof::container::Container;
+    let sets = load_sets(path);
+    let b = build_all(&sets);
+    // Every container, by kind: 0 array, 1 bitset, 2 run.
+    let mut kinds: Vec<Vec<Container>> = vec![Vec::new(), Vec::new(), Vec::new()];
+    let mut i = 0;
+    while i < sets.len() {
+        let ids = &sets[i];
+        let mut s = 0;
+        while s < ids.len() {
+            let k = ids[s] >> 16;
+            let mut c = Container::new();
+            let mut j = s;
+            while j < ids.len() && ids[j] >> 16 == k {
+                c.insert((ids[j] & 0xffff) as u16);
+                j += 1;
+            }
+            let c = c.optimize();
+            let kind = if c.is_run() { 2 } else if c.len() > 4096 { 1 } else { 0 };
+            kinds[kind].push(c);
+            s = j;
+        }
+        i += 1;
+    }
+    let mut t_size = Vec::new();
+    let mut t_ser = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            sink += b[i].serialized_size() as u64;
+            i += 1;
+        }
+        t_size.push(nanos(&t0));
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            out.push(b[i].serialize());
+            i += 1;
+        }
+        t_ser.push(nanos(&t0));
+        sink += out.len() as u64;
+        r += 1;
+    }
+    let mut line = format!(
+        "PROFILE {} bitmaps {} serialized_size_ns {} serialize_ns {}",
+        base_name(path),
+        b.len(),
+        median(t_size),
+        median(t_ser)
+    );
+    let names = ["array", "bitset", "run"];
+    let mut k = 0;
+    while k < 3 {
+        let cs = &kinds[k];
+        let mut total = 0;
+        let mut i = 0;
+        while i < cs.len() {
+            total += cs[i].byte_len();
+            i += 1;
+        }
+        let mut t = Vec::new();
+        let mut r = 0;
+        while r <= reps {
+            let mut out: Vec<u8> = Vec::new();
+            out.reserve_exact(total);
+            let t0 = Instant::now();
+            let mut i = 0;
+            while i < cs.len() {
+                cs[i].write_to(&mut out);
+                i += 1;
+            }
+            t.push(nanos(&t0));
+            sink += out.len() as u64;
+            r += 1;
+        }
+        // The same into one buffer, reused: no page is new.
+        let mut t2 = Vec::new();
+        let mut out: Vec<u8> = Vec::new();
+        out.reserve_exact(total);
+        let mut r = 0;
+        while r <= reps {
+            out.truncate(0);
+            let t0 = Instant::now();
+            let mut i = 0;
+            while i < cs.len() {
+                cs[i].write_to(&mut out);
+                i += 1;
+            }
+            t2.push(nanos(&t0));
+            sink += out.len() as u64;
+            r += 1;
+        }
+        // `len` of each, as the descriptive header asks for it.
+        let mut t3 = Vec::new();
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut i = 0;
+            while i < cs.len() {
+                sink += cs[i].len() as u64;
+                i += 1;
+            }
+            t3.push(nanos(&t0));
+            r += 1;
+        }
+        line.push_str(&format!(
+            " {} {} bytes {} write_to_ns {} reused_ns {} len_ns {}",
+            names[k],
+            cs.len(),
+            total,
+            median(t),
+            median(t2),
+            median(t3)
+        ));
+        k += 1;
+    }
+    println!("{} sink {}", line, sink);
+}
+
+/// Task 06d: ways to append 256 bitsets' words as bytes, timed in this
+/// (unproved) harness before one is proved in the library. ns per pass.
+fn copybench(reps: usize) {
+    use core::simd::ToBytes;
+    use core::simd::prelude::*;
+    let mut sets: Vec<Vec<u64>> = Vec::new();
+    let mut x: u64 = 0x9e3779b97f4a7c15;
+    let mut s = 0;
+    while s < 256 {
+        let mut w = Vec::new();
+        let mut i = 0;
+        while i < 1024 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            w.push(x);
+            i += 1;
+        }
+        sets.push(w);
+        s += 1;
+    }
+    let total = 256 * 8192;
+    let mut v = 0;
+    while v < 6 {
+        let mut t = Vec::new();
+        let mut sink: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let mut out: Vec<u8> = Vec::new();
+            out.reserve_exact(total);
+            let t0 = Instant::now();
+            let mut s = 0;
+            while s < 256 {
+                let words = &sets[s];
+                if v == 0 {
+                    // One vector, one extend.
+                    let mut i = 0;
+                    while i + 8 <= 1024 {
+                        let b = Simd::<u64, 8>::from_slice(&words[i..]).to_le_bytes();
+                        out.extend_from_bytes(b.as_array().as_slice());
+                        i += 8;
+                    }
+                } else if v == 1 {
+                    // Eight vectors into a stack buffer, one extend.
+                    let mut i = 0;
+                    while i < 1024 {
+                        let mut buf = [0u8; 512];
+                        let mut k = 0;
+                        while k < 8 {
+                            let b = Simd::<u64, 8>::from_slice(&words[i + 8 * k..]).to_le_bytes();
+                            b.copy_to_slice(&mut buf[64 * k..]);
+                            k += 1;
+                        }
+                        out.extend_from_bytes(&buf);
+                        i += 64;
+                    }
+                } else if v == 2 {
+                    // Grow by zeros, then store each vector in place.
+                    let start = out.len();
+                    out.resize(start + 8192, 0);
+                    let mut i = 0;
+                    while i < 1024 {
+                        let b = Simd::<u64, 8>::from_slice(&words[i..]).to_le_bytes();
+                        b.copy_to_slice(&mut out[start + 8 * i..]);
+                        i += 8;
+                    }
+                } else if v == 5 {
+                    // Grow by copies of zero, then store each vector in place.
+                    let start = out.len();
+                    out.extend_with_copies(0, 8192);
+                    let mut i = 0;
+                    while i < 1024 {
+                        let b = Simd::<u64, 8>::from_slice(&words[i..]).to_le_bytes();
+                        b.copy_to_slice(&mut out[start + 8 * i..]);
+                        i += 8;
+                    }
+                } else if v == 3 {
+                    // A word at a time.
+                    let mut i = 0;
+                    while i < 1024 {
+                        out.extend_from_bytes(&words[i].to_le_bytes());
+                        i += 1;
+                    }
+                } else if v == 4 {
+                    // The whole bitset into a stack buffer, one extend.
+                    let mut buf = [0u8; 8192];
+                    let mut i = 0;
+                    while i < 1024 {
+                        let b = Simd::<u64, 8>::from_slice(&words[i..]).to_le_bytes();
+                        b.copy_to_slice(&mut buf[8 * i..]);
+                        i += 8;
+                    }
+                    out.extend_from_bytes(&buf);
+                }
+                s += 1;
+            }
+            t.push(nanos(&t0));
+            sink += out.len() as u64 + out[12345] as u64;
+            r += 1;
+        }
+        println!("COPY variant {} ns {} sink {}", v, median(t), sink);
+        v += 1;
+    }
+}
+
+/// The same for run pairs (1,024 containers of 66 pairs) and array values
+/// (65,536 arrays of 152 values).
+fn copybench_runs(reps: usize) {
+    use core::simd::ToBytes;
+    use core::simd::prelude::*;
+    let mut runs: Vec<Vec<(u16, u16)>> = Vec::new();
+    let mut c = 0;
+    while c < 1024 {
+        let mut v = Vec::new();
+        let mut k = 0;
+        while k < 66 {
+            v.push(((k * 900 + c) as u16, (k * 7 + 3) as u16));
+            k += 1;
+        }
+        runs.push(v);
+        c += 1;
+    }
+    let mut arrays: Vec<Vec<u16>> = Vec::new();
+    let mut c = 0;
+    while c < 65536 {
+        let mut v = Vec::new();
+        let mut k = 0;
+        while k < 152 {
+            v.push((k * 431 + c % 400) as u16);
+            k += 1;
+        }
+        arrays.push(v);
+        c += 1;
+    }
+    let mut v = 0;
+    while v < 9 {
+        let mut t = Vec::new();
+        let mut sink: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let mut out: Vec<u8> = Vec::new();
+            out.reserve_exact(if v < 4 || v == 7 { 1024 * 66 * 4 } else { 65536 * 304 });
+            let t0 = Instant::now();
+            if v < 4 || v == 7 {
+                let mut c = 0;
+                while c < 1024 {
+                    let ps = &runs[c];
+                    let n = ps.len();
+                    if v == 0 {
+                        // Gather 16 pairs, one extend; the rest by pushes.
+                        let mut i = 0;
+                        while n - i >= 16 {
+                            let mut buf = [0u16; 32];
+                            let mut j = 0;
+                            while j < 16 {
+                                let (s, l) = ps[i + j];
+                                buf[2 * j] = s;
+                                buf[2 * j + 1] = l;
+                                j += 1;
+                            }
+                            out.extend_from_bytes(Simd::from_array(buf).to_le_bytes().as_array());
+                            i += 16;
+                        }
+                        while i < n {
+                            let (s, l) = ps[i];
+                            out.push(s as u8);
+                            out.push((s >> 8) as u8);
+                            out.push(l as u8);
+                            out.push((l >> 8) as u8);
+                            i += 1;
+                        }
+                    } else if v == 1 {
+                        // In place: zeros, then 16 gathered pairs stored at once.
+                        let start = out.len();
+                        out.extend_with_copies(0, 4 * n);
+                        let mut i = 0;
+                        while n - i >= 16 {
+                            let mut buf = [0u16; 32];
+                            let mut j = 0;
+                            while j < 16 {
+                                let (s, l) = ps[i + j];
+                                buf[2 * j] = s;
+                                buf[2 * j + 1] = l;
+                                j += 1;
+                            }
+                            Simd::from_array(buf).to_le_bytes().copy_to_slice(&mut out[start + 4 * i..]);
+                            i += 16;
+                        }
+                        while i < n {
+                            let (s, l) = ps[i];
+                            let p = start + 4 * i;
+                            out[p] = s as u8;
+                            out[p + 1] = (s >> 8) as u8;
+                            out[p + 2] = l as u8;
+                            out[p + 3] = (l >> 8) as u8;
+                            i += 1;
+                        }
+                    } else if v == 2 {
+                        // In place, four byte stores a pair.
+                        let start = out.len();
+                        out.extend_with_copies(0, 4 * n);
+                        let mut i = 0;
+                        while i < n {
+                            let (s, l) = ps[i];
+                            let p = start + 4 * i;
+                            out[p] = s as u8;
+                            out[p + 1] = (s >> 8) as u8;
+                            out[p + 2] = l as u8;
+                            out[p + 3] = (l >> 8) as u8;
+                            i += 1;
+                        }
+                    } else if v == 7 {
+                        // A u32 a pair, gathered 16 at a time, one extend.
+                        let mut i = 0;
+                        while n - i >= 16 {
+                            let mut buf = [0u32; 16];
+                            let mut j = 0;
+                            while j < 16 {
+                                let (s, l) = ps[i + j];
+                                buf[j] = (s as u32) | ((l as u32) << 16);
+                                j += 1;
+                            }
+                            out.extend_from_bytes(Simd::from_array(buf).to_le_bytes().as_array());
+                            i += 16;
+                        }
+                        let mut buf = [0u32; 16];
+                        let r = n - i;
+                        let mut j = 0;
+                        while j < r {
+                            let (s, l) = ps[i + j];
+                            buf[j] = (s as u32) | ((l as u32) << 16);
+                            j += 1;
+                        }
+                        out.extend_from_bytes(&Simd::from_array(buf).to_le_bytes().as_array()[..4 * r]);
+                    } else {
+                        // A u32 a pair, gathered 16 at a time, stored in place.
+                        let start = out.len();
+                        out.extend_with_copies(0, 4 * n);
+                        let mut i = 0;
+                        while n - i >= 16 {
+                            let mut buf = [0u32; 16];
+                            let mut j = 0;
+                            while j < 16 {
+                                let (s, l) = ps[i + j];
+                                buf[j] = (s as u32) | ((l as u32) << 16);
+                                j += 1;
+                            }
+                            Simd::from_array(buf).to_le_bytes().copy_to_slice(&mut out[start + 4 * i..]);
+                            i += 16;
+                        }
+                        while i < n {
+                            let (s, l) = ps[i];
+                            let p = start + 4 * i;
+                            out[p] = s as u8;
+                            out[p + 1] = (s >> 8) as u8;
+                            out[p + 2] = l as u8;
+                            out[p + 3] = (l >> 8) as u8;
+                            i += 1;
+                        }
+                    }
+                    c += 1;
+                }
+            } else {
+                let mut c = 0;
+                while c < 65536 {
+                    let vs = &arrays[c];
+                    let n = vs.len();
+                    if v == 4 {
+                        // 32 values, one extend; the rest by pushes.
+                        let mut i = 0;
+                        while i + 32 <= n {
+                            out.extend_from_bytes(Simd::<u16, 32>::from_slice(&vs[i..]).to_le_bytes().as_array());
+                            i += 32;
+                        }
+                        while i < n {
+                            out.push(vs[i] as u8);
+                            out.push((vs[i] >> 8) as u8);
+                            i += 1;
+                        }
+                    } else if v == 8 {
+                        // 32 values, one extend; the rest loaded with zeros after, one extend.
+                        let mut i = 0;
+                        while n - i >= 32 {
+                            out.extend_from_bytes(Simd::<u16, 32>::from_slice(&vs[i..]).to_le_bytes().as_array());
+                            i += 32;
+                        }
+                        let r = n - i;
+                        let b = Simd::<u16, 32>::load_or(&vs[i..], Simd::splat(0)).to_le_bytes();
+                        out.extend_from_bytes(&b.as_array()[..2 * r]);
+                    } else if v == 5 {
+                        // In place: zeros, then 32 values stored at once, the rest by bytes.
+                        let start = out.len();
+                        out.extend_with_copies(0, 2 * n);
+                        let mut i = 0;
+                        while n - i >= 32 {
+                            Simd::<u16, 32>::from_slice(&vs[i..]).to_le_bytes().copy_to_slice(&mut out[start + 2 * i..]);
+                            i += 32;
+                        }
+                        while i < n {
+                            out[start + 2 * i] = vs[i] as u8;
+                            out[start + 2 * i + 1] = (vs[i] >> 8) as u8;
+                            i += 1;
+                        }
+                    } else {
+                        // In place, the last block overlapping the one before.
+                        let start = out.len();
+                        out.extend_with_copies(0, 2 * n);
+                        let mut i = 0;
+                        while n - i >= 32 {
+                            Simd::<u16, 32>::from_slice(&vs[i..]).to_le_bytes().copy_to_slice(&mut out[start + 2 * i..]);
+                            i += 32;
+                        }
+                        if n >= 32 && i < n {
+                            let j = n - 32;
+                            Simd::<u16, 32>::from_slice(&vs[j..]).to_le_bytes().copy_to_slice(&mut out[start + 2 * j..]);
+                        } else {
+                            while i < n {
+                                out[start + 2 * i] = vs[i] as u8;
+                                out[start + 2 * i + 1] = (vs[i] >> 8) as u8;
+                                i += 1;
+                            }
+                        }
+                    }
+                    c += 1;
+                }
+            }
+            t.push(nanos(&t0));
+            sink += out.len() as u64 + out[1234] as u64;
+            r += 1;
+        }
+        println!("COPY {} variant {} ns {} sink {}", if v < 4 || v == 7 { "runs" } else { "arrays" }, v, median(t), sink);
+        v += 1;
+    }
+}
+
 fn build(path: &str, reps: usize) {
     let sets = load_sets(path);
     let mut ids: u64 = 0;
@@ -1404,6 +1875,165 @@ fn suite(dir: &str, what: &str, reps: usize) {
     }
 }
 
+/// Task 06d part 3: the encoder's bitset blocks (more than 4,096 IDs with
+/// one key), each half on its own. ns per pass over every such block of the
+/// input: the store as `write_block` filled it before (insert, then
+/// write_to); the words built per ID; the words built per word with a local
+/// accumulator; and `put_words` of built words.
+fn wordbench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut blocks: Vec<(usize, usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < sets.len() {
+        let ids = &sets[i];
+        let mut s = 0;
+        while s < ids.len() {
+            let k = ids[s] >> 16;
+            let mut j = s;
+            while j < ids.len() && ids[j] >> 16 == k {
+                j += 1;
+            }
+            if j - s > 4096 {
+                blocks.push((i, s, j));
+            }
+            s = j;
+        }
+        i += 1;
+    }
+    let mut t_store = Vec::new();
+    let mut t_id = Vec::new();
+    let mut t_word = Vec::new();
+    let mut t_put = Vec::new();
+    let mut t_free = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let mut out: Vec<u8> = Vec::new();
+        out.reserve_exact(8192 * blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut st = roarproof::bitset::BitsetStore::new();
+            let mut t = s;
+            while t < j {
+                st.insert((sets[i][t] % 65536) as u16);
+                t += 1;
+            }
+            st.write_to(&mut out);
+            b += 1;
+        }
+        t_store.push(nanos(&t0));
+        sink += out.len() as u64;
+
+        let mut all: Vec<[u64; 1024]> = Vec::new();
+        all.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                words[k] = words[k] | (1u64 << (low % 64));
+                t += 1;
+            }
+            all.push(words);
+            b += 1;
+        }
+        t_id.push(nanos(&t0));
+        sink += all.len() as u64;
+
+        let mut all2: Vec<[u64; 1024]> = Vec::new();
+        all2.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut cur = ((sets[i][s] % 65536) / 64) as usize;
+            let mut acc: u64 = 0;
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                if k != cur {
+                    words[cur] = acc;
+                    cur = k;
+                    acc = 0;
+                }
+                acc = acc | (1u64 << (low % 64));
+                t += 1;
+            }
+            words[cur] = acc;
+            all2.push(words);
+            b += 1;
+        }
+        t_word.push(nanos(&t0));
+        sink += all2.len() as u64;
+        if all2 != all {
+            println!("MISMATCH words {}", base_name(path));
+        }
+
+        // Per word, no branch: the word so far is stored at each ID.
+        let mut all3: Vec<[u64; 1024]> = Vec::new();
+        all3.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut cur: usize = 0;
+            let mut acc: u64 = 0;
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                let keep = if k == cur { acc } else { 0 };
+                acc = keep | (1u64 << (low % 64));
+                cur = k;
+                words[k] = acc;
+                t += 1;
+            }
+            all3.push(words);
+            b += 1;
+        }
+        t_free.push(nanos(&t0));
+        sink += all3.len() as u64;
+        if all3 != all {
+            println!("MISMATCH words3 {}", base_name(path));
+        }
+
+        let mut out2: Vec<u8> = Vec::new();
+        out2.reserve_exact(8192 * blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < all.len() {
+            roarproof::serial::put_words(&mut out2, &all[b]);
+            b += 1;
+        }
+        t_put.push(nanos(&t0));
+        sink += out2.len() as u64;
+        if out2 != out {
+            println!("MISMATCH {}", base_name(path));
+        }
+        r += 1;
+    }
+    println!(
+        "WORDS {} blocks {} store_ns {} per_id_ns {} per_word_ns {} per_word_nobranch_ns {} put_words_ns {} sink {}",
+        base_name(path),
+        blocks.len(),
+        median(t_store),
+        median(t_id),
+        median(t_word),
+        median(t_free),
+        median(t_put),
+        sink
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut n = args.len();
@@ -1451,6 +2081,23 @@ fn main() {
         build(&args[2], reps);
         build_sorted(&args[2], reps);
         build_checked(&args[2], reps);
+    } else if n == 3 && args[1] == "profile" {
+        let mut i = 0;
+        while i < SYNTH.len() + REAL.len() {
+            let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
+            profile(&format!("{}/{}.bin", args[2], input), reps);
+            i += 1;
+        }
+    } else if n == 3 && args[1] == "wordbench" {
+        let mut i = 0;
+        while i < SYNTH.len() + REAL.len() {
+            let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
+            wordbench(&format!("{}/{}.bin", args[2], input), reps);
+            i += 1;
+        }
+    } else if n == 2 && args[1] == "copybench" {
+        copybench(reps);
+        copybench_runs(reps);
     } else if n == 2 && args[1] == "examples" {
         examples(1001);
     } else if n == 4 && args[1] == "run" {

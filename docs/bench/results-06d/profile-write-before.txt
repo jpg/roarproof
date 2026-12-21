@@ -1,0 +1,15 @@
+PROFILE sparse bitmaps 1 serialized_size_ns 177481 serialize_ns 7757874 array 65536 bytes 19976918 write_to_ns 7156011 bitset 0 bytes 0 write_to_ns 23 run 0 bytes 0 write_to_ns 22 sink 323825064
+PROFILE dense1 bitmaps 1 serialized_size_ns 408 serialize_ns 1779710 array 0 bytes 0 write_to_ns 22 bitset 256 bytes 2097152 write_to_ns 1775105 run 0 bytes 0 write_to_ns 23 sink 33570888
+PROFILE runs bitmaps 1 serialized_size_ns 629 serialize_ns 184619 array 0 bytes 0 write_to_ns 22 bitset 0 bytes 0 write_to_ns 23 run 1024 bytes 271392 write_to_ns 166381 sink 4408872
+PROFILE census-income bitmaps 200 serialized_size_ns 1667 serialize_ns 1576163 array 553 bytes 705556 write_to_ns 221526 bitset 180 bytes 1474560 write_to_ns 1258124 run 35 bytes 58938 write_to_ns 36810 sink 35887720
+PROFILE census-income_srt bitmaps 200 serialized_size_ns 1175 serialize_ns 258195 array 277 bytes 149670 write_to_ns 47459 bitset 3 bytes 24576 write_to_ns 20866 run 411 bytes 275298 write_to_ns 172488 sink 7244392
+PROFILE census1881 bitmaps 200 serialized_size_ns 2908 serialize_ns 649999 array 1332 bytes 1873438 write_to_ns 620310 bitset 0 bytes 0 write_to_ns 22 run 132 bytes 5696 write_to_ns 3165 sink 30170384
+PROFILE census1881_srt bitmaps 200 serialized_size_ns 2505 serialize_ns 110303 array 1061 bytes 49742 write_to_ns 17850 bitset 0 bytes 0 write_to_ns 22 run 1477 bytes 112442 write_to_ns 69716 sink 2771336
+PROFILE dimension_003 bitmaps 15482 serialized_size_ns 103958 serialize_ns 483676 array 5559 bytes 18524 write_to_ns 41699 bitset 0 bytes 0 write_to_ns 22 run 11146 bytes 67252 write_to_ns 56570 sink 2959128
+PROFILE dimension_008 bitmaps 5240 serialized_size_ns 32121 serialize_ns 180754 array 5860 bytes 13700 write_to_ns 17688 bitset 0 bytes 0 write_to_ns 22 run 3234 bytes 20268 write_to_ns 16719 sink 1225680
+PROFILE dimension_033 bitmaps 173 serialized_size_ns 2471 serialize_ns 61105 array 148 bytes 780 write_to_ns 608 bitset 0 bytes 0 write_to_ns 22 run 1620 bytes 57216 write_to_ns 37627 sink 1048272
+PROFILE uscensus2000 bitmaps 200 serialized_size_ns 2509 serialize_ns 25206 array 2219 bytes 11926 write_to_ns 8962 bitset 0 bytes 0 write_to_ns 23 run 2 bytes 20 write_to_ns 33 sink 347632
+PROFILE weather_sept_85 bitmaps 200 serialized_size_ns 6391 serialize_ns 5813107 array 2274 bytes 3976694 write_to_ns 1317455 bitset 561 bytes 4595712 write_to_ns 3952906 run 21 bytes 60006 write_to_ns 36778 sink 138315080
+PROFILE weather_sept_85_srt bitmaps 200 serialized_size_ns 3603 serialize_ns 415501 array 909 bytes 154176 write_to_ns 51827 bitset 0 bytes 0 write_to_ns 22 run 1259 bytes 512186 write_to_ns 312478 sink 10810712
+PROFILE wikileaks-noquotes bitmaps 200 serialized_size_ns 2789 serialize_ns 143208 array 199 bytes 12754 write_to_ns 4250 bitset 0 bytes 0 write_to_ns 23 run 1693 bytes 173770 write_to_ns 107741 sink 3115952
+PROFILE wikileaks-noquotes_srt bitmaps 200 serialized_size_ns 2390 serialize_ns 47099 array 177 bytes 18704 write_to_ns 6551 bitset 0 bytes 0 write_to_ns 23 run 1398 bytes 26404 write_to_ns 18413 sink 832272

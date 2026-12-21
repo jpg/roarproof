@@ -30,3 +30,7 @@ pub mod Serialize
 pub mod Reading
 pub mod InPlace
 pub mod View
+pub mod Kernels
+-- Task 06d
+pub mod Blocks
+pub mod BlockWords

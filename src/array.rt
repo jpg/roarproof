@@ -395,11 +395,7 @@ impl ArrayStore {
     pub fn write_to(&self, out: &mut Vec<u8>)
         ensures { out.new ≡ out.old ++ specs.container_bytes self.now }
     {
-        let mut i = 0;
-        while i < self.vals.len() {
-            crate::serial::put_u16(out, self.vals[i]);
-            i += 1;
-        }
+        crate::serial::put_values(out, &self.vals);
     }
 
     /// The same values as a bitset store, added one at a time.
