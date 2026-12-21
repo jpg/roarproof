@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use roarproof::bitmap::RoaringBitmap;
+use roarproof::view::View;
+
+#[unconfined]
+fn main() {
+    let design = RoaringBitmap::from_slice(&[7, 42, 65543]);
+    let paris = RoaringBitmap::from_slice(&[12, 42, 65543]);
+    let closed = RoaringBitmap::from_slice(&[65543]);
+
+    let open = design.and(&paris).andnot(&closed);
+    let bytes = open.serialize();
+
+    match View::new(&bytes) {
+        Some(view) => println!("{} open job, and 42 is one: {}", view.len(), view.contains(42)),
+        None => println!("not a valid bitmap file"),
+    }
+}

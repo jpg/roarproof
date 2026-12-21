@@ -2,7 +2,7 @@
 
 roarproof is a Roaring bitmap library written in Rattle, with machine-checked
 proofs that it behaves like a mathematical set of 32-bit integers. Read
-`README.md` for the goals and milestones.
+`README.md` for the goals and what is proved so far.
 
 ## Before you write any Rattle or AnTT
 
