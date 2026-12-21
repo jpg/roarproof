@@ -258,8 +258,6 @@ pub from Rattle.roarproof.crate.proofs.Expand use
     run-impl-RunStore-to_vec-loop-k-init, run-impl-RunStore-to_vec-cast-s-2,
     run-impl-RunStore-to_vec-loop-k-preserved, run-impl-RunStore-to_vec-loop-i-preserved,
     run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted,
-    bitset-impl-BitsetStore-to_vec-loop-b-init, bitset-impl-BitsetStore-to_vec-loop-b-preserved,
-    bitset-impl-BitsetStore-to_vec-loop-i-preserved, bitset-impl-BitsetStore-to_vec-returns,
     bitset-impl-BitsetStore-copy-loop-i-preserved, bitset-impl-BitsetStore-copy-invariant_of-result,
     bitset-impl-BitsetStore-copy-returns,
     run-impl-RunStore-copy-loop-i-preserved, run-impl-RunStore-copy-invariant_of-result,
@@ -405,6 +403,13 @@ pub from Rattle.roarproof.crate.proofs.Gallop use
 pub mod Unions
 pub from Rattle.roarproof.crate.proofs.Unions use
     array_kernels-or-walk-preserved, array_kernels-or-returns-clause-values, array_kernels-or-returns-clause-sorted
+
+-- Task 06g: what the other libraries do.
+pub mod Decode
+pub from Rattle.roarproof.crate.proofs.Decode use
+    bitset-impl-BitsetStore-to_vec-loop-w-init, bitset-impl-BitsetStore-to_vec-cast-base-2,
+    bitset-impl-BitsetStore-to_vec-loop-w-preserved, bitset-impl-BitsetStore-to_vec-loop-i-preserved,
+    bitset-impl-BitsetStore-to_vec-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

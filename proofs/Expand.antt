@@ -21,8 +21,6 @@ from Rattle.roarproof.crate.needs use
     bitset-impl-BitsetStore-copy-returns-goal,
     run-impl-RunStore-copy-loop-i-preserved-goal, run-impl-RunStore-copy-invariant_of-result-goal,
     run-impl-RunStore-copy-returns-goal,
-    bitset-impl-BitsetStore-to_vec-loop-b-init-goal, bitset-impl-BitsetStore-to_vec-loop-b-preserved-goal,
-    bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal, bitset-impl-BitsetStore-to_vec-returns-goal,
     run-impl-RunStore-to_vec-loop-k-init-goal, run-impl-RunStore-to_vec-cast-s-2-goal,
     run-impl-RunStore-to_vec-loop-k-preserved-goal, run-impl-RunStore-to_vec-loop-i-preserved-goal,
     run-impl-RunStore-to_vec-returns-goal, run-impl-RunStore-to_vec-returns-clause-sorted-goal
@@ -169,91 +167,3 @@ wv_out base w n even =
 pub wv_zero : (base n : ℕ) → word_values base 0 n ≡ []
 wv_zero base zero = refl
 wv_zero base (suc n) = wv_out base 0 n (λ h. absurd (omega only (h))) ∙ wv_zero (suc base) n
-
-bit_in : (out out2 T : List ℕ) (i b w v : ℕ) → b < 64 → w % 2 ≡ 1 → v ≡ 64 * i + b → out2 ≡ out ++ [ v ]
-    → out ++ word_values (64 * i + b) w (64 - b) ≡ T
-    → out2 ++ word_values (64 * i + (b + 1)) (w / 2) (64 - (b + 1)) ≡ T
-bit_in out out2 T i b w v lt odd hv hp inv =
-    let m = 64 - (b + 1) in
-    let base = 64 * i + b in
-    let R = word_values (64 * i + (b + 1)) (w / 2) m in
-    let e1 : 64 - b ≡ suc m = omega only (lt) in
-    let e2 : suc base ≡ 64 * i + (b + 1) = omega in
-    let a : word_values base w (64 - b) ≡ [ v ] ++ R =
-        ap (word_values base w) e1 ∙ wv_in base w m odd
-        ∙ ap (λ c. [ base ] ++ word_values c (w / 2) m) e2
-        ∙ ap (λ c. [ c ] ++ R) (sym hv) in
-    ap (λ l. l ++ R) hp ∙ append_assoc out [ v ] R ∙ ap (λ l. out ++ l) (sym a) ∙ inv
-
-bit_out : (out out2 T : List ℕ) (i b w : ℕ) → b < 64 → w % 2 ≢ 1 → out2 ≡ out
-    → out ++ word_values (64 * i + b) w (64 - b) ≡ T
-    → out2 ++ word_values (64 * i + (b + 1)) (w / 2) (64 - (b + 1)) ≡ T
-bit_out out out2 T i b w lt even hp inv =
-    let m = 64 - (b + 1) in
-    let base = 64 * i + b in
-    let R = word_values (64 * i + (b + 1)) (w / 2) m in
-    let e1 : 64 - b ≡ suc m = omega only (lt) in
-    let e2 : suc base ≡ 64 * i + (b + 1) = omega in
-    let a : word_values base w (64 - b) ≡ R =
-        ap (word_values base w) e1 ∙ wv_out base w m even ∙ ap (λ c. word_values c (w / 2) m) e2 in
-    ap (λ l. l ++ R) hp ∙ ap (λ l. out ++ l) (sym a) ∙ inv
-
-pub bitset-impl-BitsetStore-to_vec-loop-b-init {𝓁} : bitset-impl-BitsetStore-to_vec-loop-b-init-goal {𝓁}
-bitset-impl-BitsetStore-to_vec-loop-b-init known =
-    let ws = known.fields_of-self.words in
-    let i = known.loop-i.i in
-    let w = known.element-value.value in
-    let found : get_elem? ws i ≡ Some w = grind only (known.element-value.is, known.deref-w.ensures.value) in
-    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
-    let lt : length (take i ws) ≡ i = length-take_of_le i ws (omega only (shape, known.loop-i-test.is)) in
-    let base : 0 + 64 * length (take i ws) ≡ 64 * i + 0 = omega only (lt) in
-    let sixty : 64 ≡ 64 - 0 = omega in
-    (omega,
-     ap (λ l. l ++ word_values (64 * i + 0) w (64 - 0)) known.loop-i.invariant.1
-     ∙ ap (λ c. words_values 0 (take i ws) ++ word_values c w (64 - 0)) (sym base)
-     ∙ ap (λ n. words_values 0 (take i ws) ++ word_values (0 + 64 * length (take i ws)) w n) (sym sixty)
-     ∙ sym (words_snoc 0 (take i ws) w)
-     ∙ ap (words_values 0) (sym (take_next ws i found)))
-
-pub bitset-impl-BitsetStore-to_vec-loop-b-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-b-preserved-goal {𝓁}
-bitset-impl-BitsetStore-to_vec-loop-b-preserved known =
-    let inv = known.loop-b.invariant in
-    let i = known.loop-i.i in
-    let b = known.loop-b.b in
-    let w = known.loop-b.w in
-    let lt : b < 64 = known.if-b-lt64.is in
-    let T = words_values 0 (take (i + 1) known.fields_of-self.words) in
-    rw (known.b.is, known.w.is)
-      (omega only (lt),
-       elim known.if-w-eq1.branch [
-         inl way ↦
-           bit_in known.loop-b.out known.if-w-eq1.out T i b w (i * 64 + b) lt way.if-w-eq1.is (omega)
-             (way.out-is ∙ way.push.ensures.value) inv.1
-       | inr way ↦ bit_out known.loop-b.out known.if-w-eq1.out T i b w lt way.if-w-eq1.is way.out-is inv.1
-       ])
-
-pub bitset-impl-BitsetStore-to_vec-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-to_vec-loop-i-preserved-goal {𝓁}
-bitset-impl-BitsetStore-to_vec-loop-i-preserved known =
-    let ws = known.fields_of-self.words in
-    let inv = known.loop-b.invariant in
-    let i = known.loop-i.i in
-    let b = known.loop-b.b in
-    let w = known.loop-b.w in
-    let out = known.loop-b.out in
-    let rest : word_values (64 * i + b) w (64 - b) ≡ [] = elim known.not-then-b-lt64.branch [
-        inl way ↦
-          let e : 64 - b ≡ 0 = omega only (way.if-b-lt64.is, inv.0) in
-          ap (word_values (64 * i + b) w) e
-      | inr way ↦ ap (λ x. word_values (64 * i + b) x (64 - b)) way.if-w-ne0.is ∙ wv_zero (64 * i + b) (64 - b)
-      ] in
-    rw known.i.is
-      (omega only (known.loop-i-test.is),
-       sym (append-nil out) ∙ ap (λ l. out ++ l) (sym rest) ∙ inv.1)
-
-pub bitset-impl-BitsetStore-to_vec-returns {𝓁} : bitset-impl-BitsetStore-to_vec-returns-goal {𝓁}
-bitset-impl-BitsetStore-to_vec-returns known =
-    let ws = known.fields_of-self.words in
-    let shape : length ws ≡ 1024 = known.invariant_of-self.shape in
-    let ta : take known.loop-i.i ws ≡ ws =
-        take_of_length-le ws (omega only (shape, known.loop-i-test.is, known.loop-i.invariant.0)) in
-    known.loop-i.invariant.1 ∙ ap (words_values 0) ta ∙ sym (ap values known.fields_of-self.is)

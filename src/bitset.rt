@@ -207,25 +207,29 @@ impl BitsetStore {
         crate::serial::put_words(out, &self.words);
     }
 
-    /// The values, in order, word by word: each word is halved until no set
-    /// bit is left, so an empty word costs one test.
+    /// The values, in order, word by word and in each word by its set bits,
+    /// one step a value: the lowest set bit is `trailing_zeros`, and
+    /// `w & (w - 1)` clears it, so the next step waits only on that one
+    /// instruction. An empty word costs one test. The output is reserved at
+    /// its final size (the count) first. All three libraries decode this way
+    /// (CRoaring's `bitset_extract_setbits`, roaring-rs, Roaring for Go);
+    /// this is the technique, not their text.
     pub(crate) fn to_vec(&self) -> Vec<u16>
         ensures { result ≡ specs.values self.now }
         ensures sorted { specs.Ascending result }
     {
         let mut out = Vec::new();
+        out.reserve_exact(self.count as usize);
         // Reading a field lets the proof see the store's invariant.
         let _ = self.words.len();
         let mut i: usize = 0;
         while i < 1024 {
             let mut w = self.words[i];
-            let mut b: u32 = 0;
-            while b < 64 && w != 0 {
-                if w % 2 == 1 {
-                    out.push((i as u32 * 64 + b) as u16);
-                }
-                w = w / 2;
-                b += 1;
+            let base = i as u32 * 64;
+            while w != 0 {
+                let t = w.trailing_zeros();
+                out.push((base + t) as u16);
+                w = w & (w - 1);
             }
             i += 1;
         }

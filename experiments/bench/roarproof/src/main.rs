@@ -426,6 +426,177 @@ fn profile_pairs(path: &str, reps: usize) {
     println!("PAIRS {} {} matched of {} bitmap pairs", name, pairs.len(), b.len() - 1);
 }
 
+/// Task 06g: decoders of 1,024 words, to compare loop shapes before proving
+/// one (unproved, in the Rust dialect). 0: shift past the lowest bit; 1:
+/// clear it (`w & (w - 1)`); 2: clear it, writing into a buffer by index.
+fn decode_proto(words: &[u64], shape: usize, out: &mut Vec<u16>) {
+    out.clear();
+    let mut i = 0;
+    if shape == 2 {
+        out.resize(65536, 0);
+        let mut n = 0;
+        while i < 1024 {
+            let mut w = words[i];
+            while w != 0 {
+                out[n] = (i as u32 * 64 + w.trailing_zeros()) as u16;
+                n += 1;
+                w = w & (w - 1);
+            }
+            i += 1;
+        }
+        out.truncate(n);
+        return;
+    }
+    while i < 1024 {
+        let mut w = words[i];
+        if shape == 0 {
+            let mut base = i as u32 * 64;
+            while w != 0 {
+                let t = w.trailing_zeros();
+                out.push((base + t) as u16);
+                w = (w >> t) >> 1;
+                base += t + 1;
+            }
+        } else {
+            while w != 0 {
+                out.push((i as u32 * 64 + w.trailing_zeros()) as u16);
+                w = w & (w - 1);
+            }
+        }
+        i += 1;
+    }
+}
+
+/// `decodebench SET...`: each decoder on the words of every bitset x bitset
+/// `and` of the successive pairs, ns per value.
+fn decodebench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut inputs: Vec<Vec<u64>> = Vec::new();
+    let mut s = 0;
+    while s + 1 < sets.len() {
+        // Words of each key of both bitmaps, then AND per key.
+        let (a, b) = (&sets[s], &sets[s + 1]);
+        let mut wa: Vec<(u16, Vec<u64>, usize)> = Vec::new();
+        let mut i = 0;
+        while i < a.len() {
+            let k = (a[i] >> 16) as u16;
+            let mut w = vec![0u64; 1024];
+            let mut c = 0;
+            while i < a.len() && (a[i] >> 16) as u16 == k {
+                let l = (a[i] & 0xffff) as usize;
+                w[l / 64] |= 1u64 << (l % 64);
+                c += 1;
+                i += 1;
+            }
+            wa.push((k, w, c));
+        }
+        let mut j = 0;
+        while j < b.len() {
+            let k = (b[j] >> 16) as u16;
+            let mut w = vec![0u64; 1024];
+            let mut c = 0;
+            while j < b.len() && (b[j] >> 16) as u16 == k {
+                let l = (b[j] & 0xffff) as usize;
+                w[l / 64] |= 1u64 << (l % 64);
+                c += 1;
+                j += 1;
+            }
+            let mut p = 0;
+            while p < wa.len() {
+                if wa[p].0 == k && wa[p].2 > 4096 && c > 4096 {
+                    let mut x = vec![0u64; 1024];
+                    let mut q = 0;
+                    while q < 1024 {
+                        x[q] = wa[p].1[q] & w[q];
+                        q += 1;
+                    }
+                    inputs.push(x);
+                }
+                p += 1;
+            }
+        }
+        s += 1;
+    }
+    // Only the results of at most 4,096 values: those that are decoded.
+    let mut kept: Vec<Vec<u64>> = Vec::new();
+    let mut k = 0;
+    while k < inputs.len() {
+        let mut c = 0;
+        let mut q = 0;
+        while q < 1024 {
+            c += inputs[k][q].count_ones();
+            q += 1;
+        }
+        if c <= 4096 {
+            kept.push(inputs[k].clone());
+        }
+        k += 1;
+    }
+    let inputs = kept;
+    let mut out: Vec<u16> = Vec::new();
+    let mut shape = 0;
+    while shape < 3 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut total: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut k = 0;
+            while k < inputs.len() {
+                decode_proto(&inputs[k], shape, &mut out);
+                c += out.len() as u64;
+                k += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            total = c;
+            r += 1;
+        }
+        t.sort();
+        let med = t[t.len() / 2];
+        println!("DECODE {} shape {} {} words-sets {} values {:.2} ns/value", base_name(path), shape, inputs.len(), total, med as f64 / total.max(1) as f64);
+        shape += 1;
+    }
+    // The library's own decoder on the same words, through a bitset store.
+    let mut stores: Vec<roarproof::bitset::BitsetStore> = Vec::new();
+    let mut k = 0;
+    while k < inputs.len() {
+        let mut bs = roarproof::bitset::BitsetStore::new();
+        let mut q = 0;
+        while q < 65536 {
+            if inputs[k][q / 64] >> (q % 64) & 1 == 1 {
+                bs.insert(q as u16);
+            }
+            q += 1;
+        }
+        stores.push(bs);
+        k += 1;
+    }
+    let mut t: Vec<u64> = Vec::new();
+    let mut total: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut c: u64 = 0;
+        let mut k = 0;
+        while k < stores.len() {
+            c += stores[k].to_array().len() as u64;
+            k += 1;
+        }
+        let dt = nanos(&t0);
+        if r > 0 {
+            t.push(dt);
+        }
+        total = c;
+        r += 1;
+    }
+    t.sort();
+    println!("DECODE {} library to_array {} values {:.2} ns/value", base_name(path), total, t[t.len() / 2] as f64 / total.max(1) as f64);
+}
+
 /// A container's kind as the harness can see it: 0 array, 1 bitset, 2 runs.
 fn kind_of(c: &roarproof::container::Container) -> usize {
     if c.is_run() {
@@ -2283,6 +2454,12 @@ fn main() {
         let mut i = 2;
         while i < n {
             profile_pairs(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "decodebench" {
+        let mut i = 2;
+        while i < n {
+            decodebench(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "profile-ops" {
