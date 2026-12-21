@@ -311,3 +311,51 @@ and the reason for each:
 4. Expose `encode_sorted`'s passes to the harness (or time them inside
    encoder.rt) and profile dimension_003/008 before changing anything.
 5. Exact container readers, so `View::to_bitmap` can skip its checks.
+
+## Review notes (added at review, 2026-12-21)
+
+The review merged this branch with `main`, so with task 06f, and changed two
+things.
+
+- **`BitsetStore::to_vec` is task 06f's, not this task's.** Both tasks had
+  rewritten it to go by set bits, and on set operations the two are equally fast
+  (1.003). But with this task's version, `encode_sorted` took 1.08 times as long
+  on average, and up to 1.44 times on run-heavy sets (census-income_srt,
+  dimension_033, weather_sept_85_srt), in every round and in two builds. The
+  encoder doesn't call `to_vec` and didn't change, so the likely cause is where
+  the compiler places its loop. With 06f's version it takes 1.00 times what it
+  did. `proofs/Decode.antt` went with the version it proved.
+- **The load timing now counts freeing.** Ours kept every bitmap and freed them
+  after the clock stopped, while the C and Rust harnesses free each one inside
+  the pass. The loading table above is from before that change.
+
+What the review checked:
+
+- **Verdict, independently:** a fresh clone of `2938872`, with no disk cache,
+  `bazel build --define checked=off //...`: exit 0 in 5 min 12 s. Then
+  `//:roarproof.avx512`, also with `checked=off`: exit 0.
+- **Planted bugs:** all refused.
+  - `advance` stepping over a key equal to the one it looks for;
+  - the run flag never set in `size_and_runs`;
+  - `read_u32s` checking for half the bytes it reads;
+  - `read_pairs` reading a run's start as its length;
+  - `View::contains` missing the last value of a run;
+  - `View::len` counting one value too few in each container;
+  - `View::max` using 65,535 for 65,536;
+  - `to_vec` moving one bit too few after each value.
+- **Contracts:** the 135 public functions of `main` are unchanged, and 11 are new.
+- **Side by side, pinned** (`docs/bench/results-06g/review/`, `main` with and
+  without this task, three rounds each): the 60 real-data operations take 0.89
+  times what they did, and dense, writing and building are unchanged (1.00, 1.01
+  and 1.00). 4,050 result checks, 0 mismatches. Seven comparisons are slower in
+  every round by more than 5%, the most 1.13 times: `and_count` on dimension_003
+  and dimension_033, where galloping costs more than it saves.
+- **The overall number:** 0.76 times the fastest rival's time (geometric mean over
+  100 comparisons), from 0.81, with 59 wins, from 55. Real data is at 0.90, ahead
+  of the fastest library on average for the first time. Against CRoaring alone,
+  each build at its fastest: 1.4 times as fast on average.
+- **Loading, with freeing counted** (`load-*.txt` there, two runs each):
+  `deserialize` takes 0.86 times what the fastest library's checked load does
+  (geometric mean over 15 inputs), and is the fastest on 11. It trails on
+  wikileaks-noquotes_srt (1.10), dimension_003 (1.09), wikileaks-noquotes (1.06)
+  and dense1 (1.03).

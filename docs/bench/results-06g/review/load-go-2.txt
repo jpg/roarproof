@@ -1,0 +1,15 @@
+LOAD go census-income.blobs 200 2246711 539287 sink 0
+LOAD go census-income_srt.blobs 200 455805 535798 sink 0
+LOAD go census1881.blobs 200 1891964 577589 sink 0
+LOAD go census1881_srt.blobs 200 184033 339593 sink 0
+LOAD go dense1.blobs 1 2099208 242358 sink 0
+LOAD go dimension_003.blobs 15482 268633 2853914 sink 0
+LOAD go dimension_008.blobs 5240 114002 1161862 sink 0
+LOAD go dimension_033.blobs 173 72865 246746 sink 0
+LOAD go runs.blobs 1 279716 448965 sink 0
+LOAD go sparse.blobs 1 20501214 9630047 sink 0
+LOAD go uscensus2000.blobs 200 31308 153210 sink 0
+LOAD go weather_sept_85.blobs 200 8656773 1713018 sink 0
+LOAD go weather_sept_85_srt.blobs 200 684777 979282 sink 0
+LOAD go wikileaks-noquotes.blobs 200 202770 426994 sink 0
+LOAD go wikileaks-noquotes_srt.blobs 200 58726 191935 sink 0

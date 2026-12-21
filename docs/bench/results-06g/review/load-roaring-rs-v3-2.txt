@@ -1,0 +1,16 @@
+roaring-rs-v3: fearless_simd Level::new() = Avx512(Avx512 { _private: () })
+LOAD roaring-rs-v3 census-income.blobs 200 2246711 417855 sink 0
+LOAD roaring-rs-v3 census-income_srt.blobs 200 455805 171801 sink 0
+LOAD roaring-rs-v3 census1881.blobs 200 1891964 828208 sink 0
+LOAD roaring-rs-v3 census1881_srt.blobs 200 184033 157822 sink 0
+LOAD roaring-rs-v3 dense1.blobs 1 2099208 186059 sink 0
+LOAD roaring-rs-v3 dimension_003.blobs 15482 268633 1145460 sink 0
+LOAD roaring-rs-v3 dimension_008.blobs 5240 114002 496198 sink 0
+LOAD roaring-rs-v3 dimension_033.blobs 173 72865 109388 sink 0
+LOAD roaring-rs-v3 runs.blobs 1 279716 107836 sink 0
+LOAD roaring-rs-v3 sparse.blobs 1 20501214 17798390 sink 0
+LOAD roaring-rs-v3 uscensus2000.blobs 200 31308 101939 sink 0
+LOAD roaring-rs-v3 weather_sept_85.blobs 200 8656773 1977022 sink 0
+LOAD roaring-rs-v3 weather_sept_85_srt.blobs 200 684777 316342 sink 0
+LOAD roaring-rs-v3 wikileaks-noquotes.blobs 200 202770 136031 sink 0
+LOAD roaring-rs-v3 wikileaks-noquotes_srt.blobs 200 58726 73085 sink 0

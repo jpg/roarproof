@@ -1,0 +1,16 @@
+croaring-avx2: croaring_hardware_support() = 1 (1 AVX2, 2 AVX-512, 3 both)
+LOAD croaring-avx2 census-income 200 2246711 409215 sink 6144
+LOAD croaring-avx2 census-income_srt 200 455805 144941 sink 5528
+LOAD croaring-avx2 census1881 200 1891964 846575 sink 11712
+LOAD croaring-avx2 census1881_srt 200 184033 164376 sink 20304
+LOAD croaring-avx2 dense1 1 2099208 207471 sink 2048
+LOAD croaring-avx2 dimension_003 15482 268633 1093942 sink 133640
+LOAD croaring-avx2 dimension_008 5240 114002 483617 sink 72752
+LOAD croaring-avx2 dimension_033 173 72865 121953 sink 14144
+LOAD croaring-avx2 runs 1 279716 132511 sink 8192
+LOAD croaring-avx2 sparse 1 20501214 12986795 sink 524288
+LOAD croaring-avx2 uscensus2000 200 31308 107947 sink 17768
+LOAD croaring-avx2 weather_sept_85 200 8656773 1796747 sink 22848
+LOAD croaring-avx2 weather_sept_85_srt 200 684777 285424 sink 17344
+LOAD croaring-avx2 wikileaks-noquotes 200 202770 146475 sink 15136
+LOAD croaring-avx2 wikileaks-noquotes_srt 200 58726 106319 sink 12600
