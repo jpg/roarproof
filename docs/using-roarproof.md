@@ -196,8 +196,7 @@ roarproof/    this repository
 your-project/
 ```
 
-[indexproof](https://github.com/jpg/indexproof) is set up like this. In your
-`MODULE.bazel`:
+In your `MODULE.bazel`:
 
 ```starlark
 bazel_dep(name = "rattle")

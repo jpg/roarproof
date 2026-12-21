@@ -107,7 +107,7 @@ runs by word, `popcount(w & !(w << 1 | carry))`. It isn't in the race (only
 
 Nobody will use a bitmap library without loading files, and our 100
 comparisons don't include it. There is a caller already:
-[indexproof](https://github.com/jpg/indexproof), a verified inverted index whose
+indexproof, a verified inverted index whose
 file holds one portable bitmap per term. It opens a file with
 `RoaringBitmap::deserialize` and `roarproof::serial`'s `read_u64s` and
 `read_u32s`, and saves with `serialize`, `put_u32` and `put_u64`. So make these

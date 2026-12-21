@@ -145,10 +145,6 @@ For the job board, the first of those gives us this rule:
 id is in the result  ⇔  id is in design AND in Paris AND absent from closed
 ```
 
-[indexproof](https://github.com/jpg/indexproof) takes it further. It's a search
-index built on roarproof, with a proof that searching the saved and reopened
-index gives exactly the IDs that a scan of the original terms gives.
-
 ## We tried to break it
 
 **We planted bugs.** An array may hold 4,096 values. We changed one `<` to `<=`,
