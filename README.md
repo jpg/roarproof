@@ -427,11 +427,11 @@ design's, and the proofs cost no speed overall.
 6. **Speed:** SIMD and verified `asm fn` kernels, CRoaring comparisons,
    benchmarks. *In progress:* [benchmarks](docs/tasks/06a-benchmarks.md),
    [the direct encoder](docs/tasks/06b-direct-encoder.md),
-   [dense kernels](docs/tasks/06c-dense-kernels.md) and
-   [block writes](docs/tasks/06d-writing.md) are done. Under way, side by side:
-   [array kernels](docs/tasks/06e-array-kernels.md), and
-   [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md). Then
-   [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md), and
+   [dense kernels](docs/tasks/06c-dense-kernels.md),
+   [block writes](docs/tasks/06d-writing.md) and
+   [array kernels](docs/tasks/06e-array-kernels.md) are done. Under way, side by
+   side: [runs and mixed pairs](docs/tasks/06f-run-and-mixed-kernels.md), and
+   [techniques the other libraries use](docs/tasks/06g-borrowed-ideas.md). Then
    [the final measurement](docs/tasks/06h-final-measurement.md).
 
 ## Layout
