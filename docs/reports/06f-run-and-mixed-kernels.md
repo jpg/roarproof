@@ -337,3 +337,36 @@ Several proofs passed on the first run: RunAndnot (535 lines), the 10a
 3. **Then** AR/RA `or` and `xor` on weather_sept_85: 175/108 and 250/75 µs.
    These merge values because the runs don't pay. Try CRoaring's rule for
    small arrays and an `or` that keeps runs.
+
+## Review notes (added at review, 2026-12-21)
+
+The review built this branch merged with `main`, so with tasks 06d and 06e.
+
+- **Verdict, independently:** a fresh clone of `77471c5`, with no disk cache,
+  `bazel build --define checked=off //...`: exit 0 in 5 min 8 s. Then
+  `//:roarproof.avx512`, also with `checked=off`: exit 0.
+- **Planted bugs:** all refused.
+  - `andnot_runs` leaving `x` at the start of the run that cut it, not its end;
+  - `flip_into` setting bits rather than flipping them;
+  - `and_bits` returning its output uncut;
+  - `to_vec` moving one bit too few after each value;
+  - `Container::xor` calling `or_into` for an array with a bitset.
+- **Contracts:** the 132 public functions of `main` are unchanged.
+- **Side by side, pinned** (`docs/bench/results-06f/review/`, `main` with and
+  without this task, three rounds each): the 60 real-data operations take 0.72
+  times what they did, and nothing else changed. 4,050 result checks, 0
+  mismatches. One comparison is slower in every round by more than 5%: the
+  count on wikileaks-noquotes_srt, 1.09 times.
+- **With 06e's array kernels, the two add up.** Against the fastest library, real
+  data goes from 1.42 to 1.01. On the target sets:
+
+  | set | and | and_count | or | xor | andnot |
+  |---|---|---|---|---|---|
+  | census-income | 1.88 | 1.44 | 2.65 | 1.94 | 1.66 |
+  | weather_sept_85 | 1.74 | 1.53 | 3.13 | 2.29 | 1.55 |
+
+  So the 1.5 target is met on one of the ten and nearly on three. `or` and
+  `xor` of two arrays are the largest part of what is left.
+- **The overall number:** 0.80 times the fastest rival's time (geometric mean over
+  100 comparisons), from 0.98, with 55 wins, from 50. Against CRoaring alone,
+  each build at its fastest: 1.3 times as fast on average.
