@@ -72,7 +72,8 @@ from Rattle.roarproof.specs.Format use container_bytes
 from Rattle.roarproof.specs.Containers use run
 -- Task 06e: the array kernels (src/array_kernels.rt).
 from Rattle.roarproof.crate.given use
-    array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given
+    array_kernels-tail_hits-given, array_kernels-block_mask-given, array_kernels-and_len-given,
+    array_kernels-and-given, array_kernels-andnot-given
 from native.Bits use test_bit
 from native.List use get_or
 
@@ -849,4 +850,41 @@ array_kernels-and_len = record {
       × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
       × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
       × (now.count + length (and (drop (now.i + now.k) now.a.now) now.b.now) ≡ length (and now.a.now now.b.now));
+}
+
+-- The intersection and the difference: what is out, followed by the
+-- operation on the rest of `a` and all of `b` (in the blocks), or on the rest
+-- of both (in the scalar merge that finishes).
+abbrev pub array_kernels-and {𝓁} : array_kernels-and-given {𝓁, _}
+array_kernels-and = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.out ++ and (drop now.i now.a.now) now.b.now ≡ and now.a.now now.b.now);
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.out ++ and (drop (now.i + now.k) now.a.now) now.b.now ≡ and now.a.now now.b.now);
+  rest = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ and (drop now.i now.a.now) (drop now.j now.b.now) ≡ and now.a.now now.b.now);
+}
+
+abbrev pub array_kernels-andnot {𝓁} : array_kernels-andnot-given {𝓁, _}
+array_kernels-andnot = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((now.i < length now.a.now) → All (λ y. y < get_or now.a.now now.i 0) (take now.j now.b.now))
+      × (now.out ++ andnot (drop now.i now.a.now) now.b.now ≡ andnot now.a.now now.b.now);
+  lanes = λ now. (now.k ≤ 8) × (now.i + 8 ≤ length now.a.now) × (now.j + 8 ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × ((k : ℕ) → k < 8 → test_bit now.mask k ≡ contains now.b.now (get_or now.a.now (now.i + k) 0))
+      × (now.j ≤ now.next) × (now.next ≤ length now.b.now)
+      × All (λ y. y ≤ get_or now.a.now (now.i + 7) 0) (take now.next now.b.now)
+      × (now.out ++ andnot (drop (now.i + now.k) now.a.now) now.b.now ≡ andnot now.a.now now.b.now);
+  rest = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
+      × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
+      × (now.out ++ andnot (drop now.i now.a.now) (drop now.j now.b.now) ≡ andnot now.a.now now.b.now);
 }

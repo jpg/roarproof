@@ -19,11 +19,23 @@ from Rattle.roarproof.crate.needs use
     array_kernels-block_mask-returns-then-p-m-clause-next-goal, array_kernels-block_mask-scan-preserved-goal,
     array_kernels-and_len-lanes-preserved-goal, array_kernels-and_len-loop-i-preserved-goal,
     array_kernels-and_len-and_len-requires-goal, array_kernels-and_len-overflow_add-result-goal,
-    array_kernels-and_len-returns-goal
+    array_kernels-and_len-returns-goal,
+    array_kernels-and-lanes-preserved-goal, array_kernels-and-loop-i-preserved-goal,
+    array_kernels-and-rest-preserved-goal,
+    array_kernels-andnot-lanes-preserved-goal, array_kernels-andnot-loop-i-preserved-goal,
+    array_kernels-andnot-returns-clause-values-goal,
+    array_kernels-and-rest-init-goal, array_kernels-and-returns-clause-values-goal,
+    array_kernels-and-returns-clause-sorted-goal,
+    array_kernels-andnot-rest-init-goal, array_kernels-andnot-rest-preserved-goal,
+    array_kernels-andnot-returns-clause-sorted-goal
 from RattleGenerated.Prelude use bit_and, ◌^◌, ◌/◌
+from std.List use append-nil, append_assoc
+from Rattle.roarproof.specs.Lemmas.Merge use asc_and, asc_andnot, andnot_nil
+from Rattle.roarproof.specs.Lemmas.MergeAt use
+    at_end, and_done_at, and_eq_at, and_gt_at, and_lt_at, andnot_eq_at, andnot_gt_at, andnot_lt_at
 from native.Bits use bit_and-one, test_bit-zero, test_bit_def
 from native.Decide use dec_lt
-from native.List use drop_of_length-le, length-drop
+from native.List use drop_of_length-le, length-drop, drop-take
 from Rattle.roarproof.specs.Lemmas.Merge use ascending_drop
 from Rattle.roarproof.crate.proofs.AndLen use length_filter
 from Rattle.roarproof.specs.Model use All, Ascending, and, andnot, contains, filter
@@ -505,3 +517,339 @@ array_kernels-and_len-returns known =
     let db : known.index-2.result.now ≡ drop known.loop-i.j b = grind (known.index-2.ensures.value) in
     let skip = and_rest a b known.loop-i.i known.loop-i.j known.requires.0 inv.5 in
     rw (known.and_len.ensures.value, da, db, ← skip) inv.6
+
+-- ---- and, andnot
+
+-- The code's bit test, as the mask's bit.
+pub bit_set : (m k : ℕ) → ¬ (bit_and (m / 2 ^ k) 1 ≡ 0) → test_bit m k ≡ true
+bit_set m k ne = go (test_bit m k) refl
+  where
+    go : (c : Bool) → test_bit m k ≡ c → test_bit m k ≡ true
+    go true e = e
+    go false e = absurd (ne (lane_bit m k ∙ ap (λ c. cond c 1 0) e))
+
+pub bit_clear : (m k : ℕ) → bit_and (m / 2 ^ k) 1 ≡ 0 → test_bit m k ≡ false
+bit_clear m k z = go (test_bit m k) refl
+  where
+    go : (c : Bool) → test_bit m k ≡ c → test_bit m k ≡ false
+    go false e = e
+    go true e = absurd (omega only (sym (lane_bit m k ∙ ap (λ c. cond c 1 0) e) ∙ z))
+
+pub andnot_cons_keep : (b r : List ℕ) (v : ℕ) → contains b v ≡ false → andnot (v ∷ r) b ≡ v ∷ andnot r b
+andnot_cons_keep b r v e = rw e refl
+
+pub andnot_cons_skip : (b r : List ℕ) (v : ℕ) → contains b v ≡ true → andnot (v ∷ r) b ≡ andnot r b
+andnot_cons_skip b r v e = rw e refl
+
+-- One lane of a block: pushed, or not.
+pub out_keep : (out r rest l : List ℕ) (v : ℕ) → r ≡ v ∷ rest → out ++ r ≡ l → (out ++ [ v ]) ++ rest ≡ l
+out_keep out r rest l v step inv = append_assoc out [ v ] rest ∙ ap (λ t. out ++ t) (sym step) ∙ inv
+
+pub out_skip : (out r rest l : List ℕ) → r ≡ rest → out ++ r ≡ l → out ++ rest ≡ l
+out_skip out r rest l step inv = ap (λ t. out ++ t) (sym step) ∙ inv
+
+pub out_end : (out r l : List ℕ) → r ≡ [] → out ++ r ≡ l → out ≡ l
+out_end out r l done inv = sym (append-nil out) ∙ ap (λ t. out ++ t) (sym done) ∙ inv
+
+-- A block of `a` that `b` misses entirely goes out whole.
+pub keep_none : (a b : List ℕ) (s d : ℕ) → s + d ≤ length a
+    → ((t : ℕ) → s ≤ t → t < s + d → contains b (get_or a t 0) ≡ false)
+    → andnot (drop s a) b ≡ take d (drop s a) ++ andnot (drop (s + d) a) b
+keep_none a b s zero le h =
+    let e : s ≡ s + zero = omega in
+    ap (λ q. andnot (drop q a) b) e
+keep_none a b s (suc d) le h =
+    let found = get_elem?-eq-get_or a 0 {n = s} (omega only (le)) in
+    let miss = h s (omega) (omega) in
+    let ih = keep_none a b (s + 1) d (omega only (le)) (λ t lo hi. h t (omega only (lo)) (omega only (hi))) in
+    let e : s + 1 + d ≡ s + suc d = omega in
+    let dn = drop_next a s found in
+    rw (dn, andnot_cons_keep b (drop (s + 1) a) (get_or a s 0) miss, ih)
+      (ap (λ q. get_or a s 0 ∷ (take d (drop (s + 1) a) ++ andnot (drop q a) b)) e)
+
+pub andnot_skip : (s b : List ℕ) (j w : ℕ) → All (λ x. w ≤ x) s → All (λ y. y < w) (take j b)
+    → andnot s b ≡ andnot s (drop j b)
+andnot_skip [] b j w hs hb = refl
+andnot_skip (x ∷ s) b j w hs hb =
+    let same : contains b x ≡ contains (drop j b) x =
+        ap (λ l. contains l x) (sym (take-append-drop j b))
+        ∙ contains_append (take j b) (drop j b) x
+        ∙ ap (λ c. c || contains (drop j b) x) (below_absent (take j b) w x hb hs.0) in
+    let ih = andnot_skip s b j w hs.1 hb in
+    rw (same, ih) refl
+
+pub andnot_rest : (a b : List ℕ) (i j : ℕ) → Ascending a
+    → ((i < length a) → All (λ y. y < get_or a i 0) (take j b))
+    → andnot (drop i a) b ≡ andnot (drop i a) (drop j b)
+andnot_rest a b i j h before =
+    let cases : (i < length a) ⊎ (length a ≤ i) = omega in
+    go cases
+  where
+    go : (i < length a) ⊎ (length a ≤ i) → andnot (drop i a) b ≡ andnot (drop i a) (drop j b)
+    go (inl lt) = andnot_skip (drop i a) b j (get_or a i 0) (from_i a i h lt) (before lt)
+    go (inr ge) = rw (drop_of_length-le a {i = i} ge) refl
+
+-- The next block of `a` may start at `next` in `b`.
+pub before_next : (a b : List ℕ) (i next : ℕ) → Ascending a
+    → All (λ y. y ≤ get_or a (i + 7) 0) (take next b)
+    → (i + 8 < length a) → All (λ y. y < get_or a (i + 8) 0) (take next b)
+before_next a b i next h up lt =
+    let step : get_or a (i + 7) 0 < get_or a (i + 8) 0 = asc_get_lt a (i + 7) (i + 8) h (omega) lt in
+    all_mono (λ y. y ≤ get_or a (i + 7) 0) (λ y. y < get_or a (i + 8) 0) (λ y le. omega only (le, step))
+      (take next b) up
+
+pub array_kernels-and-lanes-preserved {𝓁} : array_kernels-and-lanes-preserved-goal {𝓁}
+array_kernels-and-lanes-preserved known =
+    let inv = known.lanes.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.lanes.k in
+    let mask = known.block_mask-mask.result.0 in
+    let below : k < 8 = known.lanes-test.is in
+    let v = get_or a (i + k) 0 in
+    let found = get_elem?-eq-get_or a 0 {n = i + k} (omega only (inv.1, below)) in
+    let e1 : i + k + 1 ≡ i + known.k.result = grind only (known.k.is) in
+    let dn : drop (i + k) a ≡ v ∷ drop (i + known.k.result) a =
+        drop_next a (i + k) found ∙ ap (λ q. v ∷ drop q a) e1 in
+    let bt = inv.5 k below in
+    let eq : known.if-mask-ne0-then-mask-ne0.out ++ and (drop (i + known.k.result) a) b ≡ and a b =
+        elim known.if-mask-ne0-then-mask-ne0.branch [
+          inl way ↦
+            let hit : contains b v ≡ true = sym bt ∙ bit_set mask k way.if-mask-ne0-then-mask-ne0.is in
+            let same : way.element-a.value ≡ v = grind only (way.element-a.is, found) in
+            rw (way.out-is, way.push.ensures.value, same)
+              (out_keep known.lanes.out _ _ _ v
+                 (ap (λ l. and l b) dn ∙ and_cons_true b (drop (i + known.k.result) a) v hit) inv.9)
+        | inr way ↦
+            let miss : contains b v ≡ false = sym bt ∙ bit_clear mask k way.if-mask-ne0-then-mask-ne0.is in
+            rw (way.out-is)
+              (out_skip known.lanes.out _ _ _
+                 (ap (λ l. and l b) dn ∙ and_cons_false b (drop (i + known.k.result) a) v miss) inv.9)
+        ] in
+    ( grind only (known.k.is, below)
+    , inv.1, inv.2, inv.3, inv.4, inv.5, inv.6, inv.7, inv.8
+    , eq
+    )
+
+pub array_kernels-and-loop-i-preserved {𝓁} : array_kernels-and-loop-i-preserved-goal {𝓁}
+array_kernels-and-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let res = known.block_mask-mask.ensures in
+    let mask = known.block_mask-mask.result.0 in
+    let fits : i + 8 ≤ length a = grind only (known.if-i-n.is, inv.2) in
+    let i8 : i + 8 ≡ known.i.result = sym known.i.is in
+    let eq : known.if-mask-ne0.out ++ and (drop (i + 8) a) b ≡ and a b =
+        elim known.if-mask-ne0.branch [
+          inl way ↦
+            let li = way.lanes.invariant in
+            let k8 : way.lanes.k ≡ 8 = omega only (li.0, way.lanes-test.is) in
+            rw (way.out-is) (subst (λ q. way.lanes.out ++ and (drop (i + q) a) b ≡ and a b) k8 li.9)
+        | inr way ↦
+            let zero_mask : mask ≡ 0 = grind only (way.if-mask-ne0.is) in
+            let none : (t : ℕ) → i ≤ t → t < i + 8 → contains b (get_or a t 0) ≡ false =
+                λ t lo hi.
+                  let bit = res.bits (t - i) (omega only (hi)) in
+                  let at : i + (t - i) ≡ t = omega only (lo) in
+                  sym (rw (zero_mask, zero-test_bit, at) at bit) in
+            rw (way.out-is, ← skip_none a b i 8 fits none) inv.5
+        ] in
+    ( grind only (fits, i8)
+    , res.next.1
+    , inv.2, inv.3
+    , λ lt. subst (λ q. All (λ y. y < get_or a q 0) (take known.block_mask-mask.result.1 b)) i8
+          (before_next a b i known.block_mask-mask.result.1 known.requires.0 res.next.2 (grind only (lt, i8)))
+    , subst (λ q. known.if-mask-ne0.out ++ and (drop q a) b ≡ and a b) i8 eq
+    )
+
+pub array_kernels-and-rest-init {𝓁} : array_kernels-and-rest-init-goal {𝓁}
+array_kernels-and-rest-init known =
+    let inv = known.loop-i.invariant in
+    let skip = and_rest known.args.a.now known.args.b.now known.loop-i.i known.loop-i.j known.requires.0 inv.4 in
+    (inv.0, inv.1, inv.2, inv.3, rw (← skip) inv.5)
+
+pub array_kernels-and-rest-preserved {𝓁} : array_kernels-and-rest-preserved-goal {𝓁}
+array_kernels-and-rest-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.rest.i in
+    let j = known.rest.j in
+    let out = known.rest.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.rest.invariant in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = out_skip out _ _ (and a b) (and_lt_at a b i j x y ha hb fx fy way.if-x-y.is) inv.4 in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is) (omega, omega, inv.2, inv.3, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = out_skip out _ _ (and a b) (and_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) inv.4 in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.j.is) (omega, omega, inv.2, inv.3, e)
+        | inr w2 ↦
+            let e = out_keep out _ _ (and a b) x
+                  (and_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) inv.4 in
+            rw (way.out-is, way.i-is, way.j-is, w2.out-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is,
+                w2.push-else-y-x.ensures.value) (omega, omega, inv.2, inv.3, e)
+        ]
+    ]
+
+pub array_kernels-and-returns-clause-values {𝓁} : array_kernels-and-returns-clause-values-goal {𝓁}
+array_kernels-and-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.rest.invariant in
+    let over : (length a ≤ known.rest.i) ⊎ (length b ≤ known.rest.j) = elim known.not-then-i-n-2.branch [
+          inl w ↦ inl (grind only (w.if-i-n-2.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m-then-i-n.is, inv.3))
+        ] in
+    out_end known.rest.out _ (and a b) (and_done_at a b known.rest.i known.rest.j over) inv.4
+
+pub array_kernels-and-returns-clause-sorted {𝓁} : array_kernels-and-returns-clause-sorted-goal {𝓁}
+array_kernels-and-returns-clause-sorted known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.rest.invariant in
+    let over : (length a ≤ known.rest.i) ⊎ (length b ≤ known.rest.j) = elim known.not-then-i-n-2.branch [
+          inl w ↦ inl (grind only (w.if-i-n-2.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m-then-i-n.is, inv.3))
+        ] in
+    let e = out_end known.rest.out _ (and a b) (and_done_at a b known.rest.i known.rest.j over) inv.4 in
+    subst Ascending (sym e) (asc_and a b known.requires.0 known.requires.1)
+
+pub array_kernels-andnot-lanes-preserved {𝓁} : array_kernels-andnot-lanes-preserved-goal {𝓁}
+array_kernels-andnot-lanes-preserved known =
+    let inv = known.lanes.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let k = known.lanes.k in
+    let mask = known.block_mask-mask.result.0 in
+    let below : k < 8 = known.lanes-test.is in
+    let v = get_or a (i + k) 0 in
+    let found = get_elem?-eq-get_or a 0 {n = i + k} (omega only (inv.1, below)) in
+    let e1 : i + k + 1 ≡ i + known.k.result = grind only (known.k.is) in
+    let dn : drop (i + k) a ≡ v ∷ drop (i + known.k.result) a =
+        drop_next a (i + k) found ∙ ap (λ q. v ∷ drop q a) e1 in
+    let bt = inv.5 k below in
+    let eq : known.if-mask-eq0-else-mask-eq0.out ++ andnot (drop (i + known.k.result) a) b ≡ andnot a b =
+        elim known.if-mask-eq0-else-mask-eq0.branch [
+          inl way ↦
+            let miss : contains b v ≡ false = sym bt ∙ bit_clear mask k way.if-mask-eq0-else-mask-eq0.is in
+            let same : way.element-a.value ≡ v = grind only (way.element-a.is, found) in
+            rw (way.out-is, way.push.ensures.value, same)
+              (out_keep known.lanes.out _ _ _ v
+                 (ap (λ l. andnot l b) dn ∙ andnot_cons_keep b (drop (i + known.k.result) a) v miss) inv.9)
+        | inr way ↦
+            let hit : contains b v ≡ true = sym bt ∙ bit_set mask k way.if-mask-eq0-else-mask-eq0.is in
+            rw (way.out-is)
+              (out_skip known.lanes.out _ _ _
+                 (ap (λ l. andnot l b) dn ∙ andnot_cons_skip b (drop (i + known.k.result) a) v hit) inv.9)
+        ] in
+    ( grind only (known.k.is, below)
+    , inv.1, inv.2, inv.3, inv.4, inv.5, inv.6, inv.7, inv.8
+    , eq
+    )
+
+pub array_kernels-andnot-loop-i-preserved {𝓁} : array_kernels-andnot-loop-i-preserved-goal {𝓁}
+array_kernels-andnot-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-i.i in
+    let res = known.block_mask-mask.ensures in
+    let mask = known.block_mask-mask.result.0 in
+    let fits : i + 8 ≤ length a = grind only (known.if-i-n.is, inv.2) in
+    let i8 : i + 8 ≡ known.i.result = sym known.i.is in
+    let eq : known.if-mask-eq0.out ++ andnot (drop (i + 8) a) b ≡ andnot a b =
+        elim known.if-mask-eq0.branch [
+          inl way ↦
+            let zero_mask : mask ≡ 0 = way.if-mask-eq0.is in
+            let none : (t : ℕ) → i ≤ t → t < i + 8 → contains b (get_or a t 0) ≡ false =
+                λ t lo hi.
+                  let bit = res.bits (t - i) (omega only (hi)) in
+                  let at : i + (t - i) ≡ t = omega only (lo) in
+                  sym (rw (zero_mask, zero-test_bit, at) at bit) in
+            let keep = keep_none a b i 8 fits none in
+            let blk : way.index.result.now ≡ take 8 (drop i a) = grind (way.index.ensures.value, drop-take i (i + 8) a) in
+            rw (way.out-is, way.extend_from_copies.ensures.value, blk, append_assoc) (rw (← keep) inv.5)
+        | inr way ↦
+            let li = way.lanes.invariant in
+            let k8 : way.lanes.k ≡ 8 = omega only (li.0, way.lanes-test.is) in
+            rw (way.out-is) (subst (λ q. way.lanes.out ++ andnot (drop (i + q) a) b ≡ andnot a b) k8 li.9)
+        ] in
+    ( grind only (fits, i8)
+    , res.next.1
+    , inv.2, inv.3
+    , λ lt. subst (λ q. All (λ y. y < get_or a q 0) (take known.block_mask-mask.result.1 b)) i8
+          (before_next a b i known.block_mask-mask.result.1 known.requires.0 res.next.2 (grind only (lt, i8)))
+    , subst (λ q. known.if-mask-eq0.out ++ andnot (drop q a) b ≡ andnot a b) i8 eq
+    )
+
+pub array_kernels-andnot-rest-init {𝓁} : array_kernels-andnot-rest-init-goal {𝓁}
+array_kernels-andnot-rest-init known =
+    let inv = known.loop-i.invariant in
+    let skip = andnot_rest known.args.a.now known.args.b.now known.loop-i.i known.loop-i.j known.requires.0 inv.4 in
+    (inv.0, inv.1, inv.2, inv.3, rw (← skip) inv.5)
+
+pub array_kernels-andnot-rest-preserved {𝓁} : array_kernels-andnot-rest-preserved-goal {𝓁}
+array_kernels-andnot-rest-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.rest.i in
+    let j = known.rest.j in
+    let out = known.rest.out in
+    let x = known.element-a.value in
+    let y = known.element-b.value in
+    let inv = known.rest.invariant in
+    let ha = known.requires.0 in
+    let hb = known.requires.1 in
+    let fx = known.element-a.is in
+    let fy = known.element-b.is in
+    elim known.if-x-y.branch [
+      inl way ↦
+        let e = out_keep out _ _ (andnot a b) x (andnot_lt_at a b i j x y ha hb fx fy way.if-x-y.is) inv.4 in
+        rw (way.out-is, way.i-is, way.i.is, way.j-is, way.push-then-x-y.ensures.value) (omega, omega, inv.2, inv.3, e)
+    | inr way ↦ elim way.if-y-x.branch [
+          inl w2 ↦
+            let e = out_skip out _ _ (andnot a b) (andnot_gt_at a b i j x y ha hb fx fy w2.if-y-x.is) inv.4 in
+            rw (way.out-is, way.i-is, way.j-is, w2.i-is, w2.j-is, w2.j.is) (omega, omega, inv.2, inv.3, e)
+        | inr w2 ↦
+            let e = out_skip out _ _ (andnot a b)
+                  (andnot_eq_at a b i j x y ha hb fx fy way.if-x-y.is w2.if-y-x.is) inv.4 in
+            rw (way.out-is, way.i-is, way.j-is, w2.i-is, w2.j-is, w2.i.is, w2.j.is)
+              (omega, omega, inv.2, inv.3, e)
+        ]
+    ]
+
+-- When the merge stops, what is left of `a` goes out as it is.
+pub left_alone : (a b : List ℕ) (i j : ℕ) → (length a ≤ i) ⊎ (length b ≤ j)
+    → andnot (drop i a) (drop j b) ≡ drop i a
+left_alone a b i j h = elim h [
+    inl le ↦ rw (at_end a i le) refl
+  | inr le ↦ rw (at_end b j le) (andnot_nil (drop i a))
+  ]
+
+pub array_kernels-andnot-returns-clause-values {𝓁} : array_kernels-andnot-returns-clause-values-goal {𝓁}
+array_kernels-andnot-returns-clause-values known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.rest.invariant in
+    let over : (length a ≤ known.rest.i) ⊎ (length b ≤ known.rest.j) = elim known.not-then-i-n-2.branch [
+          inl w ↦ inl (grind only (w.if-i-n-2.is, inv.2))
+        | inr w ↦ inr (grind only (w.if-j-m-then-i-n.is, inv.3))
+        ] in
+    let e = out_skip known.rest.out _ _ (andnot a b) (left_alone a b known.rest.i known.rest.j over) inv.4 in
+    rw (known.extend_from_copies-2.ensures.value, known.index-2.ensures.value) e
+
+pub array_kernels-andnot-returns-clause-sorted {𝓁} : array_kernels-andnot-returns-clause-sorted-goal {𝓁}
+array_kernels-andnot-returns-clause-sorted known =
+    let e = array_kernels-andnot-returns-clause-values known in
+    subst Ascending (sym e) (asc_andnot known.args.a.now known.args.b.now known.requires.0 known.requires.1)

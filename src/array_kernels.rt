@@ -11,6 +11,7 @@
 //! left, a scalar merge finishes. See `proofs/ArrayKernels.antt`.
 
 use core::simd::prelude::*;
+use std::vec::Vec;
 
 ghost { from native.Bits use test_bit };
 ghost { from native.List use get_or };
@@ -86,6 +87,100 @@ fn block_mask(a: &[u16], i: usize, b: &[u16], j: usize) -> (u64, usize)
             return (mask, p);
         }
     }
+}
+
+/// The values in both lists, a block of eight at a time; the output is
+/// reserved once, to the smaller length.
+pub(crate) fn and(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.and a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    if n < m {
+        out.reserve_exact(n);
+    } else {
+        out.reserve_exact(m);
+    }
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask != 0 {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 != 0 {
+                    out.push(a[i + k]);
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    'rest: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            out.push(x);
+            i += 1;
+            j += 1;
+        }
+    }
+    out
+}
+
+/// The values in the first list and not in the second, a block of eight at
+/// a time: a block with no match is copied whole. The output is reserved
+/// once, to the first length.
+pub(crate) fn andnot(a: &[u16], b: &[u16]) -> Vec<u16>
+    requires { specs.Ascending a.now × specs.Ascending b.now }
+    ensures values { result ≡ specs.andnot a.now b.now }
+    ensures sorted { specs.Ascending result }
+{
+    let n = a.len();
+    let m = b.len();
+    let mut out: Vec<u16> = Vec::new();
+    out.reserve_exact(n);
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i + 8 <= n && j + 8 <= m {
+        let (mask, next) = block_mask(a, i, b, j);
+        if mask == 0 {
+            out.extend_from_copies(&a[i..i + 8]);
+        } else {
+            let mut k: usize = 0;
+            'lanes: while k < 8 {
+                if (mask >> k) & 1 == 0 {
+                    out.push(a[i + k]);
+                }
+                k += 1;
+            }
+        }
+        i += 8;
+        j = next;
+    }
+    'rest: while i < n && j < m {
+        let x = a[i];
+        let y = b[j];
+        if x < y {
+            out.push(x);
+            i += 1;
+        } else if y < x {
+            j += 1;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    out.extend_from_copies(&a[i..]);
+    out
 }
 
 /// How many values both lists hold, a block of eight at a time.

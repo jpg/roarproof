@@ -586,6 +586,47 @@ fn k_simd16(a: &[u16], b: &[u16]) -> u64 {
     c + k_merge(&a[i..], &b[j..])
 }
 
+// As k_simd's count, but each broadcast's mask becomes bits first and the
+// bits are ORed (the shape that is easiest to prove).
+fn k_simd_bits(a: &[u16], b: &[u16]) -> u64 {
+    use core::simd::prelude::*;
+    let (n, m) = (a.len(), b.len());
+    let (mut i, mut j, mut c) = (0, 0, 0u64);
+    while i + 8 <= n && j + 8 <= m {
+        let va = u16x8::from_slice(&a[i..]);
+        let last = a[i + 7];
+        let mut mask: u64 = 0;
+        loop {
+            mask |= va.simd_eq(u16x8::splat(b[j])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 1])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 2])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 3])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 4])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 5])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 6])).to_bitmask()
+                | va.simd_eq(u16x8::splat(b[j + 7])).to_bitmask();
+            let bl = b[j + 7];
+            if bl <= last {
+                j += 8;
+            }
+            if bl >= last {
+                break;
+            }
+            if j + 8 > m {
+                let mut t = j;
+                while t < m {
+                    mask |= va.simd_eq(u16x8::splat(b[t])).to_bitmask();
+                    t += 1;
+                }
+                break;
+            }
+        }
+        c += mask.count_ones() as u64;
+        i += 8;
+    }
+    c + k_merge(&a[i..], &b[j..])
+}
+
 fn k_hybrid(a: &[u16], b: &[u16], t: usize) -> u64 {
     let (n, m) = (a.len(), b.len());
     if n * t < m || m * t < n {
@@ -670,11 +711,11 @@ fn kernels(path: &str, reps: usize) {
     }
     let names = [
         "merge", "branchfree", "gallop", "simd_count", "simd_and", "simd16_count", "hybrid4", "hybrid8", "hybrid16",
-        "hybrid32", "hybrid64",
+        "hybrid32", "hybrid64", "simd_bits_count",
     ];
     let name = base_name(path);
     let mut part = 0;
-    while part < 11 {
+    while part < 12 {
         let mut t: Vec<u64> = Vec::new();
         let mut check = 0;
         let mut r = 0;
@@ -695,8 +736,10 @@ fn kernels(path: &str, reps: usize) {
                     k_simd(x, y, part == 4)
                 } else if part == 5 {
                     k_simd16(x, y)
-                } else {
+                } else if part <= 10 {
                     k_hybrid(x, y, 1 << (part - 4))
+                } else {
+                    k_simd_bits(x, y)
                 };
                 p += 1;
             }

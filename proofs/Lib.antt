@@ -362,7 +362,12 @@ pub from Rattle.roarproof.crate.proofs.ArrayKernels use
     array_kernels-block_mask-returns-then-p-m-clause-bits, array_kernels-block_mask-returns-then-p-m-clause-next,
     array_kernels-block_mask-scan-preserved,
     array_kernels-and_len-lanes-preserved, array_kernels-and_len-loop-i-preserved,
-    array_kernels-and_len-and_len-requires, array_kernels-and_len-overflow_add-result, array_kernels-and_len-returns
+    array_kernels-and_len-and_len-requires, array_kernels-and_len-overflow_add-result, array_kernels-and_len-returns,
+    array_kernels-and-lanes-preserved, array_kernels-and-loop-i-preserved, array_kernels-and-rest-preserved,
+    array_kernels-andnot-lanes-preserved, array_kernels-andnot-loop-i-preserved,
+    array_kernels-andnot-returns-clause-values,
+    array_kernels-and-rest-init, array_kernels-and-returns-clause-values, array_kernels-and-returns-clause-sorted,
+    array_kernels-andnot-rest-init, array_kernels-andnot-rest-preserved, array_kernels-andnot-returns-clause-sorted
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
