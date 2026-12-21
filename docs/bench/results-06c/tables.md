@@ -6,7 +6,7 @@ Medians, with [min–max] over the timed passes.
 
 | Implementation | and | and count | or | xor | andnot |
 |---|---|---|---|---|---|
-| roarproof | 825 [824–827] | 513 [512–516] | 820 [818–821] | 823 [822–825] | 824 [823–825] |
+| roarproof | 832 [831–834] | 520 [519–520] | 829 [828–830] | 829 [827–831] | 831 [830–835] |
 | croaring-avx2 | 906 [904–908] | 487 [486–487] | 834 [833–838] | 837 [836–839] | 838 [837–839] |
 | croaring-default | 2649 [2643–2671] | 446 [442–448] | 2580 [2575–2592] | 2573 [2563–2580] | 2573 [2568–2587] |
 | roaring-rs | 2585 [2580–2595] | 682 [680–683] | 2581 [2574–2608] | 2582 [2578–2586] | 2579 [2573–2585] |
@@ -15,7 +15,7 @@ Medians, with [min–max] over the timed passes.
 | croaring-default-v3 | 2653 [2648–2659] | 441 [438–443] | 2573 [2571–2619] | 2572 [2569–2574] | 2577 [2572–2588] |
 | roaring-rs-v3 | 2180 [2177–2183] | 451 [450–452] | 2180 [2177–2184] | 2185 [2179–2219] | 2183 [2180–2186] |
 | go-v3 | 1521 [1496–1533] | 449 [444–459] | 1284 [1275–1323] | 1484 [1483–1487] | 1465 [1452–1494] |
-| roarproof ÷ fastest | 1.00× | 1.16× | 1.00× | 1.00× | 1.00× |
+| roarproof ÷ fastest | 1.00× | 1.18× | 1.00× | 1.00× | 1.00× |
 
 Allocations per operation: roarproof n/a; croaring-avx2 514.000; croaring-default 514.000; roaring-rs 263.003; go 535.006; croaring-avx2-v3 514.000; croaring-default-v3 514.000; roaring-rs-v3 263.003; go-v3 535.006; checks (cardinalities): and 4195388 and_count 4195388 or 12587262 xor 8391874 andnot 4196463.
 
@@ -23,7 +23,7 @@ Allocations per operation: roarproof n/a; croaring-avx2 514.000; croaring-defaul
 
 | Implementation | and | and count | or | xor | andnot |
 |---|---|---|---|---|---|
-| roarproof | 237 [235–243] | 179 [179–182] | 238 [234–239] | 248 [243–250] | 260 [257–265] |
+| roarproof | 250 [248–252] | 186 [184–187] | 251 [249–254] | 252 [245–254] | 253 [251–254] |
 | croaring-avx2 | 376 [372–379] | 166 [163–173] | 317 [307–319] | 324 [311–325] | 322 [319–324] |
 | croaring-default | 272 [270–273] | 61.2 [59.4–63.7] | 237 [236–239] | 234 [231–236] | 235 [233–237] |
 | roaring-rs | 772 [770–776] | 679 [677–683] | 772 [772–774] | 771 [767–779] | 769 [768–770] |
@@ -32,7 +32,7 @@ Allocations per operation: roarproof n/a; croaring-avx2 514.000; croaring-defaul
 | croaring-default-v3 | 273 [271–275] | 60.7 [59.7–62.6] | 238 [236–242] | 236 [234–238] | 237 [235–238] |
 | roaring-rs-v3 | 339 [335–343] | 214 [212–216] | 342 [337–349] | 337 [333–340] | 337 [333–342] |
 | go-v3 | 1034 [1031–1047] | 63.8 [62.0–66.6] | 1022 [1010–1035] | 1054 [1042–1085] | 1061 [1037–1126] |
-| roarproof ÷ fastest | 1.00× | 2.95× | 1.00× | 1.06× | 1.11× |
+| roarproof ÷ fastest | 1.00× | 3.07× | 1.06× | 1.07× | 1.08× |
 
 Allocations per operation: roarproof n/a; croaring-avx2 4.000; croaring-default 4.000; roaring-rs 2.000; go 6.000; croaring-avx2-v3 4.000; croaring-default-v3 4.000; roaring-rs-v3 2.000; go-v3 6.000; checks (cardinalities): and 16199 and_count 16199 or 49122 xor 32923 andnot 16439.
 
