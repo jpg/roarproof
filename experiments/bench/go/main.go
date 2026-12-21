@@ -13,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -367,6 +368,48 @@ func readBlobs(in, outp string) {
 	}
 }
 
+// loadWl (task 06g part 5): loading untrusted bytes. in holds blobs (a u32
+// length, then the bytes) that roarproof's serialize wrote; each pass reads
+// every one with ReadFrom, then Validate. Prints
+// LOAD impl input bitmaps bytes median_ns.
+func loadWl(in string, reps int) {
+	data, err := os.ReadFile(in)
+	if err != nil {
+		panic(err)
+	}
+	var blobs [][]byte
+	total := 0
+	for p := 0; p+4 <= len(data); {
+		n := int(binary.LittleEndian.Uint32(data[p:]))
+		p += 4
+		blobs = append(blobs, data[p:p+n])
+		total += n
+		p += n
+	}
+	var t []int64
+	sink := 0
+	for r := 0; r <= reps; r++ {
+		runtime.GC()
+		t0 := time.Now()
+		for _, blob := range blobs {
+			b := roaring.New()
+			if _, err := b.ReadFrom(bytes.NewReader(blob)); err != nil {
+				panic(err)
+			}
+			if err := b.Validate(); err != nil {
+				panic(err)
+			}
+			sink += int(b.GetSizeInBytes() & 1)
+		}
+		dt := time.Since(t0).Nanoseconds()
+		if r > 0 {
+			t = append(t, dt)
+		}
+	}
+	sort.Slice(t, func(i, j int) bool { return t[i] < t[j] })
+	fmt.Printf("LOAD %s %s %d %d %d sink %d\n", impl, baseName(in), len(blobs), total, t[len(t)/2], sink)
+}
+
 // pin sets every thread's affinity to one CPU; threads made later inherit it.
 func pin(cpu int) {
 	mask := uint64(1) << uint(cpu)
@@ -408,6 +451,10 @@ func main() {
 		writeWl(args[2], reps)
 	case len(args) == 3 && args[1] == "build":
 		build(args[2], reps)
+	case len(args) >= 3 && args[1] == "load":
+		for _, x := range args[2:] {
+			loadWl(x, reps)
+		}
 	case len(args) == 4 && args[1] == "run":
 		runScripts(args[2], args[3])
 	case len(args) == 4 && args[1] == "read":

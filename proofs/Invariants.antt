@@ -7,9 +7,8 @@ from Rattle.roarproof.crate.given use
     array-impl-ArrayStore-search-given, array-impl-ArrayStore-to_bitset-given,
     array-impl-ArrayStore-to_runs-given, run-impl-RunStore-len-given, run-impl-RunStore-search-given,
     run-impl-RunStore-to_vec-given, run-impl-RunStore-to_bitset-given, run-impl-RunStore-count_in_bits-given, run-impl-RunStore-and_len_merge-given, run-impl-RunStore-and_runs-given, run-impl-RunStore-count_sorted-given, run-impl-RunStore-or_runs-given, run-impl-RunStore-complement-given, run-impl-RunStore-rank-given, run-impl-RunStore-and_len_runs-given,
-    bitset-impl-BitsetStore-copy-given, run-impl-RunStore-copy-given,
     merge-and-given, merge-and_len-given,merge-andnot-given, merge-or-given, merge-xor-given,
-    array-impl-ArrayStore-to_vec-given, bitset-impl-BitsetStore-from_sorted-given,
+    bitset-impl-BitsetStore-from_sorted-given,
     bitset-impl-BitsetStore-to_vec-given,bitmap-impl-RoaringBitmap-search-given, bitmap-impl-RoaringBitmap-len-given,
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
     bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
@@ -18,7 +17,7 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-has_runs-given, bitmap-impl-RoaringBitmap-flags_byte_at-given,
     bitmap-impl-RoaringBitmap-write_flags-given, bitmap-impl-RoaringBitmap-write_descriptive-given,
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
-    bitmap-impl-RoaringBitmap-serialized_size-given,
+    bitmap-impl-RoaringBitmap-size_and_runs-given,
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
     serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
     serial-same_positions-given, serial-expand_bits-given,
@@ -88,6 +87,12 @@ from Rattle.roarproof.crate.given use
     array_kernels-or-given
 from native.Bits use test_bit
 from native.List use get_or
+-- Task 06g: what the other libraries do.
+from Rattle.roarproof.crate.given use bitmap-impl-RoaringBitmap-advance-given
+from Rattle.roarproof.crate.given use serial-put_u32s-given, serial-put_u64s-given
+from Rattle.roarproof.crate.given use view-impl-View-a-len-given
+from Rattle.roarproof.crate.given use view-arr_find-given, view-runs_find-given, view-find_key_sorted-given
+from Rattle.roarproof.specs.Format use runs_cardinality
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -275,11 +280,6 @@ bitset-impl-BitsetStore-run_count = record {
       × (now.next ≡ starts_with now.j (filter (contains (values now.args.self.now)) (interval now.j (65536 - now.j))));
 }
 
-abbrev pub array-impl-ArrayStore-to_vec {𝓁} : array-impl-ArrayStore-to_vec-given {𝓁, _}
-array-impl-ArrayStore-to_vec = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (now.out ≡ take now.i now.fields_of-self.vals);
-}
-
 abbrev pub bitset-impl-BitsetStore-from_sorted {𝓁} : bitset-impl-BitsetStore-from_sorted-given {𝓁, _}
 bitset-impl-BitsetStore-from_sorted = record {
   loop-i = λ now. (now.i ≤ length now.vals.now) × (values now.out ≡ take now.i now.vals.now);
@@ -453,16 +453,6 @@ array-impl-ArrayStore-to_runs = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.vals) × (values now.out ≡ take now.i now.fields_of-self.vals);
 }
 
-abbrev pub bitset-impl-BitsetStore-copy {𝓁} : bitset-impl-BitsetStore-copy-given {𝓁, _}
-bitset-impl-BitsetStore-copy = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.words) × (now.words ≡ take now.i now.fields_of-self.words);
-}
-
-abbrev pub run-impl-RunStore-copy {𝓁} : run-impl-RunStore-copy-given {𝓁, _}
-run-impl-RunStore-copy = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.runs) × (now.runs ≡ take now.i now.fields_of-self.runs);
-}
-
 -- Counting the values of runs below `p`, and the values two run stores
 -- share, run by run.
 abbrev pub run-impl-RunStore-rank {𝓁} : run-impl-RunStore-rank-given {𝓁, _}
@@ -613,34 +603,38 @@ bitmap-impl-RoaringBitmap-write_containers = record {
       × (now.out.old ≡ now.args.out.old ++ containers_bytes (take now.i now.fields_of-self.entries));
 }
 
-abbrev pub bitmap-impl-RoaringBitmap-serialized_size {𝓁} : bitmap-impl-RoaringBitmap-serialized_size-given {𝓁, _}
-bitmap-impl-RoaringBitmap-serialized_size = record {
+-- Task 06g: the size and the run flags in one pass; `runs` is set when a run
+-- container is seen.
+abbrev pub bitmap-impl-RoaringBitmap-size_and_runs {𝓁} : bitmap-impl-RoaringBitmap-size_and_runs-given {𝓁, _}
+bitmap-impl-RoaringBitmap-size_and_runs = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
-      × (now.total ≡ length (containers_bytes (take now.i now.fields_of-self.entries)));
+      × (now.total ≡ length (containers_bytes (take now.i now.fields_of-self.entries)))
+      × (now.runs ≡ false → any (run_flags (take now.i now.fields_of-self.entries)) ≡ false)
+      × (now.runs ≡ true → any (run_flags now.fields_of-self.entries) ≡ true);
 }
 
 abbrev pub serial-read_u16s {𝓁} : serial-read_u16s-given {𝓁, _}
 serial-read_u16s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 2 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n));
 }
 
 abbrev pub serial-read_u32s {𝓁} : serial-read_u32s-given {𝓁, _}
 serial-read_u32s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u32 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 4 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u32v now.args.bytes.now) now.args.p 4 now.args.n));
 }
 
 abbrev pub serial-read_u64s {𝓁} : serial-read_u64s-given {𝓁, _}
 serial-read_u64s = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k u64 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 8 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (u64v now.args.bytes.now) now.args.p 8 now.args.n));
 }
 
 abbrev pub serial-read_pairs {𝓁} : serial-read_pairs-given {𝓁, _}
 serial-read_pairs = record {
-  loop-k = λ now. (now.k ≤ now.args.n) × (now.q ≤ length now.args.bytes.now)
-      × (many now.k pair16 (drop now.args.p now.args.bytes.now) ≡ Some (now.out, drop now.q now.args.bytes.now));
+  loop-k = λ now. (now.k ≤ now.args.n) × (now.args.p + 4 * now.args.n ≤ length now.args.bytes.now)
+      × (now.out ≡ take now.k (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n));
 }
 
 abbrev pub serial-is_ascending {𝓁} : serial-is_ascending-given {𝓁, _}
@@ -1048,4 +1042,73 @@ array_kernels-or = record {
   walk = λ now. (now.i ≤ length now.a.now) × (now.j ≤ length now.b.now)
       × (now.n ≡ length now.a.now) × (now.m ≡ length now.b.now)
       × (now.out ++ or (drop now.i now.a.now) (drop now.j now.b.now) ≡ or now.a.now now.b.now);
+}
+
+-- Task 06g: galloping over the keys (`RoaringBitmap::advance`). The key at
+-- `lo` is below the one searched for, and so, the keys being ascending, are
+-- all those before it.
+abbrev pub bitmap-impl-RoaringBitmap-advance {𝓁} : bitmap-impl-RoaringBitmap-advance-given {𝓁, _}
+bitmap-impl-RoaringBitmap-advance = record {
+  gallop = λ now. (now.i ≤ now.lo) × (now.lo < now.n) × (now.n ≡ length now.fields_of-self.entries)
+      × (now.n ≤ 65536) × (1 ≤ now.step) × (now.step ≤ 131072)
+      × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
+  bisect = λ now. (now.i ≤ now.lo) × (now.lo < now.hi) × (now.hi ≤ now.n) × (now.n ≡ length now.fields_of-self.entries)
+      × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
+}
+
+-- Task 06g: the list writers, as `put_values` (task 06d).
+abbrev pub serial-put_u32s {𝓁} : serial-put_u32s-given {𝓁, _}
+serial-put_u32s = record {
+  loop-i = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
+  loop-i-2 = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
+}
+
+-- Task 06g: a view's number of values, from its descriptive header: the
+-- cardinalities so far, plus those left, are all of them.
+abbrev pub view-impl-View-a-len {𝓁} : view-impl-View-a-len-given {𝓁, _}
+view-impl-View-a-len = record {
+  loop-i = λ now. (now.i ≤ now.fields_of-self.count) × (now.total ≤ 65536 * now.i)
+      × (now.total
+         + runs_cardinality (drop now.i (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4
+             now.fields_of-self.count))
+         ≡ runs_cardinality (vals_at (pairv now.fields_of-self.bytes.now) now.fields_of-self.p1 4
+             now.fields_of-self.count));
+}
+
+-- Task 06g: a view's searches by bisection, as `ArrayStore::search` and
+-- `RunStore::search`: what is before `lo` is below, what is from `hi` on is
+-- above.
+abbrev pub view-arr_find {𝓁} : view-arr_find-given {𝓁, _}
+view-arr_find = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.n)
+      × Below now.args.low now.lo (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n)
+      × ((j v : ℕ) → now.hi ≤ j → get_elem? (vals_at (u16v now.args.bytes.now) now.args.p 2 now.args.n) j ≡ Some v
+         → now.args.low < v);
+}
+
+abbrev pub view-find_key_sorted {𝓁} : view-find_key_sorted-given {𝓁, _}
+view-find_key_sorted = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.count)
+      × Below now.args.key now.lo (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count)
+      × ((j v : ℕ) → now.hi ≤ j
+         → get_elem? (vals_at (u16v now.args.bytes.now) now.args.p1 4 now.args.count) j ≡ Some v
+         → now.args.key < v);
+}
+
+abbrev pub view-runs_find {𝓁} : view-runs_find-given {𝓁, _}
+view-runs_find = record {
+  loop-lo = λ now. (now.lo ≤ now.hi) × (now.hi ≤ now.args.n)
+      × EndsBelow now.args.low (take now.lo (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n))
+      × ((j : ℕ) (r : ℕ × ℕ) → now.hi ≤ j
+         → get_elem? (vals_at (pairv now.args.bytes.now) now.args.p 4 now.args.n) j ≡ Some r → now.args.low < r.0);
+}
+
+abbrev pub serial-put_u64s {𝓁} : serial-put_u64s-given {𝓁, _}
+serial-put_u64s = record {
+  loop-i = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.vs.now));
+  loop-i-2 = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.vs.now));
 }

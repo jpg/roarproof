@@ -1,0 +1,146 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g part 5: the list readers of src/serial.rt (`read_u16s`,
+-- `read_u32s`, `read_u64s`, `read_pairs`) check the length once, reserve,
+-- and read each value in place. What they read is `vals_at`, which `many`
+-- reads when the bytes are there (`many_fixed`), and nothing when they are
+-- not (`many_short`).
+
+from RattleGenerated.Prelude use ThisTarget
+mod ReadBlocks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, length, take, ℕ, ⊤, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.roarproof.specs.Format use Reader, many, pair16, u16, u32, u64
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    Bytes, Fixed, Short, many_fixed, many_short, pair16_fixed, pair16_short, pairv, u16_fixed, u16_short, u16v,
+    u32_fixed, u32_short, u32v, u64_fixed, u64_short, u64v, vals_at, vals_get, vals_length
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.roarproof.crate.needs use
+    serial-read_u16s-returns-then-len-n-goal, serial-read_u16s-loop-k-preserved-goal, serial-read_u16s-returns-goal,
+    serial-read_u32s-returns-then-len-n-goal, serial-read_u32s-loop-k-preserved-goal, serial-read_u32s-returns-goal,
+    serial-read_u64s-returns-then-len-n-goal, serial-read_u64s-loop-k-preserved-goal, serial-read_u64s-returns-goal,
+    serial-read_pairs-returns-then-len-n-goal, serial-read_pairs-loop-k-preserved-goal, serial-read_pairs-returns-goal
+
+-- One more value read.
+blk_step : {A : Type 0} (f : ℕ → A) (p w n k : ℕ) (out out' : List A) (v : A)
+    → k < n → out ≡ take k (vals_at f p w n) → v ≡ f (p + w * k) → out' ≡ out ++ [ v ]
+    → out' ≡ take (k + 1) (vals_at f p w n)
+blk_step f p w n k out out' v lt inv ev ep =
+    ep ∙ ap (λ l. l ++ [ v ]) inv
+    ∙ sym (take_next (vals_at f p w n) k (vals_get f p w n k lt ∙ ap (λ x. Some x) (sym ev)))
+
+-- All `n` read.
+blk_ret : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs
+    → (n p k : ℕ) (out : List A) → n ≤ k → k ≤ n → p + w * n ≤ length bs → out ≡ take k (vals_at f p w n)
+    → Some (out, drop (p + w * n) bs) ≡ many n R (drop p bs)
+blk_ret R w f bs h n p k out ge le fits inv =
+    let l = vals_length f p w n in
+    let e : out ≡ vals_at f p w n = inv ∙ take_of_length-le (vals_at f p w n) (omega only (l, ge)) in
+    ap (λ o. Some (o, drop (p + w * n) bs)) e ∙ sym (many_fixed R w f bs h n p fits)
+
+-- Too few bytes.
+blk_none : {A : Type 0} (R : Reader A) (w : ℕ) (f : ℕ → A) (bs : List ℕ) → Fixed R w f bs → Short R w bs
+    → (n p : ℕ) → p ≤ length bs → length bs < p + w * n → None ≡ many n R (drop p bs)
+blk_none R w f bs h s n p le lt = sym (many_short R w f bs h s n p le lt)
+
+pub serial-read_u16s-returns-then-len-n {𝓁} : serial-read_u16s-returns-then-len-n-goal {𝓁}
+serial-read_u16s-returns-then-len-n known =
+    let bs = known.args.bytes.now in
+    let h : Bytes bs = known.ranges.bytes-items in
+    blk_none u16 2 (u16v bs) bs (u16_fixed bs h) (u16_short bs h) known.args.n known.args.p known.requires
+      (omega only (known.if-len-n.is, known.len.ensures.value, known.requires))
+
+pub serial-read_u16s-loop-k-preserved {𝓁} : serial-read_u16s-loop-k-preserved-goal {𝓁}
+serial-read_u16s-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    rw known.k.is
+      (omega only (known.loop-k-test.is), inv.1,
+       blk_step (u16v known.args.bytes.now) known.args.p 2 known.args.n known.loop-k.k known.loop-k.out
+         known.borrow-push.new known.u16_at.result known.loop-k-test.is inv.2 known.u16_at.ensures.value
+         known.push.ensures.value)
+
+pub serial-read_u16s-returns {𝓁} : serial-read_u16s-returns-goal {𝓁}
+serial-read_u16s-returns known =
+    let bs = known.args.bytes.now in
+    let inv = known.loop-k.invariant in
+    blk_ret u16 2 (u16v bs) bs (u16_fixed bs known.ranges.bytes-items) known.args.n known.args.p known.loop-k.k
+      known.loop-k.out known.loop-k-test.is inv.0 inv.1 inv.2
+
+pub serial-read_u32s-returns-then-len-n {𝓁} : serial-read_u32s-returns-then-len-n-goal {𝓁}
+serial-read_u32s-returns-then-len-n known =
+    let bs = known.args.bytes.now in
+    let h : Bytes bs = known.ranges.bytes-items in
+    blk_none u32 4 (u32v bs) bs (u32_fixed bs h) (u32_short bs h) known.args.n known.args.p known.requires
+      (omega only (known.if-len-n.is, known.len.ensures.value, known.requires))
+
+pub serial-read_u32s-loop-k-preserved {𝓁} : serial-read_u32s-loop-k-preserved-goal {𝓁}
+serial-read_u32s-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    rw known.k.is
+      (omega only (known.loop-k-test.is), inv.1,
+       blk_step (u32v known.args.bytes.now) known.args.p 4 known.args.n known.loop-k.k known.loop-k.out
+         known.borrow-push.new known.u32_at.result known.loop-k-test.is inv.2 known.u32_at.ensures.value
+         known.push.ensures.value)
+
+pub serial-read_u32s-returns {𝓁} : serial-read_u32s-returns-goal {𝓁}
+serial-read_u32s-returns known =
+    let bs = known.args.bytes.now in
+    let inv = known.loop-k.invariant in
+    blk_ret u32 4 (u32v bs) bs (u32_fixed bs known.ranges.bytes-items) known.args.n known.args.p known.loop-k.k
+      known.loop-k.out known.loop-k-test.is inv.0 inv.1 inv.2
+
+pub serial-read_u64s-returns-then-len-n {𝓁} : serial-read_u64s-returns-then-len-n-goal {𝓁}
+serial-read_u64s-returns-then-len-n known =
+    let bs = known.args.bytes.now in
+    let h : Bytes bs = known.ranges.bytes-items in
+    blk_none u64 8 (u64v bs) bs (u64_fixed bs h) (u64_short bs h) known.args.n known.args.p known.requires
+      (omega only (known.if-len-n.is, known.len.ensures.value, known.requires))
+
+pub serial-read_u64s-loop-k-preserved {𝓁} : serial-read_u64s-loop-k-preserved-goal {𝓁}
+serial-read_u64s-loop-k-preserved known =
+    let inv = known.loop-k.invariant in
+    rw known.k.is
+      (omega only (known.loop-k-test.is), inv.1,
+       blk_step (u64v known.args.bytes.now) known.args.p 8 known.args.n known.loop-k.k known.loop-k.out
+         known.borrow-push.new known.u64_at.result known.loop-k-test.is inv.2 known.u64_at.ensures.value
+         known.push.ensures.value)
+
+pub serial-read_u64s-returns {𝓁} : serial-read_u64s-returns-goal {𝓁}
+serial-read_u64s-returns known =
+    let bs = known.args.bytes.now in
+    let inv = known.loop-k.invariant in
+    blk_ret u64 8 (u64v bs) bs (u64_fixed bs known.ranges.bytes-items) known.args.n known.args.p known.loop-k.k
+      known.loop-k.out known.loop-k-test.is inv.0 inv.1 inv.2
+
+pub serial-read_pairs-returns-then-len-n {𝓁} : serial-read_pairs-returns-then-len-n-goal {𝓁}
+serial-read_pairs-returns-then-len-n known =
+    let bs = known.args.bytes.now in
+    let h : Bytes bs = known.ranges.bytes-items in
+    blk_none pair16 4 (pairv bs) bs (pair16_fixed bs h) (pair16_short bs h) known.args.n known.args.p known.requires
+      (omega only (known.if-len-n.is, known.len.ensures.value, known.requires))
+
+pub serial-read_pairs-loop-k-preserved {𝓁} : serial-read_pairs-loop-k-preserved-goal {𝓁}
+serial-read_pairs-loop-k-preserved known =
+    let bs = known.args.bytes.now in
+    let inv = known.loop-k.invariant in
+    let q = known.q.result in
+    let v : ℕ × ℕ = (known.u16_at.result, known.u16_at-2.result) in
+    let ev : v ≡ pairv bs (known.args.p + 4 * known.loop-k.k) =
+        ap (λ a. (a, known.u16_at-2.result)) known.u16_at.ensures.value
+        ∙ ap (λ b. (u16v bs q, b)) known.u16_at-2.ensures.value
+        ∙ ap (λ x. pairv bs x) known.q.is in
+    rw known.k.is
+      (omega only (known.loop-k-test.is), inv.1,
+       blk_step (pairv bs) known.args.p 4 known.args.n known.loop-k.k known.loop-k.out
+         known.borrow-push.new v known.loop-k-test.is inv.2 ev known.push.ensures.value)
+
+pub serial-read_pairs-returns {𝓁} : serial-read_pairs-returns-goal {𝓁}
+serial-read_pairs-returns known =
+    let bs = known.args.bytes.now in
+    let inv = known.loop-k.invariant in
+    blk_ret pair16 4 (pairv bs) bs (pair16_fixed bs known.ranges.bytes-items) known.args.n known.args.p
+      known.loop-k.k known.loop-k.out known.loop-k-test.is inv.0 inv.1 inv.2

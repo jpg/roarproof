@@ -1,0 +1,97 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g part 5: `put_u32s` and `put_u64s` (src/serial.rt), the list
+-- writers beside task 06d's `put_values`, proved the same way: a vector's
+-- little-endian bytes are `all_le_bytes` of its lanes (`block_step`).
+
+from RattleGenerated.Prelude use ThisTarget
+mod WriteBlocks ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    serial-put_u32s-loop-i-init-goal, serial-put_u32s-loop-i-preserved-goal, serial-put_u32s-loop-i-2-preserved-goal,
+    serial-put_u32s-returns-goal,
+    serial-put_u64s-loop-i-init-goal, serial-put_u64s-loop-i-preserved-goal, serial-put_u64s-loop-i-2-preserved-goal,
+    serial-put_u64s-returns-goal
+from Rattle.roarproof.specs.Lemmas.Blocks use block_step
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_end, all_le_step
+from Rattle.roarproof.specs.Format use all_le_bytes
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from RattleGenerated.Prelude use List, length, take, ℕ, ◌++◌, ◌+◌, ◌*◌, ◌≡◌, ◌≤◌, ◌<◌
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub serial-put_u32s-loop-i-init {𝓁} : serial-put_u32s-loop-i-init-goal {𝓁}
+serial-put_u32s-loop-i-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
+
+pub serial-put_u32s-loop-i-preserved {𝓁} : serial-put_u32s-loop-i-preserved-goal {𝓁}
+serial-put_u32s-loop-i-preserved known =
+    let ws = known.args.vs.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lanes = known.from_slice_unchecked-v.result in
+    let bytes = known.as_slice.result.now in
+    let drop_is = known.index.ensures.value in
+    let lanes_is = known.from_slice_unchecked-v.ensures.value ∙ ap (take 16) drop_is in
+    let lanes_len : length lanes ≡ 16 = known.from_slice_unchecked-v.range-length in
+    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
+    let bytes_len : length bytes ≡ 4 * 16 = ap length be ∙ known.to_le_bytes-b.range-length in
+    let has : HasBytes 4 16 lanes bytes = subst (λ b. HasBytes 4 16 lanes b) (sym be) known.to_le_bytes-b.ensures.value in
+    let step = block_step 4 16 i known.args.out.old ws lanes bytes lanes_is lanes_len bytes_len has in
+    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.2 ∙ step
+      ∙ ap (λ k. known.args.out.old ++ all_le_bytes 4 (take k ws)) (sym known.i.is) )
+
+pub serial-put_u32s-loop-i-2-preserved {𝓁} : serial-put_u32s-loop-i-2-preserved-goal {𝓁}
+serial-put_u32s-loop-i-2-preserved known =
+    let ws = known.args.vs.now in
+    let inv = known.loop-i-2.invariant in
+    let eq = known.put_u32.ensures.value
+        ∙ all_le_step 4 known.args.out.old ws known.loop-i-2.out known.loop-i-2.i
+            known.element-vs.value known.element-vs.is inv.2 in
+    ( omega only (known.i.is, known.loop-i-2-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 4 (take k ws)) (sym known.i.is) )
+
+pub serial-put_u32s-returns {𝓁} : serial-put_u32s-returns-goal {𝓁}
+serial-put_u32s-returns known =
+    let inv = known.loop-i-2.invariant in
+    known.end-out
+    ∙ all_le_end 4 known.args.out.old known.args.vs.now known.loop-i-2.out known.loop-i-2.i
+        (omega only (known.loop-i-2-test.is, inv.1, known.len-n.ensures.value)) inv.2
+
+pub serial-put_u64s-loop-i-init {𝓁} : serial-put_u64s-loop-i-init-goal {𝓁}
+serial-put_u64s-loop-i-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
+
+pub serial-put_u64s-loop-i-preserved {𝓁} : serial-put_u64s-loop-i-preserved-goal {𝓁}
+serial-put_u64s-loop-i-preserved known =
+    let ws = known.args.vs.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lanes = known.from_slice_unchecked-v.result in
+    let bytes = known.as_slice.result.now in
+    let drop_is = known.index.ensures.value in
+    let lanes_is = known.from_slice_unchecked-v.ensures.value ∙ ap (take 8) drop_is in
+    let lanes_len : length lanes ≡ 8 = known.from_slice_unchecked-v.range-length in
+    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
+    let bytes_len : length bytes ≡ 8 * 8 = ap length be ∙ known.to_le_bytes-b.range-length in
+    let has : HasBytes 8 8 lanes bytes = subst (λ b. HasBytes 8 8 lanes b) (sym be) known.to_le_bytes-b.ensures.value in
+    let step = block_step 8 8 i known.args.out.old ws lanes bytes lanes_is lanes_len bytes_len has in
+    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.2 ∙ step
+      ∙ ap (λ k. known.args.out.old ++ all_le_bytes 8 (take k ws)) (sym known.i.is) )
+
+pub serial-put_u64s-loop-i-2-preserved {𝓁} : serial-put_u64s-loop-i-2-preserved-goal {𝓁}
+serial-put_u64s-loop-i-2-preserved known =
+    let ws = known.args.vs.now in
+    let inv = known.loop-i-2.invariant in
+    let eq = known.put_u64.ensures.value
+        ∙ all_le_step 8 known.args.out.old ws known.loop-i-2.out known.loop-i-2.i
+            known.element-vs.value known.element-vs.is inv.2 in
+    ( omega only (known.i.is, known.loop-i-2-test.is, inv.1, known.len-n.ensures.value), inv.1
+    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 8 (take k ws)) (sym known.i.is) )
+
+pub serial-put_u64s-returns {𝓁} : serial-put_u64s-returns-goal {𝓁}
+serial-put_u64s-returns known =
+    let inv = known.loop-i-2.invariant in
+    known.end-out
+    ∙ all_le_end 8 known.args.out.old known.args.vs.now known.loop-i-2.out known.loop-i-2.i
+        (omega only (known.loop-i-2-test.is, inv.1, known.len-n.ensures.value)) inv.2

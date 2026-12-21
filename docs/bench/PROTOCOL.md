@@ -126,6 +126,8 @@ SHA-256 in the report.
   - roaring-rs: `deserialize_from`, which checks.
   - Go: `ReadFrom`, then `Validate`.
   - roarproof: `deserialize`.
+  - Each bitmap is freed before the next is read, inside the timed pass. Go
+    leaves that to its collector.
 - **Open in place,** which checks the bytes and copies no container. Reported in
   a table of its own and **not** counted, because one library can't do it and
   the others differ in what they hand back.

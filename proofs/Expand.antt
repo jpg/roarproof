@@ -17,10 +17,6 @@ from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use length-take_of_le
 from Rattle.roarproof.specs.Containers use RunsOk
 from Rattle.roarproof.crate.needs use
-    bitset-impl-BitsetStore-copy-loop-i-preserved-goal, bitset-impl-BitsetStore-copy-invariant_of-result-goal,
-    bitset-impl-BitsetStore-copy-returns-goal,
-    run-impl-RunStore-copy-loop-i-preserved-goal, run-impl-RunStore-copy-invariant_of-result-goal,
-    run-impl-RunStore-copy-returns-goal,
     run-impl-RunStore-to_vec-loop-k-init-goal, run-impl-RunStore-to_vec-cast-s-2-goal,
     run-impl-RunStore-to_vec-loop-k-preserved-goal, run-impl-RunStore-to_vec-loop-i-preserved-goal,
     run-impl-RunStore-to_vec-returns-goal, run-impl-RunStore-to_vec-returns-clause-sorted-goal
@@ -90,63 +86,3 @@ run-impl-RunStore-to_vec-returns-clause-sorted known =
       known.loop-i.invariant.1 in
     subst Ascending (sym w) (runs_ascending rs known.invariant_of-self.ok)
 
--- Copies of a bitset store and of a run store, item by item.
-
-copied : {A : Type 0} (s out : List A) (i : ℕ) → length s ≤ i → out ≡ take i s → out ≡ s
-copied s out i le inv = inv ∙ take_of_length-le s le
-
-pub bitset-impl-BitsetStore-copy-loop-i-preserved {𝓁} : bitset-impl-BitsetStore-copy-loop-i-preserved-goal {𝓁}
-bitset-impl-BitsetStore-copy-loop-i-preserved known =
-    let ws = known.fields_of-self.words in
-    let i = known.loop-i.i in
-    let v = known.element-value.value in
-    let found : get_elem? ws i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
-    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
-     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next ws i found)
-     ∙ ap (λ k. take k ws) (sym known.i.is))
-
-pub bitset-impl-BitsetStore-copy-invariant_of-result {𝓁} : bitset-impl-BitsetStore-copy-invariant_of-result-goal {𝓁}
-bitset-impl-BitsetStore-copy-invariant_of-result known =
-    let ws = known.fields_of-self.words in
-    let count = known.fields_of-self.count in
-    let whole : known.loop-i.words ≡ ws =
-        copied ws known.loop-i.words known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
-          known.loop-i.invariant.1 in
-    record {
-      shape = subst (λ l. length l ≡ 1024) (sym whole) known.invariant_of-self.shape;
-      counted = subst (λ l. count ≡ length (words_values 0 l)) (sym whole) known.invariant_of-self.counted;
-    }
-
-pub bitset-impl-BitsetStore-copy-returns {𝓁} : bitset-impl-BitsetStore-copy-returns-goal {𝓁}
-bitset-impl-BitsetStore-copy-returns known =
-    let ws = known.fields_of-self.words in
-    let whole : known.loop-i.words ≡ ws =
-        copied ws known.loop-i.words known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
-          known.loop-i.invariant.1 in
-    rw whole (sym known.fields_of-self.is)
-
-pub run-impl-RunStore-copy-loop-i-preserved {𝓁} : run-impl-RunStore-copy-loop-i-preserved-goal {𝓁}
-run-impl-RunStore-copy-loop-i-preserved known =
-    let rs = known.fields_of-self.runs in
-    let i = known.loop-i.i in
-    let v = known.element-value.value in
-    let found : get_elem? rs i ≡ Some v = grind only (known.element-value.is, known.deref.ensures.value) in
-    (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
-     known.push.ensures.value ∙ ap (λ l. l ++ [ v ]) known.loop-i.invariant.1 ∙ sym (take_next rs i found)
-     ∙ ap (λ k. take k rs) (sym known.i.is))
-
-pub run-impl-RunStore-copy-invariant_of-result {𝓁} : run-impl-RunStore-copy-invariant_of-result-goal {𝓁}
-run-impl-RunStore-copy-invariant_of-result known =
-    let rs = known.fields_of-self.runs in
-    let whole : known.loop-i.runs ≡ rs =
-        copied rs known.loop-i.runs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
-          known.loop-i.invariant.1 in
-    record { ok = subst RunsOk (sym whole) known.invariant_of-self.ok; }
-
-pub run-impl-RunStore-copy-returns {𝓁} : run-impl-RunStore-copy-returns-goal {𝓁}
-run-impl-RunStore-copy-returns known =
-    let rs = known.fields_of-self.runs in
-    let whole : known.loop-i.runs ≡ rs =
-        copied rs known.loop-i.runs known.loop-i.i (omega only (known.loop-i-test.is, known.len.ensures.value))
-          known.loop-i.invariant.1 in
-    rw whole (sym known.fields_of-self.is)

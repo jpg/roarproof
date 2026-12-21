@@ -42,16 +42,12 @@ impl ArrayStore {
         ArrayStore { vals }
     }
 
-    /// The values, in order.
+    /// The values, in order, copied in one block (task 06g).
     pub fn to_vec(&self) -> Vec<u16>
         ensures { result ≡ specs.values self.now }
     {
         let mut out = Vec::new();
-        let mut i = 0;
-        while i < self.vals.len() {
-            out.push(self.vals[i]);
-            i += 1;
-        }
+        out.extend_from_copies(&self.vals[..]);
         out
     }
 
@@ -68,6 +64,15 @@ impl ArrayStore {
         ensures { result ≡ length (specs.values self.now) }
     {
         self.vals.len()
+    }
+
+    /// The last value, the largest (task 06g).
+    #[total]
+    pub fn max_value(&self) -> u16
+        requires { 0 < length (specs.values self.now) }
+        ensures { get_elem? (specs.values self.now) (length (specs.values self.now) - 1) ≡ Some result }
+    {
+        self.vals[self.vals.len() - 1]
     }
 
     /// Where `x` is (`Ok`), or where it would go (`Err`), by a binary search:

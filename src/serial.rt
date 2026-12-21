@@ -6,6 +6,8 @@
 use core::simd::ToBytes;
 use core::simd::prelude::*;
 use std::vec::Vec;
+// Task 06g: the list readers read in place.
+use crate::inplace::{u16_at, u32_at, u64_at};
 
 ghost { from Rattle.roarproof.specs.Lemmas.Reading use at, at_header, Fits, hdr_runs };
 
@@ -93,6 +95,44 @@ pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
     } else {
         let b = Simd::from_array(gather_values(vals, i, r)).to_le_bytes();
         out.extend_from_bytes(&b.as_array().as_slice()[..2 * r]);
+    }
+}
+
+/// Appends each value in four bytes: 16 at a time, as one vector's
+/// little-endian bytes, and the rest one by one (task 06g).
+pub fn put_u32s(out: &mut Vec<u8>, vs: &[u32])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 4 vs.now }
+{
+    let n = vs.len();
+    let mut i = 0;
+    while i + 16 <= n {
+        let v: Simd<u32, 16> = unsafe { Simd::from_slice_unchecked(&vs[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 16;
+    }
+    while i < n {
+        put_u32(out, vs[i]);
+        i += 1;
+    }
+}
+
+/// Appends each value in eight bytes: 8 at a time, as one vector's
+/// little-endian bytes, and the rest one by one (task 06g).
+pub fn put_u64s(out: &mut Vec<u8>, vs: &[u64])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 8 vs.now }
+{
+    let n = vs.len();
+    let mut i = 0;
+    while i + 8 <= n {
+        let v: Simd<u64, 8> = unsafe { Simd::from_slice_unchecked(&vs[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 8;
+    }
+    while i < n {
+        put_u64(out, vs[i]);
+        i += 1;
     }
 }
 
@@ -240,20 +280,19 @@ pub fn read_u16s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u16>, usize)>
     ensures value { at bytes.now result ≡ specs.many n specs.u16 (drop p bytes.now) }
     ensures fits { Fits bytes.now result }
 {
+    // Task 06g: the length is checked once, the vector reserved, and each
+    // value read in place.
+    if (bytes.len() - p) / 2 < n {
+        return None;
+    }
     let mut out: Vec<u16> = Vec::new();
-    let mut q = p;
+    out.reserve_exact(n);
     let mut k = 0;
     while k < n {
-        match read_u16(bytes, q) {
-            None => return None,
-            Some((v, r)) => {
-                out.push(v);
-                q = r;
-            }
-        }
+        out.push(u16_at(bytes, p + 2 * k));
         k += 1;
     }
-    Some((out, q))
+    Some((out, p + 2 * n))
 }
 
 /// `specs.many n specs.u32`.
@@ -262,20 +301,17 @@ pub fn read_u32s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u32>, usize)>
     ensures value { at bytes.now result ≡ specs.many n specs.u32 (drop p bytes.now) }
     ensures fits { Fits bytes.now result }
 {
+    if (bytes.len() - p) / 4 < n {
+        return None;
+    }
     let mut out: Vec<u32> = Vec::new();
-    let mut q = p;
+    out.reserve_exact(n);
     let mut k = 0;
     while k < n {
-        match read_u32(bytes, q) {
-            None => return None,
-            Some((v, r)) => {
-                out.push(v);
-                q = r;
-            }
-        }
+        out.push(u32_at(bytes, p + 4 * k));
         k += 1;
     }
-    Some((out, q))
+    Some((out, p + 4 * n))
 }
 
 /// `specs.many n specs.u64`.
@@ -284,20 +320,17 @@ pub fn read_u64s(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<u64>, usize)>
     ensures value { at bytes.now result ≡ specs.many n specs.u64 (drop p bytes.now) }
     ensures fits { Fits bytes.now result }
 {
+    if (bytes.len() - p) / 8 < n {
+        return None;
+    }
     let mut out: Vec<u64> = Vec::new();
-    let mut q = p;
+    out.reserve_exact(n);
     let mut k = 0;
     while k < n {
-        match read_u64(bytes, q) {
-            None => return None,
-            Some((v, r)) => {
-                out.push(v);
-                q = r;
-            }
-        }
+        out.push(u64_at(bytes, p + 8 * k));
         k += 1;
     }
-    Some((out, q))
+    Some((out, p + 8 * n))
 }
 
 /// `specs.many n specs.pair16`.
@@ -306,20 +339,18 @@ pub fn read_pairs(bytes: &[u8], p: usize, n: usize) -> Option<(Vec<(u16, u16)>, 
     ensures value { at bytes.now result ≡ specs.many n specs.pair16 (drop p bytes.now) }
     ensures fits { Fits bytes.now result }
 {
+    if (bytes.len() - p) / 4 < n {
+        return None;
+    }
     let mut out: Vec<(u16, u16)> = Vec::new();
-    let mut q = p;
+    out.reserve_exact(n);
     let mut k = 0;
     while k < n {
-        match read_pair16(bytes, q) {
-            None => return None,
-            Some((v, r)) => {
-                out.push(v);
-                q = r;
-            }
-        }
+        let q = p + 4 * k;
+        out.push((u16_at(bytes, q), u16_at(bytes, q + 2)));
         k += 1;
     }
-    Some((out, q))
+    Some((out, p + 4 * n))
 }
 
 // The checks that the readers make, each as the spec states it.

@@ -1,0 +1,15 @@
+LOAD sparse bitmaps 1 bytes 20501214 deserialize_ns 4991487 view_ns 3418084 validate_ns 3377037 sink 24
+LOAD dense1 bitmaps 1 bytes 2099208 deserialize_ns 187696 view_ns 61467 validate_ns 55958 sink 24
+LOAD runs bitmaps 1 bytes 279716 deserialize_ns 64069 view_ns 52795 validate_ns 53101 sink 24
+LOAD census-income bitmaps 200 bytes 2246711 deserialize_ns 294843 view_ns 167010 validate_ns 160172 sink 4800
+LOAD census-income_srt bitmaps 200 bytes 455805 deserialize_ns 99894 view_ns 67459 validate_ns 67116 sink 4800
+LOAD census1881 bitmaps 200 bytes 1891964 deserialize_ns 369277 view_ns 287044 validate_ns 272641 sink 4800
+LOAD census1881_srt bitmaps 200 bytes 184033 deserialize_ns 81195 view_ns 35406 validate_ns 34617 sink 4800
+LOAD dimension_003 bitmaps 15482 bytes 268633 deserialize_ns 1170932 view_ns 263668 validate_ns 242483 sink 371568
+LOAD dimension_008 bitmaps 5240 bytes 114002 deserialize_ns 409070 view_ns 106988 validate_ns 93703 sink 125760
+LOAD dimension_033 bitmaps 173 bytes 72865 deserialize_ns 69270 view_ns 27335 validate_ns 21909 sink 4152
+LOAD uscensus2000 bitmaps 200 bytes 31308 deserialize_ns 42970 view_ns 8880 validate_ns 8074 sink 4800
+LOAD weather_sept_85 bitmaps 200 bytes 8656773 deserialize_ns 1227570 view_ns 754313 validate_ns 750015 sink 4800
+LOAD weather_sept_85_srt bitmaps 200 bytes 684777 deserialize_ns 191419 view_ns 116619 validate_ns 113433 sink 4800
+LOAD wikileaks-noquotes bitmaps 200 bytes 202770 deserialize_ns 104779 view_ns 51349 validate_ns 48361 sink 4800
+LOAD wikileaks-noquotes_srt bitmaps 200 bytes 58726 deserialize_ns 60861 view_ns 18222 validate_ns 16724 sink 4800

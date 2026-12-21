@@ -406,7 +406,75 @@ static int ratios(const char *w, const char *ours, const char *against) {
   return 0;
 }
 
+// `report --compare BEFORE AFTER [LIBRARY FILE...]` (task 06g): roarproof's
+// median in two runs of the suite, row by row, with after ÷ before, and,
+// given the libraries' files, after ÷ the fastest library build. Then the
+// geometric means of both, per workload and over all rows. For build, the
+// row is `encode_sorted`.
+static double lib_best(const row *o) {
+  double best = INFINITY;
+  for (int j = 0; j < nrows; j++) {
+    const row *r = &rows[j];
+    if (!is_library(r->impl) || !strncmp(r->impl, "B:", 2) || strcmp(r->workload, o->workload) || strcmp(r->input, o->input)) continue;
+    if (strcmp(o->workload, "build") && strcmp(r->op, o->op)) continue;
+    if (r->med / r->per < best) best = r->med / r->per;
+  }
+  return best;
+}
+
+static int compare(int argc, char **argv) {
+  parse(argv[2]);
+  for (int j = 0; j < nrows; j++) {
+    char buf[32];
+    snprintf(buf, sizeof buf, "B:%s", rows[j].impl);
+    snprintf(rows[j].impl, sizeof rows[j].impl, "%s", buf);
+  }
+  for (int i = 3; i < argc; i++) parse(argv[i]);
+  const char *W[] = {"dense", "successive", "write", "build", 0};
+  double all_ab = 0, all_lib = 0;
+  int n_ab = 0, n_lib = 0;
+  printf("| workload | input | op | before | after | after ÷ before | after ÷ fastest library |\n");
+  printf("|---|---|---|---|---|---|---|\n");
+  for (int w = 0; W[w]; w++) {
+    double s_ab = 0, s_lib = 0;
+    int c_ab = 0, c_lib = 0;
+    for (int j = 0; j < nrows; j++) {
+      row *b = &rows[j];
+      if (strncmp(b->impl, "B:", 2) || strcmp(b->workload, W[w])) continue;
+      const char *ours = b->impl + 2;
+      if (!strcmp(W[w], "build") ? strcmp(ours, "roarproof-encode_sorted") : strcmp(ours, "roarproof")) continue;
+      row *a = find(ours, b->workload, b->input, b->op);
+      if (!a) continue;
+      double ab = a->med / b->med;
+      double best = lib_best(a);
+      printf("| %s | %s | %s | %.4g | %.4g | %.3f |", W[w], b->input, b->op, b->med / b->per, a->med / a->per, ab);
+      s_ab += log(ab);
+      c_ab++;
+      if (!isinf(best)) {
+        double lr = a->med / a->per / best;
+        printf(" %.3f |\n", lr);
+        s_lib += log(lr);
+        c_lib++;
+      } else {
+        printf(" — |\n");
+      }
+    }
+    if (c_ab) printf("\n%s: after ÷ before geomean %.3f over %d rows", W[w], exp(s_ab / c_ab), c_ab);
+    if (c_lib) printf("; after ÷ fastest library geomean %.3f over %d", exp(s_lib / c_lib), c_lib);
+    if (c_ab) printf("\n\n");
+    all_ab += s_ab;
+    n_ab += c_ab;
+    all_lib += s_lib;
+    n_lib += c_lib;
+  }
+  if (n_ab) printf("All: after ÷ before geomean %.3f over %d rows", exp(all_ab / n_ab), n_ab);
+  if (n_lib) printf("; after ÷ fastest library geomean %.3f over %d", exp(all_lib / n_lib), n_lib);
+  printf("\n");
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc >= 4 && !strcmp(argv[1], "--compare")) return compare(argc, argv);
   if (argc == 3 && !strcmp(argv[1], "--values")) return values_summary(argv[2]);
   if (argc == 4 && !strcmp(argv[1], "--blobs")) return blobs_compare(argv[2], argv[3]);
   if (argc >= 4 && !strcmp(argv[1], "--ratios")) {

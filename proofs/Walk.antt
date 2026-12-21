@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g: galloping over a bitmap's keys (`RoaringBitmap::advance`). The
+-- key at `lo` is below the one searched for, and so are all those before it,
+-- the keys being ascending.
+from RattleGenerated.Prelude use ThisTarget
+mod Walk ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ⊤, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌-◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.roarproof.crate.proofs.Search use asc_le
+from Rattle.roarproof.specs.Containers use keys
+from Rattle.roarproof.specs.Lemmas.Bitmap use keys_at, length_keys
+from Rattle.roarproof.specs.Model use Ascending
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-advance-gallop-init-goal, bitmap-impl-RoaringBitmap-advance-gallop-preserved-goal,
+    bitmap-impl-RoaringBitmap-advance-bisect-preserved-goal, bitmap-impl-RoaringBitmap-advance-returns-clause-below-goal
+
+-- Every key up to `lo` is below `key` when the one at `lo` is.
+pub below_upto : (ks : List ℕ) (lo key k v : ℕ) → Ascending ks → lo < length ks
+    → ((w : ℕ) → get_elem? ks lo ≡ Some w → w < key) → k ≤ lo → get_elem? ks k ≡ Some v → v < key
+below_upto ks lo key k v asc lt kb le e =
+    let h = has_some ks lo lt in
+    let vw = asc_le ks k lo v h.0 asc le e h.1 in
+    omega only (vw, kb h.0 h.1)
+
+pub bitmap-impl-RoaringBitmap-advance-gallop-init {𝓁} : bitmap-impl-RoaringBitmap-advance-gallop-init-goal {𝓁}
+bitmap-impl-RoaringBitmap-advance-gallop-init known =
+    let E = known.fields_of-self.entries in
+    let i = known.args.i in
+    let len : known.count-n.result ≡ length E = known.count-n.ensures.value ∙ ap length known.fields_of-self.is in
+    let ev = known.element-value.value in
+    let fa : get_elem? E i ≡ Some ev = grind only (known.element-value.is, known.deref.ensures.value) in
+    let ka = keys_at E i ev fa in
+    (omega, omega only (known.if-i-n.is), len, omega only (known.count-n.ensures.bound), omega, omega,
+     λ v e. grind only (e, ka, known.if-deref-key.is))
+
+pub bitmap-impl-RoaringBitmap-advance-gallop-preserved {𝓁} : bitmap-impl-RoaringBitmap-advance-gallop-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-advance-gallop-preserved known =
+    let E = known.fields_of-self.entries in
+    let inv = known.gallop.invariant in
+    let p = known.gallop.lo + known.gallop.step in
+    let ev = known.element-value-2.value in
+    let fa : get_elem? E p ≡ Some ev =
+        grind only (known.element-value-2.is, known.deref-then-step-n.ensures.value) in
+    let ka = keys_at E p ev fa in
+    (omega only (inv.0, known.lo.is), omega only (known.lo.is, known.if-step-n.is), inv.2, inv.3,
+     omega only (inv.4, known.step.is), omega only (known.step.is, known.if-step-n.is, inv.3),
+     λ v e. grind only (e, ka, known.lo.is, known.if-deref-key-then-step-n.is))
+
+pub bitmap-impl-RoaringBitmap-advance-bisect-preserved {𝓁} : bitmap-impl-RoaringBitmap-advance-bisect-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-advance-bisect-preserved known =
+    let E = known.fields_of-self.entries in
+    let inv = known.bisect.invariant in
+    let m = known.mid.result in
+    let ev = known.element-value-2.value in
+    let fa : get_elem? E m ≡ Some ev = grind only (known.element-value-2.is, known.deref-2.ensures.value) in
+    let ka = keys_at E m ev fa in
+    elim known.if-deref-key-2.branch [
+      inl way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (inv.0, known.mid.is, known.bisect-test.is), omega only (known.mid.is, known.bisect-test.is),
+           inv.2, inv.3, λ v e. grind only (e, ka, way.if-deref-key-2.is))
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (inv.0, omega only (known.mid.is, known.bisect-test.is),
+           omega only (known.mid.is, known.bisect-test.is, inv.2), inv.3, inv.4)
+    ]
+
+pub bitmap-impl-RoaringBitmap-advance-returns-clause-below {𝓁} :
+    bitmap-impl-RoaringBitmap-advance-returns-clause-below-goal {𝓁}
+bitmap-impl-RoaringBitmap-advance-returns-clause-below known =
+    let E = known.fields_of-self.entries in
+    let inv = known.bisect.invariant in
+    let lo = known.bisect.lo in
+    let ks : keys known.args.self.now ≡ keys E = ap keys known.fields_of-self.is in
+    let lt : lo < length (keys E) = omega only (inv.1, inv.2, inv.3, length_keys E) in
+    λ k v hk hk2 e.
+      below_upto (keys E) lo known.args.key k v known.invariant_of-self.ok.0 lt inv.4
+        (omega only (hk2, known.bisect-test.is)) (subst (λ l. get_elem? l k ≡ Some v) ks e)

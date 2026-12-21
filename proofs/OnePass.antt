@@ -1,0 +1,178 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g: the writer's size and its cookie's kind in one pass
+-- (`RoaringBitmap::size_and_runs`), which `serialized_size`, `serialize` and
+-- `serialize_into` use. The answers are those that `serialized_size` and
+-- `serialize` had (proofs/Serial.antt), with the run flag carried by the
+-- loop: unset, no container so far is a run container; set, one is.
+
+from RattleGenerated.Prelude use ThisTarget
+mod OnePass ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total-goal,
+    bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved-goal,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4-goal,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2-goal,
+    bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size-goal,
+    bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs-goal,
+    bitmap-impl-RoaringBitmap-serialize-returns-goal
+from RattleGenerated.Prelude use Bool, List, Some, cond, false, leb, length, take, true, ℕ, ◌++◌, ◌+◌, ◌*◌, ◌≡◌, ◌≤◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Bool use false≢true
+from native.List use get_elem?
+from Rattle.roarproof.specs.Format use WriterForm, any, containers_bytes, run_flags
+from Rattle.roarproof.specs.Lemmas.Encode use count_bound, norun_bytes, run_bytes
+from Rattle.roarproof.specs.Lemmas.Serialize use
+    any_end, any_found, any_step, cond_leb_no, cond_leb_yes, conts_length_step, conts_take_size, encode_write,
+    length_norun_bytes, length_run_bytes, take_all, write_no_runs, write_runs
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let s = conts_take_size es i known.invariant_of-self.ok.2 known.invariant_of-self.writer in
+    let n = count_bound es known.invariant_of-self.ok in
+    let c = known.count-n.ensures.value in
+    let lc : length known.args.self.now ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let p = known.loop-i.invariant.1 in
+    let b = known.byte_len.ensures.bound in
+    let w = known.wide_words.address_space in
+    omega
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let e = known.element-value.value in
+    let found : get_elem? es i ≡ Some e =
+        grind only (known.element-value.is, known.deref-c.ensures.value) in
+    let L = conts_length_step es i e known.loop-i.total found inv.1 in
+    let c = known.count-n.ensures.value in
+    let lc : length known.args.self.now ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let ti = known.total.is in
+    let bl = known.byte_len.ensures.value in
+    let le : i + 1 ≤ length es = omega in
+    let tot : known.total.result ≡ length (containers_bytes (take (i + 1) es)) = omega in
+    elim known.if-is_run.branch [
+      inl way ↦
+        let r = sym known.is_run.ensures.value ∙ way.if-is_run.is in
+        rw known.i.is
+          ( le, tot
+          , λ h. absurd (false≢true (sym h ∙ way.runs-is))
+          , λ h. any_found es i e found r )
+    | inr way ↦
+        let r = sym known.is_run.ensures.value ∙ way.if-is_run.is in
+        rw known.i.is
+          ( le, tot
+          , λ h. any_step es i e found (inv.2 (sym way.runs-is ∙ h)) r
+          , λ h. inv.3 (sym way.runs-is ∙ h) )
+    ]
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4 {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4 known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let s = conts_take_size es i known.invariant_of-self.ok.2 known.invariant_of-self.writer in
+    let n = count_bound es known.invariant_of-self.ok in
+    let c = known.count-n.ensures.value in
+    let lc : length known.args.self.now ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let p = known.loop-i.invariant in
+    let w = known.wide_words.address_space in
+    let ob : known.if-n.offsets ≤ 4 * known.count-n.result =
+        elim known.if-n.branch [
+          inl way ↦ let a = way.offsets-is in let b = way.offsets.is in omega
+        | inr way ↦ let a = way.offsets-is in omega
+        ] in
+    omega
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2 {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2 known =
+    let es = known.fields_of-self.entries in
+    let i = known.loop-i.i in
+    let s = conts_take_size es i known.invariant_of-self.ok.2 known.invariant_of-self.writer in
+    let n = count_bound es known.invariant_of-self.ok in
+    let c = known.count-n.ensures.value in
+    let lc : length known.args.self.now ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let p = known.loop-i.invariant in
+    let w = known.wide_words.address_space in
+    omega
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs known =
+    let es = known.fields_of-self.entries in
+    let inv = known.loop-i.invariant in
+    let c = known.count-n.ensures.value in
+    let lc : length known.args.self.now ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let fs : any (run_flags es) ≡ any (run_flags known.args.self.now) =
+        ap (λ b. any (run_flags b)) (sym known.fields_of-self.is) in
+    elim known.if-runs.branch [
+      inl way ↦ ap (λ q. q.1) way.value-is ∙ sym (inv.3 way.if-runs.is) ∙ fs
+    | inr way ↦
+        ap (λ q. q.1) way.value-is
+        ∙ sym (any_end es known.loop-i.i (omega) (inv.2 way.if-runs.is)) ∙ fs
+    ]
+
+pub bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size {𝓁}
+    : bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size-goal {𝓁}
+bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size known =
+    let S = known.args.self.now in
+    let es = known.fields_of-self.entries in
+    let wf : WriterForm S = subst WriterForm (sym known.fields_of-self.is) known.invariant_of-self.writer in
+    let c = known.count-n.ensures.value in
+    let lc : length S ≡ length es = ap length known.fields_of-self.is in
+    let t = known.loop-i-test.is in
+    let p = known.loop-i.invariant in
+    let tk : known.loop-i.total ≡ length (containers_bytes S) =
+        p.1 ∙ ap (λ l. length (containers_bytes l)) (take_all es known.loop-i.i (omega))
+        ∙ ap (λ b. length (containers_bytes b)) (sym known.fields_of-self.is) in
+    let ew = ap length (encode_write S wf) in
+    let fs : any (run_flags es) ≡ any (run_flags S) = ap (λ b. any (run_flags b)) (sym known.fields_of-self.is) in
+    elim known.if-runs.branch [
+      inl way ↦
+        let r : any (run_flags S) ≡ true = sym fs ∙ p.3 way.if-runs.is in
+        let lw = ap length (write_runs S r) ∙ length_run_bytes S (leb 4 (length S)) in
+        let v = ap (λ q. q.0) way.value-is in
+        let oc : way.if-n.offsets ≡ cond (leb 4 (length S)) (4 * length S) 0 =
+            elim way.if-n.branch [
+              inl w2 ↦ w2.offsets-is ∙ w2.offsets.is
+                ∙ ap (λ m. 4 * m) c ∙ cond_leb_yes (length S) (omega only (w2.if-n.is, c))
+            | inr w2 ↦ w2.offsets-is ∙ cond_leb_no (length S) (omega only (w2.if-n.is, c))
+            ] in
+        omega
+    | inr way ↦
+        let r : any (run_flags S) ≡ false = sym fs ∙ any_end es known.loop-i.i (omega) (p.2 way.if-runs.is) in
+        let lw = ap length (write_no_runs S r) ∙ length_norun_bytes S in
+        let v = ap (λ q. q.0) way.value-is in
+        omega
+    ]
+
+pub bitmap-impl-RoaringBitmap-serialize-returns {𝓁} : bitmap-impl-RoaringBitmap-serialize-returns-goal {𝓁}
+bitmap-impl-RoaringBitmap-serialize-returns known =
+    let S = known.args.self.now in
+    let wf : WriterForm S = subst WriterForm (sym known.fields_of-self.is) known.invariant_of-self.writer in
+    elim known.if-runs.branch [
+      inl way ↦
+        let r : any (run_flags S) ≡ true = sym known.size_and_runs-size.ensures.runs ∙ way.if-runs.is in
+        way.out-is ∙ way.write_with_runs.ensures.value
+        ∙ ap (λ l. l ++ run_bytes S (leb 4 (length S)))
+            (known.reserve_exact.ensures.keeps ∙ known.new-out.ensures.value)
+        ∙ sym (write_runs S r) ∙ sym (encode_write S wf)
+    | inr way ↦
+        let r : any (run_flags S) ≡ false = sym known.size_and_runs-size.ensures.runs ∙ way.if-runs.is in
+        way.out-is ∙ way.write_without_runs.ensures.value
+        ∙ ap (λ l. l ++ norun_bytes S) (known.reserve_exact.ensures.keeps ∙ known.new-out.ensures.value)
+        ∙ sym (write_no_runs S r) ∙ sym (encode_write S wf)
+    ]

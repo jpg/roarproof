@@ -1,0 +1,8 @@
+WPROF sparse bitmaps 1 serialized_size_ns 172107 serialize_ns 2734428 serialize_into_reused_ns 2766763 sink 328019432
+WPROF dense1 bitmaps 1 serialized_size_ns 437 serialize_ns 153402 serialize_into_reused_ns 144801 sink 33587336
+WPROF runs bitmaps 1 serialized_size_ns 627 serialize_ns 42202 serialize_into_reused_ns 41807 sink 4475464
+WPROF census-income bitmaps 200 serialized_size_ns 1652 serialize_ns 201183 serialize_into_reused_ns 124384 sink 35948976
+WPROF census1881 bitmaps 200 serialized_size_ns 2937 serialize_ns 201092 serialize_into_reused_ns 147456 sink 30273024
+WPROF dimension_003 bitmaps 15482 serialized_size_ns 100392 serialize_ns 466549 serialize_into_reused_ns 349884 sink 4421984
+WPROF weather_sept_85 bitmaps 200 serialized_size_ns 5315 serialize_ns 734606 serialize_into_reused_ns 492401 sink 138509968
+WPROF wikileaks-noquotes bitmaps 200 serialized_size_ns 3540 serialize_ns 60525 serialize_into_reused_ns 55012 sink 3245920

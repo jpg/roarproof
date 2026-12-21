@@ -343,6 +343,39 @@ fn read_blobs(inp: &str, outp: &str) {
     std::fs::write(outp, out).unwrap();
 }
 
+/// Task 06g part 5: loading untrusted bytes. `inp` holds blobs (a u32
+/// length, then the bytes) that roarproof's `serialize` wrote; each pass reads
+/// every one with `deserialize_from`, the checked reader. Prints
+/// `LOAD impl input bitmaps bytes median_ns`.
+fn load_wl(inp: &str, reps: usize) {
+    let bytes = std::fs::read(inp).unwrap();
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut total = 0;
+    let mut p = 0;
+    while p + 4 <= bytes.len() {
+        let len = u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) as usize;
+        p += 4;
+        blobs.push(bytes[p..p + len].to_vec());
+        total += len;
+        p += len;
+    }
+    let mut t = Vec::new();
+    let mut sink: u64 = 0;
+    for r in 0..=reps {
+        let t0 = Instant::now();
+        for b in &blobs {
+            let m = RoaringBitmap::deserialize_from(&b[..]).unwrap();
+            sink += m.is_empty() as u64;
+        }
+        let dt = ns(t0);
+        if r > 0 {
+            t.push(dt);
+        }
+    }
+    t.sort();
+    println!("LOAD {IMPL} {} {} {} {} sink {}", base_name(inp), blobs.len(), total, t[t.len() / 2], sink);
+}
+
 fn main() {
     let cpu: i64 = std::env::var("BENCH_CPU").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
     let mode = std::env::args().nth(1).unwrap_or_default();
@@ -369,6 +402,7 @@ fn main() {
         [_, "successive", x] => successive(x, reps),
         [_, "write", x] => write_wl(x, reps),
         [_, "build", x] => build(x, reps),
+        [_, "load", xs @ ..] => xs.iter().for_each(|x| load_wl(x, reps)),
         [_, "run", x, y] => run_scripts(x, y),
         [_, "read", x, y] => read_blobs(x, y),
         [_, "roundtrip", x, y] => {

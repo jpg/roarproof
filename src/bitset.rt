@@ -11,6 +11,7 @@ use crate::run::RunStore;
 
 ghost { from Rattle.roarproof.specs.Lemmas.Stores use IsBitset };
 ghost { from Rattle.roarproof.specs.Lemmas.Optimize use run_count };
+ghost { from native.List use get_elem? };
 
 #[derive(Drop)]
 pub struct BitsetStore {
@@ -79,6 +80,15 @@ impl BitsetStore {
         ensures { result ≡ length (specs.values self.now) }
     {
         self.count as usize
+    }
+
+    /// The largest value: the last that `to_vec` gives (task 06g).
+    pub fn max_value(&self) -> u16
+        requires { 0 < length (specs.values self.now) }
+        ensures { get_elem? (specs.values self.now) (length (specs.values self.now) - 1) ≡ Some result }
+    {
+        let v = self.to_vec();
+        v[v.len() - 1]
     }
 
     #[total]
@@ -169,17 +179,13 @@ impl BitsetStore {
         self.count += 64;
     }
 
-    /// The same store: the words copied one by one, and the count.
+    /// The same store: the words copied in one block (task 06g), and the
+    /// count.
     pub(crate) fn copy(&self) -> BitsetStore
         ensures { result ≡ self.now }
     {
         let mut words = Vec::new();
-        words.reserve_exact(1024);
-        let mut i = 0;
-        while i < self.words.len() {
-            words.push(self.words[i]);
-            i += 1;
-        }
+        words.extend_from_copies(&self.words[..]);
         BitsetStore { words, count: self.count }
     }
 

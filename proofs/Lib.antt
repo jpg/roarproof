@@ -57,7 +57,6 @@ pub from Rattle.roarproof.crate.proofs.Merge use
 pub mod Values
 pub from Rattle.roarproof.crate.proofs.Values use
     array-impl-ArrayStore-from_sorted-invariant_of-result,
-    array-impl-ArrayStore-to_vec-loop-i-preserved, array-impl-ArrayStore-to_vec-returns,
     bitset-impl-BitsetStore-from_sorted-loop-i-preserved, bitset-impl-BitsetStore-from_sorted-returns,
     container-impl-Container-and-and-2-requires, container-impl-Container-andnot-andnot-2-requires,
     container-impl-Container-or-or-2-requires, container-impl-Container-xor-xor-2-requires,
@@ -129,22 +128,12 @@ pub from Rattle.roarproof.crate.proofs.Serial use
     bitmap-impl-RoaringBitmap-write_containers-loop-i-init,
     bitmap-impl-RoaringBitmap-write_containers-loop-i-preserved,
     bitmap-impl-RoaringBitmap-write_containers-returns,
-    bitmap-impl-RoaringBitmap-write_with_runs-returns, bitmap-impl-RoaringBitmap-write_without_runs-returns,
-    bitmap-impl-RoaringBitmap-serialize-returns,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-total,
-    bitmap-impl-RoaringBitmap-serialized_size-loop-i-preserved,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-result-then-has_runs-4,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-result-else-has_runs-2,
-    bitmap-impl-RoaringBitmap-serialized_size-returns
+    bitmap-impl-RoaringBitmap-write_with_runs-returns, bitmap-impl-RoaringBitmap-write_without_runs-returns
 
 pub mod Reading
 pub from Rattle.roarproof.crate.proofs.Reading use
     serial-read_u8-returns,
     serial-read_u8s-returns-in-None, serial-read_u8s-loop-k-preserved,
-    serial-read_u16s-returns-in-None, serial-read_u16s-loop-k-preserved,
-    serial-read_u32s-returns-in-None, serial-read_u32s-loop-k-preserved,
-    serial-read_u64s-returns-in-None, serial-read_u64s-loop-k-preserved,
-    serial-read_pairs-returns-in-None, serial-read_pairs-loop-k-preserved,
     serial-is_ascending-loop-j-init, serial-is_ascending-loop-j-preserved,
     serial-runs_check-overflow_add-total-2, serial-runs_check-loop-j-preserved,
     serial-count_bits-overflow_add-count, serial-count_bits-loop-i-preserved,
@@ -191,7 +180,6 @@ pub from Rattle.roarproof.crate.proofs.View use
     view-arr_has-loop-j-preserved, view-arr_has-returns,
     view-runs_has-loop-j-preserved, view-runs_has-returns,
     view-bits_has-returns,
-    view-container_has-runs_has-requires, view-container_has-arr_has-requires,
     view-container_has-bits_has-requires, view-container_has-returns,
     view-impl-View-a-new-returns-then-len-count, view-impl-View-a-new-invariant_of-result,
     view-impl-View-a-new-returns,
@@ -247,11 +235,7 @@ pub mod Expand
 pub from Rattle.roarproof.crate.proofs.Expand use
     run-impl-RunStore-to_vec-loop-k-init, run-impl-RunStore-to_vec-cast-s-2,
     run-impl-RunStore-to_vec-loop-k-preserved, run-impl-RunStore-to_vec-loop-i-preserved,
-    run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted,
-    bitset-impl-BitsetStore-copy-loop-i-preserved, bitset-impl-BitsetStore-copy-invariant_of-result,
-    bitset-impl-BitsetStore-copy-returns,
-    run-impl-RunStore-copy-loop-i-preserved, run-impl-RunStore-copy-invariant_of-result,
-    run-impl-RunStore-copy-returns
+    run-impl-RunStore-to_vec-returns, run-impl-RunStore-to_vec-returns-clause-sorted
 
 pub mod RunMerge
 pub from Rattle.roarproof.crate.proofs.RunMerge use
@@ -439,6 +423,51 @@ pub from Rattle.roarproof.crate.proofs.RunAndnot use
     run-impl-RunStore-andnot_runs-push_run-then-lo-b-requires, run-impl-RunStore-andnot_runs-cast-lo-else-j-len,
     run-impl-RunStore-andnot_runs-push_run-else-j-len-requires, run-impl-RunStore-andnot_runs-loop-i-preserved,
     run-impl-RunStore-andnot_runs-returns
+-- Task 06g: what the other libraries do.
+pub mod Walk
+pub from Rattle.roarproof.crate.proofs.Walk use
+    bitmap-impl-RoaringBitmap-advance-gallop-init, bitmap-impl-RoaringBitmap-advance-gallop-preserved,
+    bitmap-impl-RoaringBitmap-advance-bisect-preserved, bitmap-impl-RoaringBitmap-advance-returns-clause-below
+pub mod ReadBlocks
+pub from Rattle.roarproof.crate.proofs.ReadBlocks use
+    serial-read_u16s-returns-then-len-n, serial-read_u16s-loop-k-preserved, serial-read_u16s-returns,
+    serial-read_u32s-returns-then-len-n, serial-read_u32s-loop-k-preserved, serial-read_u32s-returns,
+    serial-read_u64s-returns-then-len-n, serial-read_u64s-loop-k-preserved, serial-read_u64s-returns,
+    serial-read_pairs-returns-then-len-n, serial-read_pairs-loop-k-preserved, serial-read_pairs-returns
+pub mod WriteBlocks
+pub from Rattle.roarproof.crate.proofs.WriteBlocks use
+    serial-put_u32s-loop-i-init, serial-put_u32s-loop-i-preserved, serial-put_u32s-loop-i-2-preserved,
+    serial-put_u32s-returns,
+    serial-put_u64s-loop-i-init, serial-put_u64s-loop-i-preserved, serial-put_u64s-loop-i-2-preserved,
+    serial-put_u64s-returns
+pub mod Saving
+pub from Rattle.roarproof.crate.proofs.Saving use bitmap-impl-RoaringBitmap-serialize_into-returns
+pub mod Max
+pub from Rattle.roarproof.crate.proofs.Max use
+    run-impl-RunStore-max_value-overflow_add-result, run-impl-RunStore-max_value-returns,
+    bitmap-impl-RoaringBitmap-max-max_value-m-requires, bitmap-impl-RoaringBitmap-max-returns
+pub mod ViewMore
+pub from Rattle.roarproof.crate.proofs.ViewMore use view-impl-View-a-len-loop-i-preserved, view-impl-View-a-len-returns
+pub mod ViewSearch
+pub from Rattle.roarproof.crate.proofs.ViewSearch use
+    view-container_has-runs_find-requires, view-container_has-arr_find-requires,
+    view-jump_has-find_key_sorted-requires,
+    view-arr_find-loop-lo-init, view-arr_find-loop-lo-preserved, view-arr_find-returns-else-low-v,
+    view-arr_find-returns,
+    view-find_key_sorted-loop-lo-init, view-find_key_sorted-loop-lo-preserved, view-find_key_sorted-returns,
+    view-runs_find-loop-lo-init, view-runs_find-loop-lo-preserved, view-runs_find-returns-then-low-l,
+    view-runs_find-returns
+pub mod OnePass
+pub from Rattle.roarproof.crate.proofs.OnePass use
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total, bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2,
+    bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size, bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs,
+    bitmap-impl-RoaringBitmap-serialize-returns
+pub mod ViewMax
+pub from Rattle.roarproof.crate.proofs.ViewMax use
+    view-impl-View-a-max-returns-then-not-has_offsets, view-impl-View-a-max-read-requires,
+    view-impl-View-a-max-max_value-requires, view-impl-View-a-max-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

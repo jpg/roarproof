@@ -1,0 +1,335 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06g: the view's searches by bisection (src/view.rt `arr_find`,
+-- `runs_find`, `find_key_sorted`), as `ArrayStore::search` and
+-- `RunStore::search` (proofs/Search.antt): a container that validation read
+-- has ascending values, or runs in order, and the keys of the descriptive
+-- header ascend.
+
+from RattleGenerated.Prelude use ThisTarget
+mod ViewSearch ⦃this_target : ThisTarget⦄ where
+
+from Rattle.roarproof.crate.needs use
+    view-container_has-runs_find-requires-goal, view-container_has-arr_find-requires-goal,
+    view-jump_has-find_key_sorted-requires-goal,
+    view-arr_find-loop-lo-init-goal, view-arr_find-loop-lo-preserved-goal, view-arr_find-returns-else-low-v-goal,
+    view-arr_find-returns-goal,
+    view-find_key_sorted-loop-lo-init-goal, view-find_key_sorted-loop-lo-preserved-goal,
+    view-find_key_sorted-returns-goal,
+    view-runs_find-loop-lo-init-goal, view-runs_find-loop-lo-preserved-goal, view-runs_find-returns-then-low-l-goal,
+    view-runs_find-returns-goal
+from Rattle.roarproof.crate.proofs.Search use Above, after_of, ends_upto, hi_step, lo_step, past, start_mono
+from Rattle.roarproof.specs.Lemmas.Arrays use after_absent, found_contains
+from Rattle.roarproof.specs.Lemmas.Runs use HitRuns, MissRuns, hit_contains, miss_absent
+from Rattle.roarproof.specs.Lemmas.InPlace use vals_get, vals_length
+from Rattle.roarproof.specs.Lemmas.Decode use some_inj
+from native.List use get_elem?, get_elem?-eq-none
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, leb, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Bool use false≢true
+from Rattle.roarproof.specs.Containers use Container, RunsOk, array, keys, run, runs_values
+from Rattle.roarproof.specs.Model use Ascending, contains
+from Rattle.roarproof.specs.Format use
+    array_container, ascending_b, container, containers, entries, many, pair16, run_container, runs_cardinality,
+    runs_ok_b, then, u16
+from Rattle.roarproof.specs.Lemmas.InPlace use
+    Bytes, containers_keys, firsts_vals, flag_bits, is_some_b, many_fixed, many_short, pair16_fixed, pair16_short,
+    pairv, u16_fixed, u16_short, u16v, vals_at
+from Rattle.roarproof.specs.Lemmas.Readers use then_eq
+from Rattle.roarproof.specs.Lemmas.Reading use hdr_runs
+from Rattle.roarproof.specs.Lemmas.Checks use ascending_b_true, runs_ok_b_true
+from Rattle.roarproof.specs.Lemmas.Decode use decode_is_well_formed
+from Rattle.roarproof.specs.Lemmas.View use and_left, arr_val, cont_arr, cont_run, run_val
+
+-- What a reader checked, when it read something.
+pub cond_b : (b : Bool) (c : Container × List ℕ) → is_some_b (cond b (Some c) None) ≡ true → b ≡ true
+cond_b true c h = refl
+cond_b false c h = absurd (false≢true h)
+
+-- An array container that validation read has ascending values.
+pub arr_asc : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs
+    → is_some_b (array_container card (drop p bs)) ≡ true
+    → Ascending (vals_at (u16v bs) p 2 card)
+arr_asc bs p card B le h =
+    let cases : (p + 2 * card ≤ length bs) ⊎ (length bs < p + 2 * card) = omega in
+    elim cases [
+      inl fits ↦
+        let V = vals_at (u16v bs) p 2 card in
+        let e = then_eq (many card u16 (drop p bs)) (V, drop (p + 2 * card) bs)
+            (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None)
+            (many_fixed u16 2 (u16v bs) bs (u16_fixed bs B) card p fits) in
+        ascending_b_true V (cond_b (ascending_b V) (array V, drop (p + 2 * card) bs) (sym (ap is_some_b e) ∙ h))
+    | inr short ↦
+        let e = ap (λ o. then o (λ vs. cond (ascending_b vs.0) (Some (array vs.0, vs.1)) None))
+            (many_short u16 2 (u16v bs) bs (u16_fixed bs B) (u16_short bs B) card p le short) in
+        absurd (false≢true (sym (ap is_some_b e) ∙ h))
+    ]
+
+-- A run container that validation read has its runs in order.
+pub run_ok : (bs : List ℕ) (p card : ℕ) → Bytes bs → p ≤ length bs
+    → is_some_b (run_container card (drop p bs)) ≡ true
+    → RunsOk (vals_at (pairv bs) (p + 2) 4 (u16v bs p))
+run_ok bs p card B le h =
+    let c1 : (p + 2 ≤ length bs) ⊎ (length bs < p + 2) = omega in
+    elim c1 [
+      inr short ↦
+        let e = ap (λ o. then o (λ m. then (many m.0 pair16 m.1) (λ rs.
+                  cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)))
+              (u16_short bs B p le short) in
+        absurd (false≢true (sym (ap is_some_b e) ∙ h))
+    | inl f1 ↦
+        let n = u16v bs p in
+        let e1 = then_eq (u16 (drop p bs)) (n, drop (p + 2) bs) (λ m. then (many m.0 pair16 m.1) (λ rs.
+                  cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None))
+              (u16_fixed bs B p f1) in
+        let c2 : (p + 2 + 4 * n ≤ length bs) ⊎ (length bs < p + 2 + 4 * n) = omega in
+        elim c2 [
+          inr short ↦
+            let e2 = ap (λ o. then o (λ rs.
+                    cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None))
+                (many_short pair16 4 (pairv bs) bs (pair16_fixed bs B) (pair16_short bs B) n (p + 2) f1 short) in
+            absurd (false≢true (sym (ap is_some_b (e1 ∙ e2)) ∙ h))
+        | inl f2 ↦
+            let R = vals_at (pairv bs) (p + 2) 4 n in
+            let e2 = then_eq (many n pair16 (drop (p + 2) bs)) (R, drop (p + 2 + 4 * n) bs)
+                (λ rs. cond (runs_ok_b rs.0 && eqb (runs_cardinality rs.0) card) (Some (run rs.0, rs.1)) None)
+                (many_fixed pair16 4 (pairv bs) bs (pair16_fixed bs B) n (p + 2) f2) in
+            let e = e1 ∙ e2 in
+            let c = cond_b (runs_ok_b R && eqb (runs_cardinality R) card) (run R, drop (p + 2 + 4 * n) bs)
+                (sym (ap is_some_b e) ∙ h) in
+            runs_ok_b_true R (and_left (runs_ok_b R) (eqb (runs_cardinality R) card) c)
+        ]
+    ]
+
+-- The calls from `container_has` and `jump_has`
+
+pub view-container_has-runs_find-requires {𝓁} : view-container_has-runs_find-requires-goal {𝓁}
+view-container_has-runs_find-requires known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let B = known.ranges.bytes-items in
+    let le = known.requires.unnamed-1 in
+    let E = cont_run bs p card known.args.run known.if-run.is in
+    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
+    let f = (run_val bs p card known.args.low B le h).0 in
+    let e = known.n.is ∙ known.u16_at.ensures.value in
+    record {
+      unnamed-1 = omega;
+      unnamed-2 = subst (λ m. RunsOk (vals_at (pairv bs) (p + 2) 4 m)) (sym e) (run_ok bs p card B le h);
+    }
+
+pub view-container_has-arr_find-requires {𝓁} : view-container_has-arr_find-requires-goal {𝓁}
+view-container_has-arr_find-requires known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let card = known.args.card in
+    let B = known.ranges.bytes-items in
+    let le = known.requires.unnamed-1 in
+    let E = cont_arr bs p card known.args.run known.if-run.is known.if-card-le4096.is in
+    let h = ap is_some_b (sym E) ∙ known.requires.unnamed-3 in
+    record {
+      unnamed-1 = (arr_val bs p card known.args.low B le h).0;
+      unnamed-2 = arr_asc bs p card B le h;
+    }
+
+pub view-jump_has-find_key_sorted-requires {𝓁} : view-jump_has-find_key_sorted-requires-goal {𝓁}
+view-jump_has-find_key_sorted-requires known =
+    let bs = known.args.bytes.now in
+    let p1 = known.args.p1 in
+    let count = known.args.count in
+    let ok = known.requires in
+    let ds = vals_at (pairv bs) p1 4 count in
+    let fl = hdr_runs count (flag_bits bs known.args.flags_at count) known.args.has_runs in
+    let ks : keys (entries ok.0) ≡ vals_at (u16v bs) p1 4 count =
+        containers_keys (length bs) ds fl (drop known.args.p3 bs) (drop (length bs) bs) ok.0 ok.1
+        ∙ firsts_vals bs p1 4 count in
+    record {
+      unnamed-1 = ok.3;
+      unnamed-2 = subst Ascending ks (decode_is_well_formed bs (entries ok.0, ok.2)).0;
+    }
+
+-- arr_find
+
+pub view-arr_find-loop-lo-init {𝓁} : view-arr_find-loop-lo-init-goal {𝓁}
+view-arr_find-loop-lo-init known =
+    let bs = known.args.bytes.now in
+    let n = known.args.n in
+    let l = vals_length (u16v bs) known.args.p 2 n in
+    (omega, omega, tt, past known.args.low (vals_at (u16v bs) known.args.p 2 n) n (omega only (l)))
+
+pub view-arr_find-loop-lo-preserved {𝓁} : view-arr_find-loop-lo-preserved-goal {𝓁}
+view-arr_find-loop-lo-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let V = vals_at (u16v bs) p 2 n in
+    let asc = known.requires.unnamed-2 in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : known.loop-lo.lo ≤ m × m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let v = known.v.result in
+    let fv : get_elem? V m ≡ Some v =
+        vals_get (u16v bs) p 2 n m (omega only (hm, inv.1)) ∙ ap Some (sym (known.v.is ∙ known.u16_at.ensures.value)) in
+    elim known.if-v-low.branch [
+      inl way ↦
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), lo_step x V m v asc fv way.if-v-low.is, inv.3)
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2, hi_step x V m v asc fv way.if-low-v.is)
+    ]
+
+pub view-arr_find-returns-else-low-v {𝓁} : view-arr_find-returns-else-low-v-goal {𝓁}
+view-arr_find-returns-else-low-v known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let V = vals_at (u16v bs) p 2 n in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : known.loop-lo.lo ≤ m × m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let vx : known.v.result ≡ x = omega only (known.if-v-low.is, known.if-low-v.is) in
+    let fx : get_elem? V m ≡ Some x =
+        vals_get (u16v bs) p 2 n m (omega only (hm, inv.1))
+        ∙ ap Some (sym (known.v.is ∙ known.u16_at.ensures.value) ∙ vx) in
+    sym (found_contains V m x fx)
+
+pub view-arr_find-returns {𝓁} : view-arr_find-returns-goal {𝓁}
+view-arr_find-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let V = vals_at (u16v bs) p 2 n in
+    let l = vals_length (u16v bs) p 2 n in
+    let inv = known.loop-lo.invariant in
+    let lo = known.loop-lo.lo in
+    let t = known.loop-lo-test.is in
+    let a : Above x lo V = λ j v h e. inv.3 j v (omega only (h, t)) e in
+    sym (after_absent x V lo known.requires.unnamed-2 inv.2 (after_of x V lo (omega only (inv.0, inv.1, l)) a))
+
+-- find_key_sorted
+
+pub view-find_key_sorted-loop-lo-init {𝓁} : view-find_key_sorted-loop-lo-init-goal {𝓁}
+view-find_key_sorted-loop-lo-init known =
+    let bs = known.args.bytes.now in
+    let n = known.args.count in
+    let l = vals_length (u16v bs) known.args.p1 4 n in
+    (omega, omega, tt, past known.args.key (vals_at (u16v bs) known.args.p1 4 n) n (omega only (l)))
+
+pub view-find_key_sorted-loop-lo-preserved {𝓁} : view-find_key_sorted-loop-lo-preserved-goal {𝓁}
+view-find_key_sorted-loop-lo-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p1 in
+    let n = known.args.count in
+    let x = known.args.key in
+    let V = vals_at (u16v bs) p 4 n in
+    let asc = known.requires.unnamed-2 in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : known.loop-lo.lo ≤ m × m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let v = known.k.result in
+    let fv : get_elem? V m ≡ Some v =
+        vals_get (u16v bs) p 4 n m (omega only (hm, inv.1)) ∙ ap Some (sym (known.k.is ∙ known.u16_at.ensures.value)) in
+    elim known.if-k-key.branch [
+      inl way ↦
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), lo_step x V m v asc fv way.if-k-key.is, inv.3)
+    | inr way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2, hi_step x V m v asc fv way.if-key-k.is)
+    ]
+
+pub view-find_key_sorted-returns {𝓁} : view-find_key_sorted-returns-goal {𝓁}
+view-find_key_sorted-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p1 in
+    let n = known.args.count in
+    let x = known.args.key in
+    let V = vals_at (u16v bs) p 4 n in
+    let l = vals_length (u16v bs) p 4 n in
+    let inv = known.loop-lo.invariant in
+    let lo = known.loop-lo.lo in
+    let t = known.loop-lo-test.is in
+    let a : Above x lo V = λ j v h e. inv.3 j v (omega only (h, t)) e in
+    after_absent x V lo known.requires.unnamed-2 inv.2 (after_of x V lo (omega only (inv.0, inv.1, l)) a)
+
+-- runs_find
+
+pub view-runs_find-loop-lo-init {𝓁} : view-runs_find-loop-lo-init-goal {𝓁}
+view-runs_find-loop-lo-init known =
+    let bs = known.args.bytes.now in
+    let n = known.args.n in
+    let R = vals_at (pairv bs) known.args.p 4 n in
+    let l = vals_length (pairv bs) known.args.p 4 n in
+    (omega, omega, tt, λ j r h e. absurd (grind only (e, get_elem?-eq-none R {n = j} (omega only (l, h)))))
+
+pub view-runs_find-loop-lo-preserved {𝓁} : view-runs_find-loop-lo-preserved-goal {𝓁}
+view-runs_find-loop-lo-preserved known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let R = vals_at (pairv bs) p 4 n in
+    let ok = known.requires.unnamed-2 in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : known.loop-lo.lo ≤ m × m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let r = pairv bs (p + 4 * m) in
+    let found : get_elem? R m ≡ Some r = vals_get (pairv bs) p 4 n m (omega only (hm, inv.1)) in
+    let es : known.s.result ≡ u16v bs (p + 4 * m) = known.s.is ∙ known.u16_at.ensures.value in
+    let el : known.l.result ≡ u16v bs (p + 4 * m + 2) = known.l.is ∙ known.u16_at-2.ensures.value in
+    elim known.if-low-s.branch [
+      inl way ↦
+        rw (way.lo-is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), inv.2,
+           λ j q h e. let le : u16v bs (p + 4 * m) ≤ q.0 = start_mono R m j r q ok h found e in
+             omega only (le, way.if-low-s.is, es))
+    | inr way ↦
+        let lt : u16v bs (p + 4 * m) + u16v bs (p + 4 * m + 2) < x =
+            omega only (way.if-low-s.is, way.if-low-l.is, es, el) in
+        rw (way.lo-is ∙ way.lo.is, way.hi-is)
+          (omega only (hm), omega only (hm, inv.1), ends_upto x R m r ok found lt, inv.3)
+    ]
+
+pub view-runs_find-returns-then-low-l {𝓁} : view-runs_find-returns-then-low-l-goal {𝓁}
+view-runs_find-returns-then-low-l known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let R = vals_at (pairv bs) p 4 n in
+    let l = vals_length (pairv bs) p 4 n in
+    let inv = known.loop-lo.invariant in
+    let m = known.mid.result in
+    let hm : known.loop-lo.lo ≤ m × m < known.loop-lo.hi = omega only (known.mid.is, known.loop-lo-test.is) in
+    let r = pairv bs (p + 4 * m) in
+    let found : get_elem? R m ≡ Some r = vals_get (pairv bs) p 4 n m (omega only (hm, inv.1)) in
+    let es : known.s.result ≡ u16v bs (p + 4 * m) = known.s.is ∙ known.u16_at.ensures.value in
+    let el : known.l.result ≡ u16v bs (p + 4 * m + 2) = known.l.is ∙ known.u16_at-2.ensures.value in
+    let a : u16v bs (p + 4 * m) ≤ x = omega only (known.if-low-s.is, es) in
+    let b : x ≤ u16v bs (p + 4 * m) + u16v bs (p + 4 * m + 2) = omega only (known.if-low-s.is, known.if-low-l.is, es, el) in
+    let hit : HitRuns x m R =
+        ( omega only (hm, inv.1, l)
+        , λ q got. subst (λ z. (z.0 ≤ x) × (x ≤ z.0 + z.1)) (some_inj r q (sym found ∙ got)) (a, b) ) in
+    sym (hit_contains x m R hit)
+
+pub view-runs_find-returns {𝓁} : view-runs_find-returns-goal {𝓁}
+view-runs_find-returns known =
+    let bs = known.args.bytes.now in
+    let p = known.args.p in
+    let n = known.args.n in
+    let x = known.args.low in
+    let R = vals_at (pairv bs) p 4 n in
+    let l = vals_length (pairv bs) p 4 n in
+    let inv = known.loop-lo.invariant in
+    let lo = known.loop-lo.lo in
+    let t = known.loop-lo-test.is in
+    let miss : MissRuns x lo R =
+        (omega only (inv.0, inv.1, l), inv.2, λ r got. inv.3 lo r (omega only (inv.0, t)) got) in
+    sym (miss_absent x lo R known.requires.unnamed-2 miss)

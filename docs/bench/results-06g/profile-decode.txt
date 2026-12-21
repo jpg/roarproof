@@ -1,0 +1,118 @@
+PROF census-income op and 1948.62 n 0 check 1206089
+PROF census-income op or 2466.57 n 0 check 12536707
+PROF census-income op xor 2417.71 n 0 check 11330618
+PROF census-income op andnot 1926.12 n 0 check 5715898
+PROF census-income walk - 0.65 n 0 check 735
+PROF census-income copy and array 0.06 n 0 check 0
+PROF census-income copy and bitset 0.06 n 0 check 0
+PROF census-income copy and run 0.05 n 0 check 0
+PROF census-income copy or array 3.50 n 44 check 14360
+PROF census-income copy or bitset 1.55 n 10 check 369776
+PROF census-income copy or run 0.91 n 5 check 12257
+PROF census-income copy xor array 3.45 n 44 check 14360
+PROF census-income copy xor bitset 1.55 n 10 check 369776
+PROF census-income copy xor run 0.89 n 5 check 12257
+PROF census-income copy andnot array 1.47 n 22 check 4931
+PROF census-income copy andnot bitset 0.63 n 4 check 154762
+PROF census-income copy andnot run 0.78 n 4 check 9505
+PROF census-income pair and aa 396.86 n 389 check 9113
+PROF census-income pair and ab 354.90 n 110 check 67465
+PROF census-income pair and ar 264.09 n 29 check 9787
+PROF census-income pair and ba 243.41 n 118 check 44394
+PROF census-income pair and bb 169.16 n 58 check 1047343
+PROF census-income pair and br 2.29 n 0 check 0
+PROF census-income pair and ra 197.06 n 24 check 9276
+PROF census-income pair and rb 165.93 n 3 check 12309
+PROF census-income pair and rr 21.62 n 4 check 6402
+PROF census-income pair or aa 1109.06 n 389 check 458784
+PROF census-income pair or ab 132.17 n 110 check 3633170
+PROF census-income pair or ar 454.41 n 29 check 443794
+PROF census-income pair or ba 109.23 n 118 check 4116929
+PROF census-income pair or bb 18.08 n 58 check 3036483
+PROF census-income pair or br 2.27 n 0 check 0
+PROF census-income pair or ra 306.07 n 24 check 245195
+PROF census-income pair or rb 149.33 n 3 check 194883
+PROF census-income pair or rr 15.51 n 4 check 11076
+PROF census-income pair xor aa 1137.14 n 389 check 449671
+PROF census-income pair xor ab 132.06 n 110 check 3565705
+PROF census-income pair xor ar 464.94 n 29 check 434007
+PROF census-income pair xor ba 95.58 n 118 check 4072535
+PROF census-income pair xor bb 16.95 n 58 check 1989140
+PROF census-income pair xor br 2.15 n 0 check 0
+PROF census-income pair xor ra 306.35 n 24 check 235919
+PROF census-income pair xor rb 145.80 n 3 check 182574
+PROF census-income pair xor rr 48.67 n 4 check 4674
+PROF census-income pair andnot aa 329.94 n 389 check 210220
+PROF census-income pair andnot ab 350.68 n 110 check 50359
+PROF census-income pair andnot ar 276.18 n 29 check 869
+PROF census-income pair andnot ba 118.11 n 118 check 4031906
+PROF census-income pair andnot bb 243.65 n 58 check 834104
+PROF census-income pair andnot br 2.21 n 0 check 0
+PROF census-income pair andnot ra 296.81 n 24 check 235433
+PROF census-income pair andnot rb 150.12 n 3 check 182354
+PROF census-income pair andnot rr 13.43 n 4 check 1455
+PROF census-income decode and - 164.31 n 19 check 44096
+PROF census-income decode or - 0.02 n 0 check 0
+PROF census-income decode xor - 0.02 n 0 check 0
+PROF census-income decode andnot - 248.31 n 30 check 69501
+PROF census-income alloc bb 2.78 n 58 check 0
+PAIRS census-income 735 matched, 59 lone, 58 bb, of 199 bitmap pairs
+PROF weather_sept_85 op and 4701.97 n 0 check 715236
+PROF weather_sept_85 op or 8528.15 n 0 check 24901796
+PROF weather_sept_85 op xor 8008.47 n 0 check 24186560
+PROF weather_sept_85 op andnot 4420.94 n 0 check 12133670
+PROF weather_sept_85 walk - 2.18 n 0 check 2555
+PROF weather_sept_85 copy and array 0.33 n 0 check 0
+PROF weather_sept_85 copy and bitset 0.33 n 0 check 0
+PROF weather_sept_85 copy and run 0.33 n 0 check 0
+PROF weather_sept_85 copy or array 56.36 n 519 check 371877
+PROF weather_sept_85 copy or bitset 7.63 n 47 check 281026
+PROF weather_sept_85 copy or run 0.91 n 4 check 14762
+PROF weather_sept_85 copy xor array 56.29 n 519 check 371877
+PROF weather_sept_85 copy xor bitset 7.63 n 47 check 281026
+PROF weather_sept_85 copy xor run 1.02 n 4 check 14762
+PROF weather_sept_85 copy andnot array 29.88 n 260 check 210618
+PROF weather_sept_85 copy andnot bitset 4.04 n 22 check 141103
+PROF weather_sept_85 copy andnot run 0.67 n 3 check 11491
+PROF weather_sept_85 pair and aa 2007.37 n 1558 check 26891
+PROF weather_sept_85 pair and ab 837.84 n 420 check 125429
+PROF weather_sept_85 pair and ar 264.74 n 20 check 12904
+PROF weather_sept_85 pair and ba 956.70 n 440 check 97676
+PROF weather_sept_85 pair and bb 309.06 n 99 check 437363
+PROF weather_sept_85 pair and br 6.55 n 0 check 0
+PROF weather_sept_85 pair and ra 213.52 n 16 check 9140
+PROF weather_sept_85 pair and rb 55.96 n 2 check 5833
+PROF weather_sept_85 pair and rr 6.74 n 0 check 0
+PROF weather_sept_85 pair or aa 5838.99 n 1558 check 2614194
+PROF weather_sept_85 pair or ab 453.14 n 420 check 7282046
+PROF weather_sept_85 pair or ar 455.62 n 20 check 515009
+PROF weather_sept_85 pair or ba 603.64 n 440 check 9233667
+PROF weather_sept_85 pair or bb 33.74 n 99 check 4081610
+PROF weather_sept_85 pair or br 7.33 n 0 check 0
+PROF weather_sept_85 pair or ra 359.46 n 16 check 435671
+PROF weather_sept_85 pair or rb 54.50 n 2 check 71934
+PROF weather_sept_85 pair or rr 6.78 n 0 check 0
+PROF weather_sept_85 pair xor aa 5900.25 n 1558 check 2587303
+PROF weather_sept_85 pair xor ab 505.34 n 420 check 7156617
+PROF weather_sept_85 pair xor ar 429.56 n 20 check 502105
+PROF weather_sept_85 pair xor ba 594.33 n 440 check 9135991
+PROF weather_sept_85 pair xor bb 34.45 n 99 check 3644247
+PROF weather_sept_85 pair xor br 6.68 n 0 check 0
+PROF weather_sept_85 pair xor ra 343.95 n 16 check 426531
+PROF weather_sept_85 pair xor rb 53.09 n 2 check 66101
+PROF weather_sept_85 pair xor rr 7.42 n 0 check 0
+PROF weather_sept_85 pair andnot aa 1761.66 n 1558 check 1310784
+PROF weather_sept_85 pair andnot ab 824.01 n 420 check 272322
+PROF weather_sept_85 pair andnot ar 294.25 n 20 check 7678
+PROF weather_sept_85 pair andnot ba 624.31 n 440 check 8723928
+PROF weather_sept_85 pair andnot bb 231.22 n 99 check 971608
+PROF weather_sept_85 pair andnot br 6.78 n 0 check 0
+PROF weather_sept_85 pair andnot ra 372.62 n 16 check 424492
+PROF weather_sept_85 pair andnot rb 56.63 n 2 check 59646
+PROF weather_sept_85 pair andnot rr 7.22 n 0 check 0
+PROF weather_sept_85 decode and - 310.70 n 54 check 53556
+PROF weather_sept_85 decode or - 0.02 n 0 check 0
+PROF weather_sept_85 decode xor - 0.02 n 0 check 0
+PROF weather_sept_85 decode andnot - 237.22 n 29 check 46212
+PROF weather_sept_85 alloc bb 4.90 n 99 check 0
+PAIRS weather_sept_85 2555 matched, 570 lone, 99 bb, of 199 bitmap pairs

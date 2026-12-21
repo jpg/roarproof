@@ -426,6 +426,480 @@ fn profile_pairs(path: &str, reps: usize) {
     println!("PAIRS {} {} matched of {} bitmap pairs", name, pairs.len(), b.len() - 1);
 }
 
+/// Task 06g: decoders of 1,024 words, to compare loop shapes before proving
+/// one (unproved, in the Rust dialect). 0: shift past the lowest bit; 1:
+/// clear it (`w & (w - 1)`); 2: clear it, writing into a buffer by index.
+fn decode_proto(words: &[u64], shape: usize, out: &mut Vec<u16>) {
+    out.clear();
+    let mut i = 0;
+    if shape == 2 {
+        out.resize(65536, 0);
+        let mut n = 0;
+        while i < 1024 {
+            let mut w = words[i];
+            while w != 0 {
+                out[n] = (i as u32 * 64 + w.trailing_zeros()) as u16;
+                n += 1;
+                w = w & (w - 1);
+            }
+            i += 1;
+        }
+        out.truncate(n);
+        return;
+    }
+    while i < 1024 {
+        let mut w = words[i];
+        if shape == 0 {
+            let mut base = i as u32 * 64;
+            while w != 0 {
+                let t = w.trailing_zeros();
+                out.push((base + t) as u16);
+                w = (w >> t) >> 1;
+                base += t + 1;
+            }
+        } else {
+            while w != 0 {
+                out.push((i as u32 * 64 + w.trailing_zeros()) as u16);
+                w = w & (w - 1);
+            }
+        }
+        i += 1;
+    }
+}
+
+/// `decodebench SET...`: each decoder on the words of every bitset x bitset
+/// `and` of the successive pairs, ns per value.
+fn decodebench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut inputs: Vec<Vec<u64>> = Vec::new();
+    let mut s = 0;
+    while s + 1 < sets.len() {
+        // Words of each key of both bitmaps, then AND per key.
+        let (a, b) = (&sets[s], &sets[s + 1]);
+        let mut wa: Vec<(u16, Vec<u64>, usize)> = Vec::new();
+        let mut i = 0;
+        while i < a.len() {
+            let k = (a[i] >> 16) as u16;
+            let mut w = vec![0u64; 1024];
+            let mut c = 0;
+            while i < a.len() && (a[i] >> 16) as u16 == k {
+                let l = (a[i] & 0xffff) as usize;
+                w[l / 64] |= 1u64 << (l % 64);
+                c += 1;
+                i += 1;
+            }
+            wa.push((k, w, c));
+        }
+        let mut j = 0;
+        while j < b.len() {
+            let k = (b[j] >> 16) as u16;
+            let mut w = vec![0u64; 1024];
+            let mut c = 0;
+            while j < b.len() && (b[j] >> 16) as u16 == k {
+                let l = (b[j] & 0xffff) as usize;
+                w[l / 64] |= 1u64 << (l % 64);
+                c += 1;
+                j += 1;
+            }
+            let mut p = 0;
+            while p < wa.len() {
+                if wa[p].0 == k && wa[p].2 > 4096 && c > 4096 {
+                    let mut x = vec![0u64; 1024];
+                    let mut q = 0;
+                    while q < 1024 {
+                        x[q] = wa[p].1[q] & w[q];
+                        q += 1;
+                    }
+                    inputs.push(x);
+                }
+                p += 1;
+            }
+        }
+        s += 1;
+    }
+    // Only the results of at most 4,096 values: those that are decoded.
+    let mut kept: Vec<Vec<u64>> = Vec::new();
+    let mut k = 0;
+    while k < inputs.len() {
+        let mut c = 0;
+        let mut q = 0;
+        while q < 1024 {
+            c += inputs[k][q].count_ones();
+            q += 1;
+        }
+        if c <= 4096 {
+            kept.push(inputs[k].clone());
+        }
+        k += 1;
+    }
+    let inputs = kept;
+    let mut out: Vec<u16> = Vec::new();
+    let mut shape = 0;
+    while shape < 3 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut total: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut k = 0;
+            while k < inputs.len() {
+                decode_proto(&inputs[k], shape, &mut out);
+                c += out.len() as u64;
+                k += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            total = c;
+            r += 1;
+        }
+        t.sort();
+        let med = t[t.len() / 2];
+        println!("DECODE {} shape {} {} words-sets {} values {:.2} ns/value", base_name(path), shape, inputs.len(), total, med as f64 / total.max(1) as f64);
+        shape += 1;
+    }
+    // The library's own decoder on the same words, through a bitset store.
+    let mut stores: Vec<roarproof::bitset::BitsetStore> = Vec::new();
+    let mut k = 0;
+    while k < inputs.len() {
+        let mut bs = roarproof::bitset::BitsetStore::new();
+        let mut q = 0;
+        while q < 65536 {
+            if inputs[k][q / 64] >> (q % 64) & 1 == 1 {
+                bs.insert(q as u16);
+            }
+            q += 1;
+        }
+        stores.push(bs);
+        k += 1;
+    }
+    let mut t: Vec<u64> = Vec::new();
+    let mut total: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut c: u64 = 0;
+        let mut k = 0;
+        while k < stores.len() {
+            c += stores[k].to_array().len() as u64;
+            k += 1;
+        }
+        let dt = nanos(&t0);
+        if r > 0 {
+            t.push(dt);
+        }
+        total = c;
+        r += 1;
+    }
+    t.sort();
+    println!("DECODE {} library to_array {} values {:.2} ns/value", base_name(path), total, t[t.len() / 2] as f64 / total.max(1) as f64);
+}
+
+/// Task 06g: the first index from `i` on whose key is at least `k`, by
+/// galloping (1, 2, 4, ...), then a binary search (unproved prototype).
+fn advance_until(x: &[u16], k: u16, i: usize) -> usize {
+    let n = x.len();
+    let mut lo = i;
+    if lo >= n || x[lo] >= k {
+        return lo;
+    }
+    let mut step = 1;
+    let mut hi = lo + step;
+    while hi < n && x[hi] < k {
+        lo = hi;
+        step *= 2;
+        hi = lo + step;
+    }
+    if hi > n {
+        hi = n;
+    }
+    // x[lo] < k, and x[hi] >= k or hi = n.
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if x[mid] < k {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
+/// `walkbench SET...`: the key walk of `and` over successive pairs, step by
+/// step and by galloping, µs per pass, and the matches found.
+fn walkbench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut keys: Vec<Vec<u16>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let mut ks: Vec<u16> = Vec::new();
+        let mut i = 0;
+        while i < sets[s].len() {
+            let k = (sets[s][i] >> 16) as u16;
+            if ks.len() == 0 || ks[ks.len() - 1] != k {
+                ks.push(k);
+            }
+            i += 1;
+        }
+        keys.push(ks);
+        s += 1;
+    }
+    let mut shape = 0;
+    while shape < 3 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut s = 0;
+            while s + 1 < keys.len() {
+                let (x, y) = (&keys[s], &keys[s + 1]);
+                let (mut i, mut j) = (0, 0);
+                while i < x.len() && j < y.len() {
+                    if x[i] < y[j] {
+                        i = if shape == 0 { i + 1 } else if shape == 1 { advance_until(x, y[j], i + 1) } else if x[i + 1..].len() > 0 && x[i + 1] >= y[j] { i + 1 } else { advance_until(x, y[j], i + 1) };
+                    } else if y[j] < x[i] {
+                        j = if shape == 0 { j + 1 } else if shape == 1 { advance_until(y, x[i], j + 1) } else if y[j + 1..].len() > 0 && y[j + 1] >= x[i] { j + 1 } else { advance_until(y, x[i], j + 1) };
+                    } else {
+                        c += 1;
+                        i += 1;
+                        j += 1;
+                    }
+                }
+                s += 1;
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            r += 1;
+        }
+        t.sort();
+        println!("WALK {} shape {} {:.2} us matches {}", base_name(path), shape, t[t.len() / 2] as f64 / 1000.0, check);
+        shape += 1;
+    }
+}
+
+/// A container's kind as the harness can see it: 0 array, 1 bitset, 2 runs.
+fn kind_of(c: &roarproof::container::Container) -> usize {
+    if c.is_run() {
+        2
+    } else if c.len() > 4096 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Task 06g's profile of the successive workload (not part of the protocol):
+/// where `and`, `or`, `xor` and `andnot` spend their time. Each line is the
+/// median of `reps` passes, in µs per pass over all successive pairs:
+///   op OP: the whole operation, as `successive` times it;
+///   walk: the walk over the keys alone;
+///   copy OP K: `Container::copy` of every container that OP copies whole
+///     (its key is on one side only), K = array, bitset or run;
+///   pair OP KK: the `Container` op on the matched pairs of kinds KK
+///     (a array, b bitset, r run), with each result's `len`;
+///   decode OP: `BitsetStore::to_array` of the results of OP on bitset x
+///     bitset pairs that leave at most 4,096 values, built beforehand;
+///   alloc bb: `BitsetStore::new()` once per bitset x bitset pair.
+fn profile_ops(path: &str, reps: usize) {
+    use roarproof::bitset::BitsetStore;
+    use roarproof::container::Container;
+    let sets = load_sets(path);
+    let b = build_all(&sets);
+    let mut keys: Vec<Vec<u16>> = Vec::new();
+    let mut conts: Vec<Vec<Container>> = Vec::new();
+    let mut s = 0;
+    while s < sets.len() {
+        let ids = &sets[s];
+        let mut ks: Vec<u16> = Vec::new();
+        let mut cs: Vec<Container> = Vec::new();
+        let mut i = 0;
+        while i < ids.len() {
+            let k = (ids[i] >> 16) as u16;
+            let mut c = Container::new();
+            while i < ids.len() && (ids[i] >> 16) as u16 == k {
+                c.insert((ids[i] & 0xffff) as u16);
+                i += 1;
+            }
+            ks.push(k);
+            cs.push(c.optimize());
+        }
+        keys.push(ks);
+        conts.push(cs);
+        s += 1;
+    }
+    // Matched pairs (bitmap, i, j); unmatched (bitmap, index, left side?).
+    let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+    let mut lone: Vec<(usize, usize, bool)> = Vec::new();
+    let mut s = 0;
+    while s + 1 < keys.len() {
+        let (x, y) = (&keys[s], &keys[s + 1]);
+        let (mut i, mut j) = (0, 0);
+        while i < x.len() || j < y.len() {
+            if j == y.len() || (i < x.len() && x[i] < y[j]) {
+                lone.push((s, i, true));
+                i += 1;
+            } else if i == x.len() || y[j] < x[i] {
+                lone.push((s + 1, j, false));
+                j += 1;
+            } else {
+                pairs.push((s, i, j));
+                i += 1;
+                j += 1;
+            }
+        }
+        s += 1;
+    }
+    let opnames = ["and", "or", "xor", "andnot"];
+    let kn = ["a", "b", "r"];
+    let kname = ["array", "bitset", "run"];
+    // Results of bb pairs with at most 4,096 values, as bitset stores.
+    let mut small: Vec<Vec<BitsetStore>> = Vec::new();
+    let mut nbb = 0;
+    let mut o = 0;
+    while o < 4 {
+        let mut v: Vec<BitsetStore> = Vec::new();
+        let mut p = 0;
+        while p < pairs.len() {
+            let (s, i, j) = pairs[p];
+            let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+            if kind_of(x) == 1 && kind_of(y) == 1 {
+                if o == 0 {
+                    nbb += 1;
+                }
+                let z = if o == 0 { x.and(y) } else if o == 1 { x.or(y) } else if o == 2 { x.xor(y) } else { x.andnot(y) };
+                if z.len() <= 4096 {
+                    let mut bs = BitsetStore::new();
+                    let vals = z.to_vec();
+                    let mut k = 0;
+                    while k < vals.len() {
+                        bs.insert(vals[k]);
+                        k += 1;
+                    }
+                    v.push(bs);
+                }
+            }
+            p += 1;
+        }
+        small.push(v);
+        o += 1;
+    }
+    let name = base_name(path);
+    // Parts: 0..4 ops, 4 walk, 5..17 copies (4 ops x 3 kinds), 17..53 pairs
+    // (4 ops x 9 classes), 53..57 decode, 57 alloc.
+    let mut part = 0;
+    while part < 58 {
+        let mut t: Vec<u64> = Vec::new();
+        let mut check: u64 = 0;
+        let mut items: u64 = 0;
+        let mut r = 0;
+        while r <= reps {
+            let t0 = Instant::now();
+            let mut c: u64 = 0;
+            let mut n: u64 = 0;
+            if part < 4 {
+                let mut i = 0;
+                while i + 1 < b.len() {
+                    let x = if part == 0 { b[i].and(&b[i + 1]) } else { apply(part + 1, &b[i], &b[i + 1]) };
+                    c += x.len();
+                    i += 1;
+                }
+            } else if part == 4 {
+                let mut s = 0;
+                while s + 1 < keys.len() {
+                    let (x, y) = (&keys[s], &keys[s + 1]);
+                    let (mut i, mut j) = (0, 0);
+                    while i < x.len() && j < y.len() {
+                        if x[i] < y[j] {
+                            i += 1;
+                        } else if y[j] < x[i] {
+                            j += 1;
+                        } else {
+                            c += 1;
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                    s += 1;
+                }
+            } else if part < 17 {
+                let op = (part - 5) / 3;
+                let k = (part - 5) % 3;
+                let mut p = 0;
+                while p < lone.len() {
+                    let (s, i, left) = lone[p];
+                    let wanted = op == 1 || op == 2 || (op == 3 && left);
+                    if wanted && kind_of(&conts[s][i]) == k {
+                        c += conts[s][i].copy().len() as u64;
+                        n += 1;
+                    }
+                    p += 1;
+                }
+            } else if part < 53 {
+                let op = (part - 17) / 9;
+                let cls = (part - 17) % 9;
+                let mut p = 0;
+                while p < pairs.len() {
+                    let (s, i, j) = pairs[p];
+                    let (x, y) = (&conts[s][i], &conts[s + 1][j]);
+                    if kind_of(x) * 3 + kind_of(y) == cls {
+                        let z = if op == 0 { x.and(y) } else if op == 1 { x.or(y) } else if op == 2 { x.xor(y) } else { x.andnot(y) };
+                        c += z.len() as u64;
+                        n += 1;
+                    }
+                    p += 1;
+                }
+            } else if part < 57 {
+                let v = &small[part - 53];
+                let mut k = 0;
+                while k < v.len() {
+                    c += v[k].to_array().len() as u64;
+                    n += 1;
+                    k += 1;
+                }
+            } else {
+                let mut k = 0;
+                while k < nbb {
+                    c += BitsetStore::new().len() as u64;
+                    n += 1;
+                    k += 1;
+                }
+            }
+            let dt = nanos(&t0);
+            if r > 0 {
+                t.push(dt);
+            }
+            check = c;
+            items = n;
+            r += 1;
+        }
+        t.sort();
+        let label = if part < 4 {
+            format!("op {}", opnames[part])
+        } else if part == 4 {
+            "walk -".to_string()
+        } else if part < 17 {
+            format!("copy {} {}", opnames[(part - 5) / 3], kname[(part - 5) % 3])
+        } else if part < 53 {
+            let cls = (part - 17) % 9;
+            format!("pair {} {}{}", opnames[(part - 17) / 9], kn[cls / 3], kn[cls % 3])
+        } else if part < 57 {
+            format!("decode {} -", opnames[part - 53])
+        } else {
+            "alloc bb".to_string()
+        };
+        println!("PROF {} {} {:.2} n {} check {}", name, label, t[t.len() / 2] as f64 / 1000.0, items, check);
+        part += 1;
+    }
+    println!("PAIRS {} {} matched, {} lone, {} bb, of {} bitmap pairs", name, pairs.len(), lone.len(), nbb, b.len() - 1);
+}
+
 // Candidate kernels for task 06e, written here in the Rust dialect (with its
 // checks) to compare shapes before proving one. Not roarproof's code.
 fn k_merge(a: &[u16], b: &[u16]) -> u64 {
@@ -1037,6 +1511,247 @@ fn write_wl(path: &str, reps: usize) {
         r += 1;
     }
     report("write", &base_name(path), "serialize", 1, bytes, check, &t);
+}
+
+/// Task 06g: where the writing workload's time goes. ns per pass over every
+/// bitmap of one input: `serialized_size` alone, `serialize` alone, and
+/// `serialize_into` one buffer that is cleared and reused.
+fn write_prof(path: &str, reps: usize) {
+    let b = build_all(&load_sets(path));
+    let mut t_size = Vec::new();
+    let mut t_ser = Vec::new();
+    let mut t_into = Vec::new();
+    let mut sink: u64 = 0;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            sink += b[i].serialized_size() as u64;
+            i += 1;
+        }
+        t_size.push(nanos(&t0));
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            out.push(b[i].serialize());
+            i += 1;
+        }
+        t_ser.push(nanos(&t0));
+        sink += out.len() as u64;
+        drop(out);
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < b.len() {
+            buf.clear();
+            b[i].serialize_into(&mut buf);
+            sink += buf.len() as u64;
+            i += 1;
+        }
+        t_into.push(nanos(&t0));
+        r += 1;
+    }
+    println!(
+        "WPROF {} bitmaps {} serialized_size_ns {} serialize_ns {} serialize_into_reused_ns {} sink {}",
+        base_name(path),
+        b.len(),
+        median(t_size),
+        median(t_ser),
+        median(t_into),
+        sink
+    );
+}
+
+/// Task 06g part 5: loading the bytes that `serialize` wrote for one input
+/// of the writing workload. ns per pass over every bitmap of the input, for
+/// `deserialize`, `View::new`, and `validate`; a mismatch with the bitmaps
+/// written is reported.
+fn load_wl(path: &str, reps: usize) {
+    use roarproof::view::View;
+    let b = build_all(&load_sets(path));
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let s = b[i].serialize();
+        total += s.len() as u64;
+        blobs.push(s);
+        i += 1;
+    }
+    let mut t_de = Vec::new();
+    let mut t_view = Vec::new();
+    let mut t_val = Vec::new();
+    let mut t_view_one = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        // Each bitmap is freed inside the timed pass, as the C and Rust
+        // harnesses do.
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < blobs.len() {
+            let m = RoaringBitmap::deserialize(&blobs[i]).unwrap();
+            sink += m.is_empty() as u64;
+            drop(m);
+            i += 1;
+        }
+        t_de.push(nanos(&t0));
+        if r == 0 {
+            let mut i = 0;
+            while i < blobs.len() {
+                let m = RoaringBitmap::deserialize(&blobs[i]).unwrap();
+                if m.len() != b[i].len() || m.to_vec() != b[i].to_vec() {
+                    println!("MISMATCH load {} {}", base_name(path), i);
+                }
+                i += 1;
+            }
+        }
+
+        let t0 = Instant::now();
+        let mut vs: Vec<View> = Vec::new();
+        let mut i = 0;
+        while i < blobs.len() {
+            vs.push(View::new(&blobs[i]).unwrap());
+            i += 1;
+        }
+        t_view.push(nanos(&t0));
+        sink += vs.len() as u64;
+        drop(vs);
+
+        // Open all, then use one: view all and decode the middle one.
+        let t0 = Instant::now();
+        let mut vs: Vec<View> = Vec::new();
+        let mut i = 0;
+        while i < blobs.len() {
+            vs.push(View::new(&blobs[i]).unwrap());
+            i += 1;
+        }
+        let one = vs[vs.len() / 2].to_bitmap();
+        t_view_one.push(nanos(&t0));
+        sink += one.len();
+        drop(vs);
+
+        let t0 = Instant::now();
+        let mut i = 0;
+        while i < blobs.len() {
+            if RoaringBitmap::validate(&blobs[i]) {
+                sink += 1;
+            }
+            i += 1;
+        }
+        t_val.push(nanos(&t0));
+        r += 1;
+    }
+    println!(
+        "LOAD {} bitmaps {} bytes {} deserialize_ns {} view_ns {} validate_ns {} view_all_decode_one_ns {} sink {}",
+        base_name(path),
+        blobs.len(),
+        total,
+        median(t_de),
+        median(t_view),
+        median(t_val),
+        median(t_view_one),
+        sink
+    );
+}
+
+/// Task 06g part 5.5: `contains` read in place. For each bitmap of one
+/// input, 64 of its values and the 64 values one past them (mostly misses);
+/// ns per pass over every probe, through `View::contains` on the serialized
+/// bytes and through `RoaringBitmap::contains`. A disagreement is reported.
+fn probe_wl(path: &str, reps: usize) {
+    use roarproof::view::View;
+    let b = build_all(&load_sets(path));
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut probes: Vec<Vec<u32>> = Vec::new();
+    let mut n_probes: u64 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        blobs.push(b[i].serialize());
+        let vals = b[i].to_vec();
+        let mut ps: Vec<u32> = Vec::new();
+        if !vals.is_empty() {
+            let step = if vals.len() > 64 { vals.len() / 64 } else { 1 };
+            let mut j = 0;
+            while j < vals.len() {
+                ps.push(vals[j]);
+                ps.push(vals[j].wrapping_add(1));
+                j += step;
+            }
+        }
+        n_probes += ps.len() as u64;
+        probes.push(ps);
+        i += 1;
+    }
+    let mut vs: Vec<View> = Vec::new();
+    let mut i = 0;
+    while i < blobs.len() {
+        vs.push(View::new(&blobs[i]).unwrap());
+        i += 1;
+    }
+    let mut t_view = Vec::new();
+    let mut t_bm = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let t0 = Instant::now();
+        let mut hits_v: u64 = 0;
+        let mut i = 0;
+        while i < vs.len() {
+            for &x in probes[i].iter() {
+                if vs[i].contains(x) {
+                    hits_v += 1;
+                }
+            }
+            i += 1;
+        }
+        t_view.push(nanos(&t0));
+        let t0 = Instant::now();
+        let mut hits_b: u64 = 0;
+        let mut i = 0;
+        while i < b.len() {
+            for &x in probes[i].iter() {
+                if b[i].contains(x) {
+                    hits_b += 1;
+                }
+            }
+            i += 1;
+        }
+        t_bm.push(nanos(&t0));
+        if hits_v != hits_b {
+            println!("MISMATCH probe {} {} {}", base_name(path), hits_v, hits_b);
+        }
+        sink += hits_v;
+        r += 1;
+    }
+    println!(
+        "PROBE {} bitmaps {} probes {} view_contains_ns {} bitmap_contains_ns {} sink {}",
+        base_name(path),
+        blobs.len(),
+        n_probes,
+        median(t_view),
+        median(t_bm),
+        sink
+    );
+}
+
+/// Task 06g part 5: writes `outdir/NAME.blobs`, the bytes that `serialize`
+/// writes for each bitmap of one input (a u32 length, then the bytes), for
+/// the other libraries' `load` modes.
+fn dump_blobs(path: &str, outdir: &str) {
+    let b = build_all(&load_sets(path));
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let s = b[i].serialize();
+        put_u32(&mut out, s.len() as u32);
+        out.extend_from_slice(&s);
+        i += 1;
+    }
+    std::fs::create_dir_all(outdir).unwrap();
+    std::fs::write(format!("{}/{}.blobs", outdir, base_name(path)), out).unwrap();
 }
 
 /// The median of the passes after the first.
@@ -2067,6 +2782,48 @@ fn main() {
         let mut i = 2;
         while i < n {
             profile_pairs(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 4 && args[1] == "dump" {
+        let mut i = 3;
+        while i < n {
+            dump_blobs(&args[i], &args[2]);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "load" {
+        let mut i = 2;
+        while i < n {
+            load_wl(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "writeprof" {
+        let mut i = 2;
+        while i < n {
+            write_prof(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "probe" {
+        let mut i = 2;
+        while i < n {
+            probe_wl(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "walkbench" {
+        let mut i = 2;
+        while i < n {
+            walkbench(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "decodebench" {
+        let mut i = 2;
+        while i < n {
+            decodebench(&args[i], reps);
+            i += 1;
+        }
+    } else if n >= 3 && args[1] == "profile-ops" {
+        let mut i = 2;
+        while i < n {
+            profile_ops(&args[i], reps);
             i += 1;
         }
     } else if n >= 3 && args[1] == "kernels" {
