@@ -491,9 +491,9 @@ impl Container {
         Container::from_sorted(crate::merge::and(&a, &b))
     }
 
-    /// How many values both containers hold, allocating nothing: two bitsets
-    /// word by word; else the values of an array, or of runs, that the other
-    /// side holds.
+    /// How many values both containers hold: two bitsets word by word; runs
+    /// with a bitset by `RunStore::and_len_bits`; else, allocating nothing,
+    /// the values of an array, or of runs, that the other side holds.
     pub(crate) fn and_len(&self, other: &Container) -> usize
         ensures values { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
         ensures bound { result ≤ 65536 }
@@ -519,12 +519,12 @@ impl Container {
             Store::Bitset(x) => match &other.store {
                 Store::Bitset(y) => x.and_len(y),
                 Store::Array(b) => b.count_bits(x),
-                Store::Run(r) => r.count_in_bits(x),
+                Store::Run(r) => r.and_len_bits(x),
             },
             Store::Run(r) => match &other.store {
                 Store::Array(b) => b.count_in_runs(r),
                 Store::Run(q) => r.and_len_merge(q),
-                Store::Bitset(y) => r.count_in_bits(y),
+                Store::Bitset(y) => r.and_len_bits(y),
             },
         }
     }

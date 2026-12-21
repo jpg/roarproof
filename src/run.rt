@@ -163,6 +163,18 @@ impl RunStore {
         count
     }
 
+    /// How many of the values a bitset holds: with 32 runs or more, make the
+    /// runs a bitset and count word by word; else `count_in_bits`.
+    pub(crate) fn and_len_bits(&self, other: &BitsetStore) -> usize
+        ensures { result ≡ length (specs.and (specs.values self.now) (specs.values other.now)) }
+    {
+        if self.runs.len() >= 32 {
+            self.to_bitset().and_len(other)
+        } else {
+            self.count_in_bits(other)
+        }
+    }
+
     /// How many of the values are below `p`, run by run.
     fn rank(&self, p: u32) -> usize
         ensures { result ≡ length (specs.filter (λ y. ltb y p) (specs.values self.now)) }
