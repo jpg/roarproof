@@ -84,6 +84,7 @@ from native.Bits use test_bit
 from native.List use get_or
 -- Task 06g: what the other libraries do.
 from Rattle.roarproof.crate.given use bitmap-impl-RoaringBitmap-advance-given
+from Rattle.roarproof.crate.given use serial-put_u32s-given, serial-put_u64s-given
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
@@ -967,4 +968,21 @@ bitmap-impl-RoaringBitmap-advance = record {
       × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
   bisect = λ now. (now.i ≤ now.lo) × (now.lo < now.hi) × (now.hi ≤ now.n) × (now.n ≡ length now.fields_of-self.entries)
       × ((v : ℕ) → get_elem? (keys now.fields_of-self.entries) now.lo ≡ Some v → v < now.key);
+}
+
+-- Task 06g: the list writers, as `put_values` (task 06d).
+abbrev pub serial-put_u32s {𝓁} : serial-put_u32s-given {𝓁, _}
+serial-put_u32s = record {
+  loop-i = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
+  loop-i-2 = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 4 (take now.i now.vs.now));
+}
+
+abbrev pub serial-put_u64s {𝓁} : serial-put_u64s-given {𝓁, _}
+serial-put_u64s = record {
+  loop-i = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.vs.now));
+  loop-i-2 = λ now. (now.i ≤ length now.vs.now) × (now.n ≡ length now.vs.now)
+      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 8 (take now.i now.vs.now));
 }

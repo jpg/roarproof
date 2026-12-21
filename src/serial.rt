@@ -98,6 +98,44 @@ pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
     }
 }
 
+/// Appends each value in four bytes: 16 at a time, as one vector's
+/// little-endian bytes, and the rest one by one (task 06g).
+pub fn put_u32s(out: &mut Vec<u8>, vs: &[u32])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 4 vs.now }
+{
+    let n = vs.len();
+    let mut i = 0;
+    while i + 16 <= n {
+        let v: Simd<u32, 16> = unsafe { Simd::from_slice_unchecked(&vs[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 16;
+    }
+    while i < n {
+        put_u32(out, vs[i]);
+        i += 1;
+    }
+}
+
+/// Appends each value in eight bytes: 8 at a time, as one vector's
+/// little-endian bytes, and the rest one by one (task 06g).
+pub fn put_u64s(out: &mut Vec<u8>, vs: &[u64])
+    ensures { out.new ≡ out.old ++ specs.all_le_bytes 8 vs.now }
+{
+    let n = vs.len();
+    let mut i = 0;
+    while i + 8 <= n {
+        let v: Simd<u64, 8> = unsafe { Simd::from_slice_unchecked(&vs[i..]) };
+        let b = v.to_le_bytes();
+        out.extend_from_bytes(b.as_array().as_slice());
+        i += 8;
+    }
+    while i < n {
+        put_u64(out, vs[i]);
+        i += 1;
+    }
+}
+
 /// Pairs `i` to `i + r` of `pairs`, each as one lane `s + 65536 l`, whose
 /// four bytes are the pair's two values; the lanes after `r` are 0.
 fn gather_pairs(pairs: &[(u16, u16)], i: usize, r: usize) -> [u32; 16]

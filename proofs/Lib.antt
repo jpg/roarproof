@@ -411,6 +411,14 @@ pub from Rattle.roarproof.crate.proofs.ReadBlocks use
     serial-read_u32s-returns-then-len-n, serial-read_u32s-loop-k-preserved, serial-read_u32s-returns,
     serial-read_u64s-returns-then-len-n, serial-read_u64s-loop-k-preserved, serial-read_u64s-returns,
     serial-read_pairs-returns-then-len-n, serial-read_pairs-loop-k-preserved, serial-read_pairs-returns
+pub mod WriteBlocks
+pub from Rattle.roarproof.crate.proofs.WriteBlocks use
+    serial-put_u32s-loop-i-init, serial-put_u32s-loop-i-preserved, serial-put_u32s-loop-i-2-preserved,
+    serial-put_u32s-returns,
+    serial-put_u64s-loop-i-init, serial-put_u64s-loop-i-preserved, serial-put_u64s-loop-i-2-preserved,
+    serial-put_u64s-returns
+pub mod Saving
+pub from Rattle.roarproof.crate.proofs.Saving use bitmap-impl-RoaringBitmap-serialize_into-returns
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

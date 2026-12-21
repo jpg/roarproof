@@ -545,6 +545,20 @@ impl RoaringBitmap {
         out
     }
 
+    /// Appends to `out` what `serialize` returns, so that a caller with its
+    /// own buffer needs no second one and no copy (task 06g).
+    pub fn serialize_into(&self, out: &mut Vec<u8>)
+        ensures { out.new ≡ out.old ++ specs.encode self.now }
+    {
+        let _ = self.entries.len();
+        out.reserve_exact(self.serialized_size());
+        if self.has_runs() {
+            self.write_with_runs(out);
+        } else {
+            self.write_without_runs(out);
+        }
+    }
+
     /// How many bytes `serialize` writes.
     pub fn serialized_size(&self) -> usize
         ensures { result ≡ length (specs.encode self.now) }
