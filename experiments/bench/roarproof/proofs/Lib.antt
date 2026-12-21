@@ -13,3 +13,6 @@ pub from Rattle.bench_roarproof.crate.proofs.Sorted use
     sorted-encode_passes-loop-r-init, sorted-encode_passes-loop-r-preserved,
     sorted-encode_passes-pass-last-requires, sorted-encode_passes-pass-out-requires,
     sorted-encode_passes-overflow_add-r
+-- Task 06d
+pub mod Words
+pub from Rattle.bench_roarproof.crate.proofs.Words use wordbench-put_words-requires

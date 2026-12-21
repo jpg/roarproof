@@ -1123,6 +1123,165 @@ fn suite(dir: &str, what: &str, reps: usize) {
     }
 }
 
+/// Task 06d part 3: the encoder's bitset blocks (more than 4,096 IDs with
+/// one key), each half on its own. ns per pass over every such block of the
+/// input: the store as `write_block` filled it before (insert, then
+/// write_to); the words built per ID; the words built per word with a local
+/// accumulator; and `put_words` of built words.
+fn wordbench(path: &str, reps: usize) {
+    let sets = load_sets(path);
+    let mut blocks: Vec<(usize, usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < sets.len() {
+        let ids = &sets[i];
+        let mut s = 0;
+        while s < ids.len() {
+            let k = ids[s] >> 16;
+            let mut j = s;
+            while j < ids.len() && ids[j] >> 16 == k {
+                j += 1;
+            }
+            if j - s > 4096 {
+                blocks.push((i, s, j));
+            }
+            s = j;
+        }
+        i += 1;
+    }
+    let mut t_store = Vec::new();
+    let mut t_id = Vec::new();
+    let mut t_word = Vec::new();
+    let mut t_put = Vec::new();
+    let mut t_free = Vec::new();
+    let mut sink: u64 = 0;
+    let mut r = 0;
+    while r <= reps {
+        let mut out: Vec<u8> = Vec::new();
+        out.reserve_exact(8192 * blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut st = roarproof::bitset::BitsetStore::new();
+            let mut t = s;
+            while t < j {
+                st.insert((sets[i][t] % 65536) as u16);
+                t += 1;
+            }
+            st.write_to(&mut out);
+            b += 1;
+        }
+        t_store.push(nanos(&t0));
+        sink += out.len() as u64;
+
+        let mut all: Vec<[u64; 1024]> = Vec::new();
+        all.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                words[k] = words[k] | (1u64 << (low % 64));
+                t += 1;
+            }
+            all.push(words);
+            b += 1;
+        }
+        t_id.push(nanos(&t0));
+        sink += all.len() as u64;
+
+        let mut all2: Vec<[u64; 1024]> = Vec::new();
+        all2.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut cur = ((sets[i][s] % 65536) / 64) as usize;
+            let mut acc: u64 = 0;
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                if k != cur {
+                    words[cur] = acc;
+                    cur = k;
+                    acc = 0;
+                }
+                acc = acc | (1u64 << (low % 64));
+                t += 1;
+            }
+            words[cur] = acc;
+            all2.push(words);
+            b += 1;
+        }
+        t_word.push(nanos(&t0));
+        sink += all2.len() as u64;
+        if all2 != all {
+            println!("MISMATCH words {}", base_name(path));
+        }
+
+        // Per word, no branch: the word so far is stored at each ID.
+        let mut all3: Vec<[u64; 1024]> = Vec::new();
+        all3.reserve_exact(blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < blocks.len() {
+            let (i, s, j) = blocks[b];
+            let mut words = [0u64; 1024];
+            let mut cur: usize = 0;
+            let mut acc: u64 = 0;
+            let mut t = s;
+            while t < j {
+                let low = sets[i][t] % 65536;
+                let k = (low / 64) as usize;
+                let keep = if k == cur { acc } else { 0 };
+                acc = keep | (1u64 << (low % 64));
+                cur = k;
+                words[k] = acc;
+                t += 1;
+            }
+            all3.push(words);
+            b += 1;
+        }
+        t_free.push(nanos(&t0));
+        sink += all3.len() as u64;
+        if all3 != all {
+            println!("MISMATCH words3 {}", base_name(path));
+        }
+
+        let mut out2: Vec<u8> = Vec::new();
+        out2.reserve_exact(8192 * blocks.len());
+        let t0 = Instant::now();
+        let mut b = 0;
+        while b < all.len() {
+            roarproof::serial::put_words(&mut out2, &all[b]);
+            b += 1;
+        }
+        t_put.push(nanos(&t0));
+        sink += out2.len() as u64;
+        if out2 != out {
+            println!("MISMATCH {}", base_name(path));
+        }
+        r += 1;
+    }
+    println!(
+        "WORDS {} blocks {} store_ns {} per_id_ns {} per_word_ns {} per_word_nobranch_ns {} put_words_ns {} sink {}",
+        base_name(path),
+        blocks.len(),
+        median(t_store),
+        median(t_id),
+        median(t_word),
+        median(t_free),
+        median(t_put),
+        sink
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut n = args.len();
@@ -1163,6 +1322,13 @@ fn main() {
         while i < SYNTH.len() + REAL.len() {
             let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
             profile(&format!("{}/{}.bin", args[2], input), reps);
+            i += 1;
+        }
+    } else if n == 3 && args[1] == "wordbench" {
+        let mut i = 0;
+        while i < SYNTH.len() + REAL.len() {
+            let input = if i < SYNTH.len() { SYNTH[i] } else { REAL[i - SYNTH.len()] };
+            wordbench(&format!("{}/{}.bin", args[2], input), reps);
             i += 1;
         }
     } else if n == 2 && args[1] == "copybench" {
