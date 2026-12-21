@@ -1,0 +1,294 @@
+diff --git a/proofs/BlockWords.antt b/proofs/BlockWords.antt
+index 95927c0..68b2a2f 100644
+--- a/proofs/BlockWords.antt
++++ b/proofs/BlockWords.antt
+@@ -7,7 +7,16 @@ from RattleGenerated.Prelude use ThisTarget
+ mod BlockWords ⦃this_target : ThisTarget⦄ where
+ 
+ from Rattle.roarproof.crate.needs use
+-    encoder-block_words-loop-t-init-goal, encoder-block_words-loop-t-preserved-goal, encoder-block_words-returns-goal
++    encoder-block_words-loop-t-init-goal, encoder-block_words-loop-t-preserved-goal, encoder-block_words-returns-goal,
++    encoder-gather_lows-loop-j-init-goal, encoder-gather_lows-loop-j-preserved-goal, encoder-gather_lows-returns-goal,
++    encoder-put_lows-loop-n-init-goal, encoder-put_lows-loop-n-preserved-goal, encoder-put_lows-loop-i-preserved-goal,
++    encoder-put_lows-returns-goal
++from Rattle.roarproof.specs.Lemmas.Blocks use all_le_append, bytes_all, copy_step
++from Rattle.roarproof.specs.Lemmas.Writers use all_le_end, all_le_step
++from Rattle.roarproof.specs.Format use all_le_bytes
++from Rattle.core.specs.Numbers.Simd use HasBytes
++from native.List use take_of_length-le
++from std.List use append_assoc
+ from Rattle.roarproof.specs.Lemmas.BlockWords use at_replicate, at_set_other, at_set_same, keep_found, word_step
+ from Rattle.roarproof.specs.Lemmas.Bits use words_zero
+ from Rattle.roarproof.specs.Lemmas.Normalize use pack_words_all, pack_words_length, to_bitset_values
+@@ -80,3 +89,82 @@ encoder-block_words-returns known =
+     let allw = items_all (λ w. w < 2 ^ 64) ws (λ q b e. known.ranges-loop-t.words-items q b e) in
+     words_unique 0 ws (to_bitset L) (inv.2 ∙ sym (pack_words_length 0 1024 L)) allw (pack_words_all 0 1024 L)
+       (vals ∙ sym (to_bitset_values L known.requires))
++
++-- The encoder's arrays: 32 low parts at a time, as one vector's bytes.
++
++pub encoder-gather_lows-loop-j-init {𝓁} : encoder-gather_lows-loop-j-init-goal {𝓁}
++encoder-gather_lows-loop-j-init known =
++    let L = low_parts known.args.block.now in
++    let i = known.args.i in
++    (omega, ap (λ k. take k L) (let e : i + 0 ≡ i = omega in e) ∙ sym (append-nil (take i L)))
++
++pub encoder-gather_lows-loop-j-preserved {𝓁} : encoder-gather_lows-loop-j-preserved-goal {𝓁}
++encoder-gather_lows-loop-j-preserved known =
++    let B = known.args.block.now in
++    let L = low_parts B in
++    let i = known.args.i in
++    let j = known.loop-j.j in
++    let inv = known.loop-j.invariant in
++    let v = known.element-block.value in
++    let room : j < length known.loop-j.buf = omega only (known.loop-j-test.is, known.ranges-loop-j.buf-length) in
++    let step = copy_step L i j known.loop-j.buf (v % 65536) (low_at B (i + j) v known.element-block.is) room inv.1 in
++    (omega only (known.j.is, known.loop-j-test.is), rw (known.j.is) step)
++
++pub encoder-gather_lows-returns {𝓁} : encoder-gather_lows-returns-goal {𝓁}
++encoder-gather_lows-returns known =
++    let L = low_parts known.args.block.now in
++    let i = known.args.i in
++    let buf = known.loop-j.buf in
++    let inv = known.loop-j.invariant in
++    let done : known.loop-j.j ≡ 32 = omega only (known.loop-j-test.is, inv.0) in
++    subst (λ k. take (i + k) L ≡ take i L ++ take k buf) done inv.1
++    ∙ ap (λ l. take i L ++ l) (take_of_length-le buf {i = 32} (omega only (known.ranges-loop-j.buf-length)))
++
++pub encoder-put_lows-loop-n-init {𝓁} : encoder-put_lows-loop-n-init-goal {𝓁}
++encoder-put_lows-loop-n-init known = (omega, known.len-n.ensures.value, sym (append-nil known.args.out.old))
++
++pub encoder-put_lows-loop-n-preserved {𝓁} : encoder-put_lows-loop-n-preserved-goal {𝓁}
++encoder-put_lows-loop-n-preserved known =
++    let B = known.args.block.now in
++    let L = low_parts B in
++    let old = known.args.out.old in
++    let i = known.loop-n.i in
++    let inv = known.loop-n.invariant in
++    let g = known.gather_lows.result in
++    let bytes = known.as_slice.result.now in
++    let be : bytes ≡ known.to_le_bytes-b.result = known.as_slice.ensures.value ∙ known.as_array.ensures.value in
++    let lanes : known.from_array.result ≡ g = known.from_array.ensures.value in
++    let glen : length g ≡ 32 = known.gather_lows.range-length in
++    let has : HasBytes 2 32 g bytes =
++        subst (λ b. HasBytes 2 32 g b) (sym be)
++          (subst (λ l. HasBytes 2 32 l known.to_le_bytes-b.result) lanes known.to_le_bytes-b.ensures.value) in
++    let bytes_is : bytes ≡ all_le_bytes 2 g =
++        bytes_all 2 g bytes (ap length be ∙ known.to_le_bytes-b.range-length ∙ ap (λ n. 2 * n) (sym glen))
++          (subst (λ n. HasBytes 2 n g bytes) (sym glen) has) in
++    ( omega only (known.i.is, inv.0, inv.1, known.loop-n-test.is), inv.1
++    , known.extend_from_bytes.ensures.value ∙ ap (λ o. o ++ bytes) inv.2
++      ∙ append_assoc old (all_le_bytes 2 (take i L)) bytes
++      ∙ ap (λ l. old ++ (all_le_bytes 2 (take i L) ++ l)) bytes_is
++      ∙ ap (λ l. old ++ l)
++          (sym (all_le_append 2 (take i L) g) ∙ ap (all_le_bytes 2) (sym known.gather_lows.ensures.value))
++      ∙ ap (λ k. old ++ all_le_bytes 2 (take k L)) (sym known.i.is) )
++
++pub encoder-put_lows-loop-i-preserved {𝓁} : encoder-put_lows-loop-i-preserved-goal {𝓁}
++encoder-put_lows-loop-i-preserved known =
++    let B = known.args.block.now in
++    let L = low_parts B in
++    let inv = known.loop-i.invariant in
++    let v = known.element-block.value in
++    let eq = known.put_u16.ensures.value
++        ∙ all_le_step 2 known.args.out.old L known.loop-i.out known.loop-i.i (v % 65536)
++            (low_at B known.loop-i.i v known.element-block.is) inv.2 in
++    ( omega only (known.i.is, known.loop-i-test.is, inv.1, known.len-n.ensures.value), inv.1
++    , eq ∙ ap (λ k. known.args.out.old ++ all_le_bytes 2 (take k L)) (sym known.i.is) )
++
++pub encoder-put_lows-returns {𝓁} : encoder-put_lows-returns-goal {𝓁}
++encoder-put_lows-returns known =
++    let B = known.args.block.now in
++    let inv = known.loop-i.invariant in
++    known.end-out
++    ∙ all_le_end 2 known.args.out.old (low_parts B) known.loop-i.out known.loop-i.i
++        (omega only (known.loop-i-test.is, inv.1, low_length B)) inv.2
+diff --git a/proofs/Encoder.antt b/proofs/Encoder.antt
+index c970532..d6e89b0 100644
+--- a/proofs/Encoder.antt
++++ b/proofs/Encoder.antt
+@@ -35,8 +35,7 @@ from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+ from Rattle.roarproof.crate.needs use
+     encoder-write_block-loop-t-init-goal, encoder-write_block-loop-e-init-goal,
+     encoder-write_block-loop-e-preserved-goal, encoder-write_block-cast-e-goal,
+-    encoder-write_block-loop-t-preserved-goal, encoder-write_block-loop-t-then-c-le4096-init-goal,
+-    encoder-write_block-loop-t-then-c-le4096-preserved-goal,
++    encoder-write_block-loop-t-preserved-goal,
+     encoder-write_block-returns-goal
+ from Rattle.roarproof.specs.Containers use array, bitset, interval, run
+ from Rattle.roarproof.specs.Format use all_le_bytes, runs_bytes, to_bitset
+@@ -719,23 +718,6 @@ encoder-write_block-loop-t-preserved known =
+         ∙ invt.2 in
+     (inv.1, invt.1, eq)
+ 
+-pub encoder-write_block-loop-t-then-c-le4096-init {𝓁} : encoder-write_block-loop-t-then-c-le4096-init-goal {𝓁}
+-encoder-write_block-loop-t-then-c-le4096-init known =
+-    (omega, known.len-c.ensures.value, sym (append-nil known.args.out.old))
+-
+-pub encoder-write_block-loop-t-then-c-le4096-preserved {𝓁}
+-    : encoder-write_block-loop-t-then-c-le4096-preserved-goal {𝓁}
+-encoder-write_block-loop-t-then-c-le4096-preserved known =
+-    let B = known.args.block.now in
+-    let L = low_parts B in
+-    let t = known.loop-t-then-c-le4096.t in
+-    let inv = known.loop-t-then-c-le4096.invariant in
+-    let v = known.element-block.value in
+-    let eq = known.put_u16-then-c-le4096.ensures.value
+-        ∙ all_le_step 2 known.args.out.old L known.loop-t-then-c-le4096.out t (v % 65536)
+-            (low_at B t v known.element-block.is) inv.2 in
+-    rw known.t.is (omega only (known.loop-t-then-c-le4096-test.is), inv.1, eq)
+-
+ pub encoder-write_block-returns {𝓁} : encoder-write_block-returns-goal {𝓁}
+ encoder-write_block-returns known =
+     let B = known.args.block.now in
+@@ -754,13 +736,10 @@ encoder-write_block-returns known =
+     | inr way ↦
+         elim way.if-c-le4096.branch [
+           inl w2 ↦
+-            let inv = w2.loop-t-then-c-le4096.invariant in
+             let pc : plain_container L ≡ array L =
+                 ap (λ b. cond b (array L) (bitset (to_bitset L)))
+                   ((leb-eq-true_iff (length L) 4096).1 (omega only (w2.if-c-le4096.is, c, ll))) in
+-            w2.end-out ∙ inv.2
+-            ∙ ap (λ l. old ++ all_le_bytes 2 l)
+-                (take_all L w2.loop-t-then-c-le4096.t (omega only (w2.loop-t-then-c-le4096-test.is, c, ll)))
++            w2.put_lows.ensures.value
+             ∙ ap (λ d. old ++ container_bytes d) (sym pc) ∙ ap K (sym way.if-kind.is)
+         | inr w2 ↦
+             let pc : plain_container L ≡ bitset (to_bitset L) =
+diff --git a/proofs/Invariants.antt b/proofs/Invariants.antt
+index 6117a8a..1093c42 100644
+--- a/proofs/Invariants.antt
++++ b/proofs/Invariants.antt
+@@ -70,7 +70,8 @@ from Rattle.roarproof.specs.Format use container_bytes
+ from Rattle.roarproof.specs.Containers use run
+ -- Task 06d
+ from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given,
+-    serial-gather_pairs-given, serial-gather_values-given, encoder-block_words-given
++    serial-gather_pairs-given, serial-gather_values-given, encoder-block_words-given,
++    encoder-gather_lows-given, encoder-put_lows-given
+ from Rattle.roarproof.specs.Format use all_le_bytes
+ from native.List use replicate
+ 
+@@ -775,8 +776,6 @@ encoder-write_block = record {
+          ≡ now.args.out.old ++ container_bytes (run (maximal_runs (low_parts now.args.block.now))));
+   loop-e = λ now. (now.t < now.e) × (now.e ≤ now.c)
+       × (take (now.e - now.t) (drop now.t (low_parts now.args.block.now)) ≡ interval now.lo (now.e - now.t));
+-  loop-t-then-c-le4096 = λ now. (now.t ≤ now.c) × (now.c ≡ length now.args.block.now)
+-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.t (low_parts now.args.block.now)));
+ }
+ 
+ -- Pass 2's containers: the blocks from `i` on are the blocks of the IDs from
+@@ -825,6 +824,22 @@ encoder-block_words = record {
+       × ((v : ℕ) → get_elem? (low_parts now.args.block.now) now.t ≡ Some v → now.cur ≤ v / 64);
+ }
+ 
++-- The encoder's arrays, 32 values at a time: the low parts so far.
++abbrev pub encoder-gather_lows {𝓁} : encoder-gather_lows-given {𝓁, _}
++encoder-gather_lows = record {
++  loop-j = λ now. (now.j ≤ 32)
++      × (take (now.args.i + now.j) (low_parts now.args.block.now)
++         ≡ take now.args.i (low_parts now.args.block.now) ++ take now.j now.buf);
++}
++
++abbrev pub encoder-put_lows {𝓁} : encoder-put_lows-given {𝓁, _}
++encoder-put_lows = record {
++  loop-n = λ now. (now.i ≤ length now.args.block.now) × (now.n ≡ length now.args.block.now)
++      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i (low_parts now.args.block.now)));
++  loop-i = λ now. (now.i ≤ length now.args.block.now) × (now.n ≡ length now.args.block.now)
++      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i (low_parts now.args.block.now)));
++}
++
+ -- The values copied so far are the first j lanes.
+ abbrev pub serial-gather_values {𝓁} : serial-gather_values-given {𝓁, _}
+ serial-gather_values = record {
+diff --git a/proofs/Lib.antt b/proofs/Lib.antt
+index a8ca2fb..86ee6d3 100644
+--- a/proofs/Lib.antt
++++ b/proofs/Lib.antt
+@@ -320,8 +320,7 @@ pub from Rattle.roarproof.crate.proofs.Encoder use
+     encoder-totals-overflow_add-best-2, encoder-totals-loop-i-preserved,
+     encoder-write_block-loop-t-init, encoder-write_block-loop-e-init,
+     encoder-write_block-loop-e-preserved, encoder-write_block-cast-e,
+-    encoder-write_block-loop-t-preserved, encoder-write_block-loop-t-then-c-le4096-init,
+-    encoder-write_block-loop-t-then-c-le4096-preserved,
++    encoder-write_block-loop-t-preserved,
+     encoder-write_block-returns,
+     encoder-write_containers-loop-i-init, encoder-write_containers-kind_of-kind-requires,
+     encoder-write_containers-overflow_add-s, encoder-write_containers-overflow_add-s-2,
+@@ -360,7 +359,10 @@ pub from Rattle.roarproof.crate.proofs.BlockWrites use
+     serial-put_pairs-returns, run-impl-RunStore-write_to-returns
+ pub mod BlockWords
+ pub from Rattle.roarproof.crate.proofs.BlockWords use
+-    encoder-block_words-loop-t-init, encoder-block_words-loop-t-preserved, encoder-block_words-returns
++    encoder-block_words-loop-t-init, encoder-block_words-loop-t-preserved, encoder-block_words-returns,
++    encoder-gather_lows-loop-j-init, encoder-gather_lows-loop-j-preserved, encoder-gather_lows-returns,
++    encoder-put_lows-loop-n-init, encoder-put_lows-loop-n-preserved, encoder-put_lows-loop-i-preserved,
++    encoder-put_lows-returns
+ 
+ pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
+     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,
+diff --git a/src/encoder.rt b/src/encoder.rt
+index b170d7d..6335deb 100644
+--- a/src/encoder.rt
++++ b/src/encoder.rt
+@@ -10,6 +10,8 @@
+ //! decides the cookie and each container's kind, reserves the total once,
+ //! and writes the header and each container in order.
+ 
++use core::simd::ToBytes;
++use core::simd::prelude::*;
+ use std::vec::Vec;
+ 
+ use crate::serial::{put_u16, put_u32};
+@@ -310,17 +312,45 @@ fn write_block(out: &mut Vec<u8>, block: &[u32], kind: bool, r: usize)
+             t = e;
+         }
+     } else if c <= 4096 {
+-        let mut t = 0;
+-        while t < c {
+-            put_u16(out, (block[t] % 65536) as u16);
+-            t += 1;
+-        }
++        put_lows(out, block);
+     } else {
+         let words = block_words(block);
+         crate::serial::put_words(out, &words);
+     }
+ }
+ 
++/// The low parts of IDs `i` to `i + 32` of the block (task 06d).
++fn gather_lows(block: &[u32], i: usize) -> [u16; 32]
++    requires { i + 32 ≤ length block.now }
++    ensures { take (i + 32) (specs.low_parts block.now) ≡ take i (specs.low_parts block.now) ++ result }
++{
++    let mut buf = [0u16; 32];
++    let mut j = 0;
++    while j < 32 {
++        buf[j] = (block[i + j] % 65536) as u16;
++        j += 1;
++    }
++    buf
++}
++
++/// Appends the low part of each ID in two bytes (task 06d): 32 at a time,
++/// as one vector's bytes, and the rest one by one.
++fn put_lows(out: &mut Vec<u8>, block: &[u32])
++    ensures { out.new ≡ out.old ++ specs.all_le_bytes 2 (specs.low_parts block.now) }
++{
++    let n = block.len();
++    let mut i = 0;
++    while n - i >= 32 {
++        let b = Simd::from_array(gather_lows(block, i)).to_le_bytes();
++        out.extend_from_bytes(b.as_array().as_slice());
++        i += 32;
++    }
++    while i < n {
++        put_u16(out, (block[i] % 65536) as u16);
++        i += 1;
++    }
++}
++
+ /// `a` if `same`, else 0.
+ #[total]
+ fn keep_if(same: bool, a: u64) -> u64
