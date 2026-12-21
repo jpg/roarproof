@@ -121,22 +121,12 @@ impl BitsetStore {
         true
     }
 
-    /// The values in both, word by word.
+    /// The values in both, word by word: `kernels::and_words` (`Simd`).
     pub fn and(&self, other: &BitsetStore) -> BitsetStore
         ensures { specs.values result ≡ specs.and (specs.values self.now) (specs.values other.now) }
     {
-        let _ = self.words.len();
-        let _ = other.words.len();
-        let mut words: Vec<u64> = Vec::new();
-        words.reserve_exact(1024);
-        let mut count: u32 = 0;
-        let mut i = 0;
-        while i < 1024 {
-            let w = self.words[i] & other.words[i];
-            count += w.count_ones();
-            words.push(w);
-            i += 1;
-        }
+        let mut words: Vec<u64> = vec![0u64; 1024];
+        let count = crate::kernels::and_words(&mut words, &self.words, &other.words);
         BitsetStore { words, count }
     }
 

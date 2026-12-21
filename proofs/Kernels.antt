@@ -1,0 +1,378 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Task 06c: the Simd kernels of src/kernels.rt. A carry-save adder keeps the
+-- count of set bits (`co3`, `csa_pop`); a store of four words writes the next
+-- four words of the operation (`put`).
+from RattleGenerated.Prelude use ThisTarget
+mod Kernels ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, bit_or, bit_xor, cond, false, length, not, refl, take, drop, true,
+    ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, min
+from Rattle.roarproof.crate.needs use
+    kernels-csa-returns-goal, kernels-lanes-returns-clause-count-goal, kernels-and_at-returns-goal,
+    kernels-and_at-returns-clause-stored-goal, kernels-and_words-loop-i-preserved-goal,
+    kernels-and_words-returns-clause-words-goal, kernels-and_words-returns-clause-count-goal
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.roarproof.specs.Lemmas.Kernels use KernelAt
+from Rattle.roarproof.specs.Containers use word_values, words_values
+from Rattle.roarproof.specs.Lemmas.Words use length_word, length_zip, zip_words
+from native.Bits use
+    bit_and_step, bit_or_step, bit_xor_step, bit_and-div-two-pow, bit_or-div-two-pow, bit_xor-div-two-pow
+from native.List use get_elem?, get_or, length-append, length-drop, length-take_of_le, drop-drop, take-add,
+    take-append_of_le, drop-append_of_le, take_of_length-le, drop_of_length-le, drop_left
+from std.List use append-nil, append_assoc, zip_with
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Counting set bits
+
+-- The set bits of a list of words, whatever value bit 0 stands for.
+pub pop : List ℕ → ℕ
+pop [] = 0
+pop (w ∷ ws) = count_ones 64 w + pop ws
+
+pub len_pop : (base : ℕ) (ws : List ℕ) → length (words_values base ws) ≡ pop ws
+unfolding pop
+len_pop base [] = refl
+len_pop base (w ∷ ws) =
+    length-append (word_values base w 64) (words_values (base + 64) ws)
+    ∙ ap (λ n. n + length (words_values (base + 64) ws)) (length_word base w 64)
+    ∙ ap (λ n. count_ones 64 w + n) (len_pop (base + 64) ws)
+
+pub pop_append : (s t : List ℕ) → pop (s ++ t) ≡ pop s + pop t
+unfolding pop
+pop_append [] t = omega
+pop_append (w ∷ s) t = let ih = pop_append s t in omega
+
+-- The sum and carry of a carry-save adder.
+abbrev pub sum3 : ℕ → ℕ → ℕ → ℕ
+sum3 a b c = bit_xor (bit_xor a b) c
+
+abbrev pub carry3 : ℕ → ℕ → ℕ → ℕ
+carry3 a b c = bit_or (bit_and a b) (bit_and (bit_xor a b) c)
+
+-- One bit position.
+bit3 : (a b c : ℕ) → a % 2 + b % 2 + c % 2 ≡ sum3 a b c % 2 + 2 * (carry3 a b c % 2)
+bit3 a b c =
+    let x1 = bit_xor_step a b in
+    let x2 = bit_xor_step (bit_xor a b) c in
+    let n1 = bit_and_step a b in
+    let n2 = bit_and_step (bit_xor a b) c in
+    let r = bit_or_step (bit_and a b) (bit_and (bit_xor a b) c) in
+    grind
+
+-- The bits from position n up.
+shift3 : (n a b c : ℕ)
+    → (sum3 a b c / 2 ^ n ≡ sum3 (a / 2 ^ n) (b / 2 ^ n) (c / 2 ^ n))
+    × (carry3 a b c / 2 ^ n ≡ carry3 (a / 2 ^ n) (b / 2 ^ n) (c / 2 ^ n))
+shift3 n a b c =
+    let p = 2 ^ n in
+    let x = bit_xor-div-two-pow n a b in
+    ( bit_xor-div-two-pow n (bit_xor a b) c ∙ ap (λ u. bit_xor u (c / p)) x
+    , bit_or-div-two-pow n (bit_and a b) (bit_and (bit_xor a b) c)
+      ∙ ap (λ u. bit_or u (bit_and (bit_xor a b) c / p)) (bit_and-div-two-pow n a b)
+      ∙ ap (λ u. bit_or (bit_and (a / p) (b / p)) u) (bit_and-div-two-pow n (bit_xor a b) c
+          ∙ ap (λ u. bit_and u (c / p)) x) )
+
+pub co3 : (n a b c : ℕ)
+    → count_ones n a + count_ones n b + count_ones n c ≡ count_ones n (sum3 a b c) + 2 * count_ones n (carry3 a b c)
+co3 zero a b c = refl
+co3 (suc n) a b c =
+    let ih = co3 n a b c in
+    let s = shift3 n a b c in
+    let d = bit3 (a / 2 ^ n) (b / 2 ^ n) (c / 2 ^ n) in
+    let e1 : sum3 a b c / 2 ^ n % 2 ≡ sum3 (a / 2 ^ n) (b / 2 ^ n) (c / 2 ^ n) % 2 = ap (λ u. u % 2) s.0 in
+    let e2 : carry3 a b c / 2 ^ n % 2 ≡ carry3 (a / 2 ^ n) (b / 2 ^ n) (c / 2 ^ n) % 2 = ap (λ u. u % 2) s.1 in
+    omega only (ih, d, e1, e2)
+
+-- A vector's lanes: the code's three-step form of the adder.
+pub csa_pop : (a b c : List ℕ) → length a ≡ length b → length b ≡ length c
+    → pop a + pop b + pop c
+      ≡ pop (zip_with bit_xor (zip_with bit_xor a b) c)
+        + 2 * pop (zip_with bit_or (zip_with bit_and a b) (zip_with bit_and (zip_with bit_xor a b) c))
+unfolding pop zip_with
+csa_pop [] [] [] _ _ = refl
+csa_pop [] [] (z ∷ c) _ h = absurd (omega)
+csa_pop [] (y ∷ b) c h _ = absurd (omega)
+csa_pop (x ∷ a) [] c h _ = absurd (omega)
+csa_pop (x ∷ a) (y ∷ b) [] _ h = absurd (omega)
+csa_pop (x ∷ a) (y ∷ b) (z ∷ c) h1 h2 =
+    let ih = csa_pop a b c (omega) (omega) in
+    let w = co3 64 x y z in
+    omega only (ih, w)
+
+-- Four lanes, read one at a time.
+pop4 : (l : List ℕ) (w0 w1 w2 w3 : ℕ) → length l ≡ 4
+    → get_elem? l 0 ≡ Some w0 → get_elem? l 1 ≡ Some w1 → get_elem? l 2 ≡ Some w2 → get_elem? l 3 ≡ Some w3
+    → pop l ≡ count_ones 64 w0 + count_ones 64 w1 + count_ones 64 w2 + count_ones 64 w3
+unfolding pop
+pop4 [] w0 w1 w2 w3 h e0 e1 e2 e3 = absurd (omega)
+pop4 (x0 ∷ []) w0 w1 w2 w3 h e0 e1 e2 e3 = absurd (omega)
+pop4 (x0 ∷ x1 ∷ []) w0 w1 w2 w3 h e0 e1 e2 e3 = absurd (omega)
+pop4 (x0 ∷ x1 ∷ x2 ∷ []) w0 w1 w2 w3 h e0 e1 e2 e3 = absurd (omega)
+pop4 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ y ∷ r) w0 w1 w2 w3 h e0 e1 e2 e3 = absurd (omega)
+pop4 (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) w0 w1 w2 w3 h e0 e1 e2 e3 =
+    let q0 : x0 ≡ w0 = cc in
+    let q1 : x1 ≡ w1 = cc in
+    let q2 : x2 ≡ w2 = cc in
+    let q3 : x3 ≡ w3 = cc in
+    rw (q0, q1, q2, q3) omega
+
+pub kernels-lanes-returns-clause-count {𝓁} : kernels-lanes-returns-clause-count-goal {𝓁}
+kernels-lanes-returns-clause-count known =
+    let l = known.to_array-w.result in
+    let v = known.to_array-w.ensures.value in
+    let p = pop4 l known.element-w.value known.element-w-2.value known.element-w-3.value known.element-w-4.value
+        known.to_array-w.range-length known.element-w.is known.element-w-2.is known.element-w-3.is
+        known.element-w-4.is in
+    omega only (p, known.c.is, known.count_ones.ensures.value.0, known.count_ones-2.ensures.value.0,
+        known.count_ones-3.ensures.value.0, known.count_ones-4.ensures.value.0, len_pop 0 known.args.v,
+        ap pop v)
+
+-- ---- Storing four words
+
+pub zip_with_words : (g : ℕ → ℕ → ℕ) (s t : List ℕ) → zip_with g s t ≡ zip_words g s t
+unfolding zip_with
+zip_with_words g [] t = refl
+zip_with_words g (x ∷ s) [] = refl
+zip_with_words g (x ∷ s) (y ∷ t) = ap (λ l. g x y ∷ l) (zip_with_words g s t)
+
+-- The count of a list's words, as contracts write it.
+pub L_append : (s t : List ℕ) → length (words_values 0 (s ++ t)) ≡ length (words_values 0 s) + length (words_values 0 t)
+L_append s t = len_pop 0 (s ++ t) ∙ pop_append s t ∙ sym (ap (λ n. n + length (words_values 0 t)) (len_pop 0 s)
+    ∙ ap (λ n. pop s + n) (len_pop 0 t))
+
+pub zip_append : (g : ℕ → ℕ → ℕ) (s s' t t' : List ℕ) → length s ≡ length t
+    → zip_words g (s ++ s') (t ++ t') ≡ zip_words g s t ++ zip_words g s' t'
+zip_append g [] s' [] t' h = refl
+zip_append g [] s' (y ∷ t) t' h = absurd (omega)
+zip_append g (x ∷ s) s' [] t' h = absurd (omega)
+zip_append g (x ∷ s) s' (y ∷ t) t' h = ap (λ l. g x y ∷ l) (zip_append g s s' t t' (omega))
+
+-- The words of the operation on the first j words of each.
+abbrev pub Z : (ℕ → ℕ → ℕ) → List ℕ → List ℕ → ℕ → List ℕ
+Z g a b j = zip_words g (take j a) (take j b)
+
+pub z_len : (g : ℕ → ℕ → ℕ) (a b : List ℕ) (j : ℕ) → j ≤ length a → j ≤ length b → length (Z g a b j) ≡ j
+z_len g a b j ha hb =
+    length_zip g (take j a) (take j b) (length-take_of_le j a ha ∙ sym (length-take_of_le j b hb))
+    ∙ length-take_of_le j a ha
+
+pub z_next : (g : ℕ → ℕ → ℕ) (a b : List ℕ) (j : ℕ) → j + 4 ≤ length a → j + 4 ≤ length b
+    → Z g a b (j + 4) ≡ Z g a b j ++ zip_words g (take 4 (drop j a)) (take 4 (drop j b))
+z_next g a b j ha hb =
+    ap (λ l. zip_words g l (take (j + 4) b)) (take-add j 4 a)
+    ∙ ap (λ l. zip_words g (take j a ++ take 4 (drop j a)) l) (take-add j 4 b)
+    ∙ zip_append g (take j a) (take 4 (drop j a)) (take j b) (take 4 (drop j b))
+        (length-take_of_le j a (omega) ∙ sym (length-take_of_le j b (omega)))
+
+-- One store of four words: the words stored so far, and their count, grow by those four.
+pub put : (g : ℕ → ℕ → ℕ) (a b out0 out out' v : List ℕ) (j j' : ℕ)
+    → length a ≡ 1024 → length b ≡ 1024 → j + 4 ≤ 1024 → j' ≡ j + 4
+    → out ≡ Z g a b j ++ drop j out0
+    → v ≡ zip_words g (take 4 (drop j a)) (take 4 (drop j b))
+    → out' ≡ take j out ++ v ++ drop (j + 4) out
+    → (out' ≡ Z g a b j' ++ drop j' out0)
+      × (length (words_values 0 (Z g a b j')) ≡ length (words_values 0 (Z g a b j)) + length (words_values 0 v))
+put g a b out0 out out' v j j' la lb lt e h hv h' =
+    let zj = Z g a b j in
+    let lz : length zj ≡ j = z_len g a b j (omega) (omega) in
+    let tk : take j out ≡ zj =
+        ap (take j) h ∙ take-append_of_le j zj (drop j out0) (omega) ∙ take_of_length-le zj (omega) in
+    let d0 : drop j out ≡ drop j out0 =
+        ap (drop j) h ∙ ap (λ n. drop n (zj ++ drop j out0)) (sym lz) ∙ drop_left zj (drop j out0) in
+    let dr : drop (j + 4) out ≡ drop (j + 4) out0 =
+        sym (drop-drop 4 j out) ∙ ap (drop 4) d0 ∙ drop-drop 4 j out0 in
+    let zn : Z g a b (j + 4) ≡ zj ++ v = z_next g a b j (omega) (omega) ∙ ap (λ x. zj ++ x) (sym hv) in
+    let zn' : Z g a b j' ≡ zj ++ v = ap (Z g a b) e ∙ zn in
+    ( h' ∙ ap (λ x. x ++ v ++ drop (j + 4) out) tk ∙ ap (λ x. zj ++ v ++ x) dr
+      ∙ ap (λ x. x ++ drop (j + 4) out0) (sym zn') ∙ ap (λ n. Z g a b j' ++ drop n out0) (sym e)
+    , ap (λ l. length (words_values 0 l)) zn' ∙ L_append zj v )
+
+abbrev Lw : List ℕ → ℕ
+Lw x = length (words_values 0 x)
+
+-- One turn of a kernel's loop: eight stores of four words, seven adders, and
+-- the eights counted.
+pub advance : (g : ℕ → ℕ → ℕ) (a b out0 o0 o1 o2 o3 o4 o5 o6 o7 o8 v0 v1 v2 v3 v4 v5 v6 v7 : List ℕ)
+    (i i' total total' n : ℕ) (ones twos fours ta0 ta1 tb0 tb1 fa0 fa1 tc0 tc1 td0 td1 fb0 fb1 e0 e1 : List ℕ)
+    → length a ≡ 1024 → length b ≡ 1024 → i < 1024 → i' ≡ i + 32
+    → KernelAt g a b out0 o0 i total ones twos fours
+    → v0 ≡ zip_words g (take 4 (drop i a)) (take 4 (drop i b))
+    → o1 ≡ take i o0 ++ v0 ++ drop (i + 4) o0
+    → v1 ≡ zip_words g (take 4 (drop (i + 4) a)) (take 4 (drop (i + 4) b))
+    → o2 ≡ take (i + 4) o1 ++ v1 ++ drop (i + 4 + 4) o1
+    → v2 ≡ zip_words g (take 4 (drop (i + 8) a)) (take 4 (drop (i + 8) b))
+    → o3 ≡ take (i + 8) o2 ++ v2 ++ drop (i + 8 + 4) o2
+    → v3 ≡ zip_words g (take 4 (drop (i + 12) a)) (take 4 (drop (i + 12) b))
+    → o4 ≡ take (i + 12) o3 ++ v3 ++ drop (i + 12 + 4) o3
+    → v4 ≡ zip_words g (take 4 (drop (i + 16) a)) (take 4 (drop (i + 16) b))
+    → o5 ≡ take (i + 16) o4 ++ v4 ++ drop (i + 16 + 4) o4
+    → v5 ≡ zip_words g (take 4 (drop (i + 20) a)) (take 4 (drop (i + 20) b))
+    → o6 ≡ take (i + 20) o5 ++ v5 ++ drop (i + 20 + 4) o5
+    → v6 ≡ zip_words g (take 4 (drop (i + 24) a)) (take 4 (drop (i + 24) b))
+    → o7 ≡ take (i + 24) o6 ++ v6 ++ drop (i + 24 + 4) o6
+    → v7 ≡ zip_words g (take 4 (drop (i + 28) a)) (take 4 (drop (i + 28) b))
+    → o8 ≡ take (i + 28) o7 ++ v7 ++ drop (i + 28 + 4) o7
+    → Lw ones + Lw v0 + Lw v1 ≡ Lw ta1 + 2 * Lw ta0
+    → Lw ta1 + Lw v2 + Lw v3 ≡ Lw tb1 + 2 * Lw tb0
+    → Lw twos + Lw ta0 + Lw tb0 ≡ Lw fa1 + 2 * Lw fa0
+    → Lw tb1 + Lw v4 + Lw v5 ≡ Lw tc1 + 2 * Lw tc0
+    → Lw tc1 + Lw v6 + Lw v7 ≡ Lw td1 + 2 * Lw td0
+    → Lw fa1 + Lw tc0 + Lw td0 ≡ Lw fb1 + 2 * Lw fb0
+    → Lw fours + Lw fa0 + Lw fb0 ≡ Lw e1 + 2 * Lw e0
+    → n ≡ Lw e0 → n ≤ 256 → total' ≡ total + n
+    → KernelAt g a b out0 o8 i' total' td1 fb1 e1
+advance g a b out0 o0 o1 o2 o3 o4 o5 o6 o7 o8 v0 v1 v2 v3 v4 v5 v6 v7 i i' total total' n
+    ones twos fours ta0 ta1 tb0 tb1 fa0 fa1 tc0 tc1 td0 td1 fb0 fb1 e0 e1
+    la lb lt ei k h0 s0 h1 s1 h2 s2 h3 s3 h4 s4 h5 s5 h6 s6 h7 s7 cta ctb cfa ctc ctd cfb ce hn bn ht =
+    let p0 = put g a b out0 o0 o1 v0 i (i + 4) la lb (omega) refl k.3 h0 s0 in
+    let p1 = put g a b out0 o1 o2 v1 (i + 4) (i + 8) la lb (omega) (omega) p0.0 h1 s1 in
+    let p2 = put g a b out0 o2 o3 v2 (i + 8) (i + 12) la lb (omega) (omega) p1.0 h2 s2 in
+    let p3 = put g a b out0 o3 o4 v3 (i + 12) (i + 16) la lb (omega) (omega) p2.0 h3 s3 in
+    let p4 = put g a b out0 o4 o5 v4 (i + 16) (i + 20) la lb (omega) (omega) p3.0 h4 s4 in
+    let p5 = put g a b out0 o5 o6 v5 (i + 20) (i + 24) la lb (omega) (omega) p4.0 h5 s5 in
+    let p6 = put g a b out0 o6 o7 v6 (i + 24) (i + 28) la lb (omega) (omega) p5.0 h6 s6 in
+    let p7 = put g a b out0 o7 o8 v7 (i + 28) i' la lb (omega) (omega) p6.0 h7 s7 in
+    let l8 = ap length p7.0 ∙ length-append (Z g a b i') (drop i' out0) in
+    let l0 = ap length k.3 ∙ length-append (Z g a b i) (drop i out0) in
+    let z8 = z_len g a b i' (omega) (omega) in
+    let z0 = z_len g a b i (omega) (omega) in
+    let d8 = length-drop i' out0 in
+    let d0 = length-drop i out0 in
+    let lo : length o8 ≡ 1024 = omega only (l8, l0, z8, z0, d8, d0, k.1, k.2, lt, ei) in
+    ( omega only (k.0, k.1, lt, ei), omega only (k.1, ei), lo, p7.0
+    , omega only (k.4, p0.1, p1.1, p2.1, p3.1, p4.1, p5.1, p6.1, p7.1, cta, ctb, cfa, ctc, ctd, cfb, ce, hn, ht)
+    , omega only (k.5, bn, ht, ei) )
+
+pub kernels-and_at-returns {𝓁} : kernels-and_at-returns-goal {𝓁}
+kernels-and_at-returns known =
+    let i = known.args.i in
+    known.bitand-w.ensures.value ∙ zip_with_words bit_and known.from_slice.result known.from_slice-2.result
+    ∙ ap (λ x. zip_words bit_and x known.from_slice-2.result)
+        (known.from_slice.ensures.value ∙ ap (take 4) known.index.ensures.value)
+    ∙ ap (λ x. zip_words bit_and (take 4 (drop i known.args.a.now)) x)
+        (known.from_slice-2.ensures.value ∙ ap (take 4) known.index-2.ensures.value)
+
+pub kernels-and_at-returns-clause-stored {𝓁} : kernels-and_at-returns-clause-stored-goal {𝓁}
+kernels-and_at-returns-clause-stored known =
+    let i = known.args.i in
+    let out = known.args.out.old in
+    let lend = known.index-3.ensures.value in
+    known.end-out ∙ lend.1
+    ∙ ap (λ x. take i out ++ x) (known.end-value ∙ known.copy_to_slice.ensures.value)
+    ∙ ap (λ x. take i out ++ (known.bitand-w.result ++ drop 4 x)) lend.0
+    ∙ ap (λ x. take i out ++ (known.bitand-w.result ++ x)) (drop-drop 4 i out)
+    ∙ sym (append_assoc (take i out) known.bitand-w.result (drop (i + 4) out))
+
+pub kernels-csa-returns {𝓁} : kernels-csa-returns-goal {𝓁}
+kernels-csa-returns known =
+    let a = known.args.a in
+    let b = known.args.b in
+    let c = known.args.c in
+    let u : known.bitxor-u.result ≡ zip_with bit_xor a b = known.bitxor-u.ensures.value in
+    let s : known.bitxor.result ≡ zip_with bit_xor (zip_with bit_xor a b) c =
+        known.bitxor.ensures.value ∙ ap (λ x. zip_with bit_xor x c) u in
+    let k : known.bitor.result
+        ≡ zip_with bit_or (zip_with bit_and a b) (zip_with bit_and (zip_with bit_xor a b) c) =
+        known.bitor.ensures.value
+        ∙ ap (λ x. zip_with bit_or x known.bitand-2.result) known.bitand.ensures.value
+        ∙ ap (λ x. zip_with bit_or (zip_with bit_and a b) x)
+            (known.bitand-2.ensures.value ∙ ap (λ x. zip_with bit_and x c) u) in
+    let la = known.ranges.a-length in
+    let lb = known.ranges.b-length in
+    let lc = known.ranges.c-length in
+    let e = csa_pop a b c (omega only (la, lb)) (omega only (lb, lc)) in
+    omega only (e, len_pop 0 a, len_pop 0 b, len_pop 0 c, len_pop 0 known.bitxor.result,
+        len_pop 0 known.bitor.result, ap pop s, ap pop k)
+
+-- ---- and_words
+
+-- The first 1,024 words of a list of 1,024 are all of it.
+pub whole : (l p : List ℕ) → p ≡ take 1024 l → length l ≡ 1024 → (p ≡ l) × (length p ≡ 1024)
+whole l p e h = let q : p ≡ l = e ∙ take_of_length-le l {i = 1024} (omega) in (q, ap length q ∙ h)
+
+pub kernels-and_words-loop-i-preserved {𝓁} : kernels-and_words-loop-i-preserved-goal {𝓁}
+kernels-and_words-loop-i-preserved known =
+    let wa = whole known.args.a.now known.index-a.result.now known.index-a.ensures.value known.requires.a_len in
+    let wb = whole known.args.b.now known.index-b.result.now known.index-b.ensures.value known.requires.b_len in
+    advance bit_and known.index-a.result.now known.index-b.result.now known.index-out.result.old known.loop-i.out
+      known.borrow-and_at.new
+      known.borrow-and_at-2.new known.borrow-and_at-3.new known.borrow-and_at-4.new known.borrow-and_at-5.new
+      known.borrow-and_at-6.new known.borrow-and_at-7.new known.borrow-and_at-8.new
+      known.and_at-v0.result known.and_at-v1.result known.and_at-v2.result known.and_at-v3.result
+      known.and_at-v4.result known.and_at-v5.result known.and_at-v6.result known.and_at-v7.result
+      known.loop-i.i known.i.result known.loop-i.total known.total.result known.lanes.result
+      known.loop-i.ones known.loop-i.twos known.loop-i.fours
+      known.csa-ta.result.0 known.csa-ta.result.1 known.csa-tb.result.0 known.csa-tb.result.1
+      known.csa-fa.result.0 known.csa-fa.result.1 known.csa-tc.result.0 known.csa-tc.result.1
+      known.csa-td.result.0 known.csa-td.result.1 known.csa-fb.result.0 known.csa-fb.result.1
+      known.csa-eights.result.0 known.csa-eights.result.1
+      wa.1 wb.1 known.loop-i-test.is known.i.is known.loop-i.invariant
+      known.and_at-v0.ensures.value known.and_at-v0.ensures.stored known.and_at-v1.ensures.value
+      known.and_at-v1.ensures.stored known.and_at-v2.ensures.value known.and_at-v2.ensures.stored
+      known.and_at-v3.ensures.value known.and_at-v3.ensures.stored known.and_at-v4.ensures.value
+      known.and_at-v4.ensures.stored known.and_at-v5.ensures.value known.and_at-v5.ensures.stored
+      known.and_at-v6.ensures.value known.and_at-v6.ensures.stored known.and_at-v7.ensures.value
+      known.and_at-v7.ensures.stored
+      known.csa-ta.ensures.value known.csa-tb.ensures.value known.csa-fa.ensures.value known.csa-tc.ensures.value
+      known.csa-td.ensures.value known.csa-fb.ensures.value known.csa-eights.ensures.value
+      known.lanes.ensures.count known.lanes.ensures.bound known.total.is
+
+-- After the loop: all 1,024 words are stored.
+pub finish : (g : ℕ → ℕ → ℕ) (a b out0 o : List ℕ) (i total : ℕ) (ones twos fours : List ℕ)
+    → length a ≡ 1024 → length b ≡ 1024 → length out0 ≡ 1024 → 1024 ≤ i
+    → KernelAt g a b out0 o i total ones twos fours
+    → (o ≡ zip_words g a b) × (Lw o ≡ 8 * total + 4 * Lw fours + 2 * Lw twos + Lw ones)
+finish g a b out0 o i total ones twos fours la lb lo ge k =
+    let ta : take i a ≡ a = take_of_length-le a (omega) in
+    let tb : take i b ≡ b = take_of_length-le b (omega) in
+    let dr : drop i out0 ≡ [] = drop_of_length-le out0 (omega) in
+    let z : zip_words g (take i a) (take i b) ≡ zip_words g a b =
+        ap (λ x. zip_words g x (take i b)) ta ∙ ap (zip_words g a) tb in
+    let e : o ≡ zip_words g a b =
+        k.3 ∙ ap (λ x. zip_words g (take i a) (take i b) ++ x) dr
+        ∙ append-nil (zip_words g (take i a) (take i b)) ∙ z in
+    (e, ap Lw (e ∙ sym z) ∙ k.4)
+
+-- The kernel's whole result, through the borrow of its first 1,024 words.
+pub through : (g : ℕ → ℕ → ℕ) (a b a' b' out0 part0 o new whole_new : List ℕ) (i total : ℕ)
+    (ones twos fours : List ℕ)
+    → length a ≡ 1024 → length b ≡ 1024 → length out0 ≡ 1024 → 1024 ≤ i
+    → a' ≡ take 1024 a → b' ≡ take 1024 b → part0 ≡ take 1024 out0
+    → whole_new ≡ new ++ drop 1024 out0 → new ≡ o
+    → KernelAt g a' b' part0 o i total ones twos fours
+    → (whole_new ≡ zip_words g a b) × (Lw whole_new ≡ 8 * total + 4 * Lw fours + 2 * Lw twos + Lw ones)
+through g a b a' b' out0 part0 o new whole_new i total ones twos fours la lb lo ge ea eb ep ew en k =
+    let wa = whole a a' ea la in
+    let wb = whole b b' eb lb in
+    let wp = whole out0 part0 ep lo in
+    let f = finish g a' b' part0 o i total ones twos fours wa.1 wb.1 wp.1 ge k in
+    let z : zip_words g a' b' ≡ zip_words g a b = ap (λ x. zip_words g x b') wa.0 ∙ ap (zip_words g a) wb.0 in
+    let e : whole_new ≡ zip_words g a b =
+        ew ∙ ap (λ x. new ++ x) (drop_of_length-le out0 {i = 1024} (omega)) ∙ append-nil new ∙ en ∙ f.0 ∙ z in
+    (e, ap Lw (e ∙ sym z ∙ sym f.0) ∙ f.1)
+
+pub kernels-and_words-returns-clause-words {𝓁} : kernels-and_words-returns-clause-words-goal {𝓁}
+kernels-and_words-returns-clause-words known =
+    let lend = known.index-out.ensures.value in
+    known.end-out-2
+    ∙ (through bit_and known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant).0
+
+pub kernels-and_words-returns-clause-count {𝓁} : kernels-and_words-returns-clause-count-goal {𝓁}
+kernels-and_words-returns-clause-count known =
+    let lend = known.index-out.ensures.value in
+    let t = through bit_and known.args.a.now known.args.b.now known.index-a.result.now known.index-b.result.now
+        known.args.out.old known.index-out.result.old known.loop-i.out known.index-out.result.new
+        known.borrow-index.new known.loop-i.i known.loop-i.total known.loop-i.ones known.loop-i.twos
+        known.loop-i.fours known.requires.a_len known.requires.b_len known.requires.out_len known.loop-i-test.is
+        known.index-a.ensures.value known.index-b.ensures.value lend.0 lend.1 known.end-out
+        known.loop-i.invariant in
+    omega only (t.1, ap Lw known.end-out-2, known.lanes-2.ensures.count, known.lanes-3.ensures.count,
+        known.lanes-4.ensures.count)

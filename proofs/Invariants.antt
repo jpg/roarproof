@@ -14,7 +14,7 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-to_vec-given, bitmap-impl-RoaringBitmap-from_slice-given,
     bitmap-impl-RoaringBitmap-run_optimize-given, bitmap-impl-RoaringBitmap-or-given,
     bitmap-impl-RoaringBitmap-and-given, bitmap-impl-RoaringBitmap-xor-given, bitmap-impl-RoaringBitmap-andnot-given,
-    container-impl-Container-keep_in-given, container-impl-Container-keep_out-given,bitset-impl-BitsetStore-and-given, bitset-impl-BitsetStore-or-given,
+    container-impl-Container-keep_in-given, container-impl-Container-keep_out-given, bitset-impl-BitsetStore-or-given,
     bitset-impl-BitsetStore-xor-given, bitset-impl-BitsetStore-andnot-given,
     array-impl-ArrayStore-write_to-given, bitset-impl-BitsetStore-write_to-given,
     run-impl-RunStore-write_to-given,
@@ -65,7 +65,8 @@ from Rattle.roarproof.crate.given use
     encoder-plan-given, encoder-totals-given, encoder-flags_byte_at-given, encoder-write_flags-given,
     encoder-write_descriptive-given, encoder-write_offsets-given, encoder-write_block-given,
     encoder-write_containers-given, encoder-increasing-given, encoder-block_end-given, encoder-count_runs-given,
-    encoder-scan_block-given
+    encoder-scan_block-given, kernels-and_words-given
+from Rattle.roarproof.specs.Lemmas.Kernels use KernelAt
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -73,6 +74,13 @@ from Rattle.roarproof.specs.Containers use run
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
 -- count of what is left, is the whole count.
+
+-- Task 06c's kernels (src/kernels.rt), by specs/Lemmas/Kernels.antt.
+abbrev pub kernels-and_words {𝓁} : kernels-and_words-given {𝓁, _}
+kernels-and_words = record {
+  loop-i = λ now. KernelAt bit_and now.a.now now.b.now now.out-initial.old now.out.old now.i now.total now.ones
+      now.twos now.fours;
+}
 
 abbrev pub bitset-impl-BitsetStore-and_len {𝓁} : bitset-impl-BitsetStore-and_len-given {𝓁, _}
 bitset-impl-BitsetStore-and_len = record {
@@ -222,13 +230,6 @@ bitmap-impl-RoaringBitmap-run_optimize = record {
 }
 
 -- Word by word: the words so far are the operation on the words read so far.
-
-abbrev pub bitset-impl-BitsetStore-and {𝓁} : bitset-impl-BitsetStore-and-given {𝓁, _}
-bitset-impl-BitsetStore-and = record {
-  loop-i = λ now. (now.i ≤ 1024) × (length now.words ≡ now.i)
-      × (now.words ≡ zip_words bit_and (take now.i now.fields_of-self.words) (take now.i now.fields_of-other.words))
-      × (now.count ≡ length (words_values 0 now.words));
-}
 
 abbrev pub bitset-impl-BitsetStore-or {𝓁} : bitset-impl-BitsetStore-or-given {𝓁, _}
 bitset-impl-BitsetStore-or = record {
