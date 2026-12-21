@@ -271,6 +271,64 @@ impl RunStore {
         count
     }
 
+    /// The strictly increasing `vals` the runs hold, by one walk over both,
+    /// as `count_sorted`.
+    pub(crate) fn and_sorted(&self, vals: &[u16]) -> Vec<u16>
+        requires { specs.Ascending vals.now }
+        ensures { result ≡ specs.and vals.now (specs.values self.now) }
+    {
+        let mut out = Vec::new();
+        let mut i = 0;
+        let mut j = 0;
+        while i < vals.len() && j < self.runs.len() {
+            let v = vals[i];
+            let x = v as u32;
+            let (s, l) = self.runs[j];
+            let a = s as u32;
+            let e = a + l as u32;
+            if e < x {
+                j += 1;
+            } else {
+                if a <= x {
+                    out.push(v);
+                }
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// The strictly increasing `vals` the runs lack, by one walk over both,
+    /// as `count_sorted`; once the runs are done, the rest of `vals`.
+    pub(crate) fn andnot_sorted(&self, vals: &[u16]) -> Vec<u16>
+        requires { specs.Ascending vals.now }
+        ensures { result ≡ specs.andnot vals.now (specs.values self.now) }
+    {
+        let mut out = Vec::new();
+        let mut i = 0;
+        let mut j = 0;
+        while i < vals.len() && j < self.runs.len() {
+            let v = vals[i];
+            let x = v as u32;
+            let (s, l) = self.runs[j];
+            let a = s as u32;
+            let e = a + l as u32;
+            if e < x {
+                j += 1;
+            } else {
+                if x < a {
+                    out.push(v);
+                }
+                i += 1;
+            }
+        }
+        while i < vals.len() {
+            out.push(vals[i]);
+            i += 1;
+        }
+        out
+    }
+
     /// Adds the run from `s` to `s + l`, which starts at least two above
     /// every value, at the end.
     pub(crate) fn push_run(&mut self, s: u16, l: u16)

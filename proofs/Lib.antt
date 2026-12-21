@@ -381,6 +381,16 @@ pub mod RunBits
 pub from Rattle.roarproof.crate.proofs.RunBits use
     run-impl-RunStore-to_bitset-loop-x-init, run-impl-RunStore-to_bitset-loop-x-preserved,
     run-impl-RunStore-to_bitset-loop-i-preserved, run-impl-RunStore-to_bitset-returns
+pub mod RunFilter
+pub from Rattle.roarproof.crate.proofs.RunFilter use
+    run-impl-RunStore-and_sorted-loop-i-preserved, run-impl-RunStore-and_sorted-returns,
+    run-impl-RunStore-andnot_sorted-loop-i-preserved, run-impl-RunStore-andnot_sorted-loop-i-2-init,
+    run-impl-RunStore-andnot_sorted-loop-i-2-preserved, run-impl-RunStore-andnot_sorted-returns
+pub mod KeepRuns
+pub from Rattle.roarproof.crate.proofs.KeepRuns use
+    container-impl-Container-keep_in-and_sorted-requires, container-impl-Container-keep_in-from_sorted-then-m-n-requires,
+    container-impl-Container-keep_out-andnot_sorted-requires,
+    container-impl-Container-keep_out-from_sorted-then-m-n-requires
 
 pub ruleset default_tactic = (auto, by_cond, all_mono, below_next, end_absent, found_contains, past_absent,
     after_absent, after_add, add_found, remove_found, remove_absent, wf_add, wf_remove,

@@ -48,7 +48,7 @@ container-impl-Container-keep_in-loop-i-preserved known =
     let i = known.loop-i.i in
     let x = known.element-value.value in
     let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-2.ensures.value) in
     let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
     elim known.if-contains.branch [
       inl way ↦
@@ -101,7 +101,7 @@ container-impl-Container-keep_out-loop-i-preserved known =
     let i = known.loop-i.i in
     let x = known.element-value.value in
     let inv = known.loop-i.invariant in
-    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref.ensures.value) in
+    let fl : get_elem? vals i ≡ Some x = grind only (known.element-value.is, known.deref-2.ensures.value) in
     let bound : i + 1 ≤ length vals = omega only (known.loop-i-test.is, known.len.ensures.value) in
     elim known.if-not-contains.branch [
       inl way ↦

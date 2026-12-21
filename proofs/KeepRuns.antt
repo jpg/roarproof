@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Answers for `Container::keep_in` and `keep_out` with runs on the other
+-- side (task 06f): the array's values, which are sorted, are filtered by
+-- `RunStore::and_sorted` or `andnot_sorted` in one walk, and a filter of
+-- sorted values is sorted.
+from RattleGenerated.Prelude use ThisTarget
+mod KeepRuns ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use not
+from Rattle.roarproof.crate.needs use
+    container-impl-Container-keep_in-and_sorted-requires-goal,
+    container-impl-Container-keep_in-from_sorted-then-m-n-requires-goal,
+    container-impl-Container-keep_out-andnot_sorted-requires-goal,
+    container-impl-Container-keep_out-from_sorted-then-m-n-requires-goal
+from Rattle.roarproof.specs.Containers use values
+from Rattle.roarproof.specs.Lemmas.Containers use container_wf
+from Rattle.roarproof.specs.Lemmas.Model use ascending_filter
+from Rattle.roarproof.specs.Model use Ascending, contains
+from std.Path use subst, sym
+
+pub container-impl-Container-keep_in-and_sorted-requires {𝓁}
+    : container-impl-Container-keep_in-and_sorted-requires-goal {𝓁}
+container-impl-Container-keep_in-and_sorted-requires known =
+    subst Ascending (sym known.deref.ensures.value)
+      (subst Ascending (sym known.to_vec-vals.ensures.value) (container_wf known.args.a.now known.check.ensures.ok).0)
+
+pub container-impl-Container-keep_in-from_sorted-then-m-n-requires {𝓁}
+    : container-impl-Container-keep_in-from_sorted-then-m-n-requires-goal {𝓁}
+container-impl-Container-keep_in-from_sorted-then-m-n-requires known =
+    let asc : Ascending known.deref.result.now = subst Ascending (sym known.deref.ensures.value)
+      (subst Ascending (sym known.to_vec-vals.ensures.value) (container_wf known.args.a.now known.check.ensures.ok).0) in
+    subst Ascending (sym known.and_sorted.ensures.value)
+      (ascending_filter (λ y. contains (values known.in-Run.field-0) y) known.deref.result.now asc)
+
+pub container-impl-Container-keep_out-andnot_sorted-requires {𝓁}
+    : container-impl-Container-keep_out-andnot_sorted-requires-goal {𝓁}
+container-impl-Container-keep_out-andnot_sorted-requires known =
+    subst Ascending (sym known.deref.ensures.value)
+      (subst Ascending (sym known.to_vec-vals.ensures.value) (container_wf known.args.a.now known.check.ensures.ok).0)
+
+pub container-impl-Container-keep_out-from_sorted-then-m-n-requires {𝓁}
+    : container-impl-Container-keep_out-from_sorted-then-m-n-requires-goal {𝓁}
+container-impl-Container-keep_out-from_sorted-then-m-n-requires known =
+    let asc : Ascending known.deref.result.now = subst Ascending (sym known.deref.ensures.value)
+      (subst Ascending (sym known.to_vec-vals.ensures.value) (container_wf known.args.a.now known.check.ensures.ok).0) in
+    subst Ascending (sym known.andnot_sorted.ensures.value)
+      (ascending_filter (λ y. not (contains (values known.in-Run.field-0) y)) known.deref.result.now asc)

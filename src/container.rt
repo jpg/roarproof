@@ -312,6 +312,16 @@ impl Container {
         }
         a.check();
         let vals = a.to_vec();
+        match &b.store {
+            Store::Run(r) => {
+                let n = vals.len();
+                let m = r.runs_len();
+                if m / 16 <= n {
+                    return Container::from_sorted(r.and_sorted(&vals));
+                }
+            }
+            _ => {}
+        }
         let mut out = Vec::new();
         let mut i = 0;
         while i < vals.len() {
@@ -339,6 +349,16 @@ impl Container {
         }
         a.check();
         let vals = a.to_vec();
+        match &b.store {
+            Store::Run(r) => {
+                let n = vals.len();
+                let m = r.runs_len();
+                if m / 16 <= n {
+                    return Container::from_sorted(r.andnot_sorted(&vals));
+                }
+            }
+            _ => {}
+        }
         let mut out = Vec::new();
         let mut i = 0;
         while i < vals.len() {

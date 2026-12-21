@@ -69,7 +69,7 @@ from Rattle.roarproof.crate.given use
 from Rattle.roarproof.specs.Lemmas.Kernels use CountAt, KernelAt
 -- Task 06f.
 from Rattle.roarproof.crate.given use array-impl-ArrayStore-count_bits-given, bitset-impl-BitsetStore-to_words-given,
-    run-impl-RunStore-xor_runs-given
+    run-impl-RunStore-xor_runs-given, run-impl-RunStore-and_sorted-given, run-impl-RunStore-andnot_sorted-given
 from Rattle.roarproof.specs.Encoder use info, layout, iplain_sum, ibest_sum, iany_pick, icheapest
 from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
@@ -157,6 +157,23 @@ run-impl-RunStore-xor_runs = record {
       × All (λ y. All (λ w. y + 1 < w) (runs_values (drop now.i now.fields_of-self.runs))
             ⊎ All (λ w. y + 1 < w) (runs_values (drop now.j now.fields_of-other.runs)))
           (interval now.cs now.k);
+}
+
+-- An array against runs: what is kept, then what the rest keeps, is all of it.
+abbrev pub run-impl-RunStore-and_sorted {𝓁} : run-impl-RunStore-and_sorted-given {𝓁, _}
+run-impl-RunStore-and_sorted = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (now.j ≤ length now.fields_of-self.runs)
+      × (now.out ++ and (drop now.i now.vals.now) (runs_values (drop now.j now.fields_of-self.runs))
+        ≡ and now.vals.now (runs_values now.fields_of-self.runs));
+}
+
+abbrev pub run-impl-RunStore-andnot_sorted {𝓁} : run-impl-RunStore-andnot_sorted-given {𝓁, _}
+run-impl-RunStore-andnot_sorted = record {
+  loop-i = λ now. (now.i ≤ length now.vals.now) × (now.j ≤ length now.fields_of-self.runs)
+      × (now.out ++ andnot (drop now.i now.vals.now) (runs_values (drop now.j now.fields_of-self.runs))
+        ≡ andnot now.vals.now (runs_values now.fields_of-self.runs));
+  loop-i-2 = λ now. (now.i ≤ length now.vals.now)
+      × (now.out ++ drop now.i now.vals.now ≡ andnot now.vals.now (runs_values now.fields_of-self.runs));
 }
 
 abbrev pub bitset-impl-BitsetStore-to_words {𝓁} : bitset-impl-BitsetStore-to_words-given {𝓁, _}
