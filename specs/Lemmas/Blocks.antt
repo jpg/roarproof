@@ -16,6 +16,7 @@ from native.List use drop-drop, get_elem?, get_or, length-set, lengths, elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from native.List use drop-replicate, drop_left, length-append, length-replicate, replicate, take_left
 from Rattle.roarproof.specs.Lemmas.Encode use length_all_le_bytes
+from Rattle.roarproof.specs.Lemmas.Writers use all_le_snoc, le4_split, runs_bytes_snoc
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -150,3 +151,49 @@ in_place_length old ws i z le =
     let d = length-replicate {A = ℕ} z 0 in
     let e : length (take i ws) ≡ i = grind (lengths, le) in
     omega (a, b, c, d, e)
+
+-- Runs, a pair to a lane (`gather_pairs`): lane `s + 65536 l` has the bytes
+-- of `s` and then of `l`.
+pub runs_append : (xs ys : List (ℕ × ℕ)) → runs_bytes (xs ++ ys) ≡ runs_bytes xs ++ runs_bytes ys
+runs_append xs ys =
+    runs_flat (xs ++ ys) ∙ ap (all_le_bytes 2) (flat_append xs ys) ∙ all_le_append 2 (flat xs) (flat ys)
+    ∙ ap (λ l. l ++ all_le_bytes 2 (flat ys)) (sym (runs_flat xs)) ∙ ap (λ l. runs_bytes xs ++ l) (sym (runs_flat ys))
+
+pub pack_step : (ps : List (ℕ × ℕ)) (i j : ℕ) (buf : List ℕ) (p : ℕ × ℕ)
+    → get_elem? ps (i + j) ≡ Some p
+    → p.0 < 65536
+    → j < length buf
+    → runs_bytes (take (i + j) ps) ≡ runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)
+    → runs_bytes (take (i + (j + 1)) ps)
+      ≡ runs_bytes (take i ps) ++ all_le_bytes 4 (take (j + 1) (set buf j (p.0 + 65536 * p.1)))
+pack_step ps i j buf p found small room h =
+    let v = p.0 + 65536 * p.1 in
+    let split : le_bytes 4 v ≡ le_bytes 2 p.0 ++ le_bytes 2 p.1 =
+        le4_split v
+        ∙ ap (λ x. le_bytes 2 x ++ le_bytes 2 (v / 65536)) (let e : v % 65536 ≡ p.0 = omega (small) in e)
+        ∙ ap (λ x. le_bytes 2 p.0 ++ le_bytes 2 x) (let e : v / 65536 ≡ p.1 = omega (small) in e) in
+    let left : runs_bytes (take (i + (j + 1)) ps)
+            ≡ (runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)) ++ le_bytes 4 v =
+        ap (λ k. runs_bytes (take k ps)) (let e : i + (j + 1) ≡ (i + j) + 1 = omega in e)
+        ∙ ap runs_bytes (take_next ps (i + j) found)
+        ∙ runs_bytes_snoc (take (i + j) ps) p
+        ∙ ap (λ l. l ++ (le_bytes 2 p.0 ++ le_bytes 2 p.1)) h
+        ∙ ap (λ l. (runs_bytes (take i ps) ++ all_le_bytes 4 (take j buf)) ++ l) (sym split) in
+    let right : all_le_bytes 4 (take (j + 1) (set buf j v)) ≡ all_le_bytes 4 (take j buf) ++ le_bytes 4 v =
+        ap (λ k. all_le_bytes 4 (take k (set buf j v))) (let e : j + 1 ≡ suc j = omega in e)
+        ∙ ap (all_le_bytes 4) (take_set_next buf j v room)
+        ∙ all_le_snoc 4 (take j buf) v in
+    left ∙ append_assoc (runs_bytes (take i ps)) (all_le_bytes 4 (take j buf)) (le_bytes 4 v)
+    ∙ ap (λ l. runs_bytes (take i ps) ++ l) (sym right)
+
+-- The first `r` lanes' bytes of a block.
+pub take_all_le : (w r : ℕ) (xs : List ℕ) → r ≤ length xs
+    → take (w * r) (all_le_bytes w xs) ≡ all_le_bytes w (take r xs)
+take_all_le w r xs le =
+    let first = all_le_bytes w (take r xs) in
+    let flen : w * r ≡ length first =
+        sym (length_all_le_bytes w (take r xs) ∙ ap (λ n. w * n) (grind (lengths, le))) in
+    ap (λ l. take (w * r) (all_le_bytes w l)) (sym (take-append-drop r xs))
+    ∙ ap (take (w * r)) (all_le_append w (take r xs) (drop r xs))
+    ∙ ap (λ k. take k (first ++ all_le_bytes w (drop r xs))) flen
+    ∙ take_left first (all_le_bytes w (drop r xs))

@@ -74,32 +74,41 @@ pub fn put_values(out: &mut Vec<u8>, vals: &[u16])
     }
 }
 
+/// Pairs `i` to `i + r` of `pairs`, each as one lane `s + 65536 l`, whose
+/// four bytes are the pair's two values; the lanes after `r` are 0.
+fn gather_pairs(pairs: &[(u16, u16)], i: usize, r: usize) -> [u32; 16]
+    requires { r ≤ 16 }
+    requires { i + r ≤ length pairs.now }
+    ensures {
+        specs.runs_bytes (take (i + r) pairs.now)
+        ≡ specs.runs_bytes (take i pairs.now) ++ specs.all_le_bytes 4 (take r result)
+    }
+{
+    let mut buf = [0u32; 16];
+    let mut j = 0;
+    while j < r {
+        let (s, l) = pairs[i + j];
+        buf[j] = (s as u32) + 65536 * (l as u32);
+        j += 1;
+    }
+    buf
+}
+
 /// Appends each pair's two values, two bytes each: 16 pairs at a time are
-/// gathered into 32 lanes.
+/// gathered into 16 four-byte lanes, and the rest into one partial block.
 pub fn put_pairs(out: &mut Vec<u8>, pairs: &[(u16, u16)])
     ensures { out.new ≡ out.old ++ specs.runs_bytes pairs.now }
 {
     let n = pairs.len();
     let mut i = 0;
     while n - i >= 16 {
-        let mut buf = [0u16; 32];
-        let mut j = 0;
-        while j < 16 {
-            let (s, l) = pairs[i + j];
-            buf[2 * j] = s;
-            buf[2 * j + 1] = l;
-            j += 1;
-        }
-        let b = Simd::from_array(buf).to_le_bytes();
+        let b = Simd::from_array(gather_pairs(pairs, i, 16)).to_le_bytes();
         out.extend_from_bytes(b.as_array().as_slice());
         i += 16;
     }
-    while i < n {
-        let (s, l) = pairs[i];
-        put_u16(out, s);
-        put_u16(out, l);
-        i += 1;
-    }
+    let r = n - i;
+    let b = Simd::from_array(gather_pairs(pairs, i, r)).to_le_bytes();
+    out.extend_from_bytes(&b.as_array().as_slice()[..4 * r]);
 }
 
 // Readers. Each reads at position `p` of `bytes` what the spec's reader of

@@ -69,9 +69,9 @@ from Rattle.roarproof.specs.Plan use blocks, low_parts, maximal_runs
 from Rattle.roarproof.specs.Format use container_bytes
 from Rattle.roarproof.specs.Containers use run
 -- Task 06d
-from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given
+from Rattle.roarproof.crate.given use serial-put_words-given, serial-put_values-given, serial-put_pairs-given,
+    serial-gather_pairs-given
 from Rattle.roarproof.specs.Format use all_le_bytes
-from Rattle.roarproof.specs.Lemmas.Blocks use flat
 from native.List use replicate
 
 -- Counting an intersection (`and_len`): what is counted so far, plus the
@@ -815,16 +815,17 @@ serial-put_values = record {
       × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (take now.i now.vals.now));
 }
 
--- The pairs so far, as values, are the 2 j lanes gathered so far after those
--- of the blocks before.
+-- The pairs gathered so far are the first j lanes.
+abbrev pub serial-gather_pairs {𝓁} : serial-gather_pairs-given {𝓁, _}
+serial-gather_pairs = record {
+  loop-j = λ now. (now.j ≤ now.r)
+      × (runs_bytes (take (now.i + now.j) now.pairs.now)
+         ≡ runs_bytes (take now.i now.pairs.now) ++ all_le_bytes 4 (take now.j now.buf));
+}
+
+-- The pairs written so far are those of the blocks before.
 abbrev pub serial-put_pairs {𝓁} : serial-put_pairs-given {𝓁, _}
 serial-put_pairs = record {
   loop-n = λ now. (now.i ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (flat (take now.i now.pairs.now)));
-  loop-j = λ now. (now.j ≤ 16) × (now.i + 16 ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
-      × (length now.buf ≡ 32)
-      × (flat (take (now.i + now.j) now.pairs.now) ≡ flat (take now.i now.pairs.now) ++ take (2 * now.j) now.buf)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (flat (take now.i now.pairs.now)));
-  loop-i = λ now. (now.i ≤ length now.pairs.now) × (now.n ≡ length now.pairs.now)
-      × (now.out.old ≡ now.args.out.old ++ all_le_bytes 2 (flat (take now.i now.pairs.now)));
+      × (now.out.old ≡ now.args.out.old ++ runs_bytes (take now.i now.pairs.now));
 }
