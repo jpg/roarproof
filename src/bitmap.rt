@@ -535,9 +535,11 @@ impl RoaringBitmap {
     {
         let _ = self.entries.len();
         let mut out = Vec::new();
-        // One allocation of the exact size, so that the pushes never grow it.
-        out.reserve_exact(self.serialized_size());
-        if self.has_runs() {
+        // One allocation of the exact size, so that the pushes never grow it;
+        // the size and the cookie's kind come from one pass (task 06g).
+        let (size, runs) = self.size_and_runs();
+        out.reserve_exact(size);
+        if runs {
             self.write_with_runs(&mut out);
         } else {
             self.write_without_runs(&mut out);
@@ -567,31 +569,47 @@ impl RoaringBitmap {
         ensures { out.new ≡ out.old ++ specs.encode self.now }
     {
         let _ = self.entries.len();
-        out.reserve_exact(self.serialized_size());
-        if self.has_runs() {
+        let (size, runs) = self.size_and_runs();
+        out.reserve_exact(size);
+        if runs {
             self.write_with_runs(out);
         } else {
             self.write_without_runs(out);
         }
     }
 
-    /// How many bytes `serialize` writes.
+    /// How many bytes `serialize` writes: `size_and_runs`'s count (task 06g).
     pub fn serialized_size(&self) -> usize
         ensures { result ≡ length (specs.encode self.now) }
+    {
+        self.size_and_runs().0
+    }
+
+    /// How many bytes `serialize` writes, and whether any container is a run
+    /// container, in one pass over the containers (task 06g): the flag is
+    /// set when a run container is seen.
+    fn size_and_runs(&self) -> (usize, bool)
+        ensures size { result.0 ≡ length (specs.encode self.now) }
+        ensures runs { result.1 ≡ specs.any (specs.run_flags self.now) }
     {
         let _ = self.entries.len();
         let n = self.count();
         let mut total: usize = 0;
+        let mut runs = false;
         let mut i = 0;
         while i < n {
-            total += self.entries[i].1.byte_len();
+            let c = &self.entries[i].1;
+            total += c.byte_len();
+            if c.is_run() {
+                runs = true;
+            }
             i += 1;
         }
-        if self.has_runs() {
+        if runs {
             let offsets = if 4 <= n { 4 * n } else { 0 };
-            4 + (n + 7) / 8 + 4 * n + offsets + total
+            (4 + (n + 7) / 8 + 4 * n + offsets + total, true)
         } else {
-            8 + 8 * n + total
+            (8 + 8 * n + total, false)
         }
     }
 

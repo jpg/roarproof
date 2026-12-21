@@ -17,7 +17,7 @@ from Rattle.roarproof.crate.given use
     bitmap-impl-RoaringBitmap-has_runs-given, bitmap-impl-RoaringBitmap-flags_byte_at-given,
     bitmap-impl-RoaringBitmap-write_flags-given, bitmap-impl-RoaringBitmap-write_descriptive-given,
     bitmap-impl-RoaringBitmap-write_offsets-given, bitmap-impl-RoaringBitmap-write_containers-given,
-    bitmap-impl-RoaringBitmap-serialized_size-given,
+    bitmap-impl-RoaringBitmap-size_and_runs-given,
     serial-read_u8s-given, serial-read_u16s-given, serial-read_u32s-given, serial-read_u64s-given,
     serial-read_pairs-given, serial-is_ascending-given, serial-runs_check-given, serial-count_bits-given,
     serial-same_positions-given, serial-expand_bits-given,
@@ -524,10 +524,14 @@ bitmap-impl-RoaringBitmap-write_containers = record {
       × (now.out.old ≡ now.args.out.old ++ containers_bytes (take now.i now.fields_of-self.entries));
 }
 
-abbrev pub bitmap-impl-RoaringBitmap-serialized_size {𝓁} : bitmap-impl-RoaringBitmap-serialized_size-given {𝓁, _}
-bitmap-impl-RoaringBitmap-serialized_size = record {
+-- Task 06g: the size and the run flags in one pass; `runs` is set when a run
+-- container is seen.
+abbrev pub bitmap-impl-RoaringBitmap-size_and_runs {𝓁} : bitmap-impl-RoaringBitmap-size_and_runs-given {𝓁, _}
+bitmap-impl-RoaringBitmap-size_and_runs = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.entries)
-      × (now.total ≡ length (containers_bytes (take now.i now.fields_of-self.entries)));
+      × (now.total ≡ length (containers_bytes (take now.i now.fields_of-self.entries)))
+      × (now.runs ≡ false → any (run_flags (take now.i now.fields_of-self.entries)) ≡ false)
+      × (now.runs ≡ true → any (run_flags now.fields_of-self.entries) ≡ true);
 }
 
 abbrev pub serial-read_u16s {𝓁} : serial-read_u16s-given {𝓁, _}

@@ -138,13 +138,7 @@ pub from Rattle.roarproof.crate.proofs.Serial use
     bitmap-impl-RoaringBitmap-write_containers-loop-i-init,
     bitmap-impl-RoaringBitmap-write_containers-loop-i-preserved,
     bitmap-impl-RoaringBitmap-write_containers-returns,
-    bitmap-impl-RoaringBitmap-write_with_runs-returns, bitmap-impl-RoaringBitmap-write_without_runs-returns,
-    bitmap-impl-RoaringBitmap-serialize-returns,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-total,
-    bitmap-impl-RoaringBitmap-serialized_size-loop-i-preserved,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-result-then-has_runs-4,
-    bitmap-impl-RoaringBitmap-serialized_size-overflow_add-result-else-has_runs-2,
-    bitmap-impl-RoaringBitmap-serialized_size-returns
+    bitmap-impl-RoaringBitmap-write_with_runs-returns, bitmap-impl-RoaringBitmap-write_without_runs-returns
 
 pub mod Reading
 pub from Rattle.roarproof.crate.proofs.Reading use
@@ -433,6 +427,13 @@ pub from Rattle.roarproof.crate.proofs.ViewSearch use
     view-find_key_sorted-loop-lo-init, view-find_key_sorted-loop-lo-preserved, view-find_key_sorted-returns,
     view-runs_find-loop-lo-init, view-runs_find-loop-lo-preserved, view-runs_find-returns-then-low-l,
     view-runs_find-returns
+pub mod OnePass
+pub from Rattle.roarproof.crate.proofs.OnePass use
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-total, bitmap-impl-RoaringBitmap-size_and_runs-loop-i-preserved,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-then-runs-4,
+    bitmap-impl-RoaringBitmap-size_and_runs-overflow_add-result-else-runs-2,
+    bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-size, bitmap-impl-RoaringBitmap-size_and_runs-returns-clause-runs,
+    bitmap-impl-RoaringBitmap-serialize-returns
 pub mod ViewMax
 pub from Rattle.roarproof.crate.proofs.ViewMax use
     view-impl-View-a-max-returns-then-not-has_offsets, view-impl-View-a-max-read-requires,

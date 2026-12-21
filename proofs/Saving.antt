@@ -19,14 +19,14 @@ bitmap-impl-RoaringBitmap-serialize_into-returns known =
     let S = known.args.self.now in
     let old = known.args.out.old in
     let wf : WriterForm S = subst WriterForm (sym known.fields_of-self.is) known.invariant_of-self.writer in
-    elim known.if-has_runs.branch [
+    elim known.if-runs.branch [
       inl way ↦
-        let r : any (run_flags S) ≡ true = sym known.has_runs.ensures.value ∙ way.if-has_runs.is in
+        let r : any (run_flags S) ≡ true = sym known.size_and_runs-size.ensures.runs ∙ way.if-runs.is in
         way.write_with_runs.ensures.value
         ∙ ap (λ l. l ++ run_bytes S (leb 4 (length S))) known.reserve_exact.ensures.keeps
         ∙ ap (λ l. old ++ l) (sym (write_runs S r) ∙ sym (encode_write S wf))
     | inr way ↦
-        let r : any (run_flags S) ≡ false = sym known.has_runs.ensures.value ∙ way.if-has_runs.is in
+        let r : any (run_flags S) ≡ false = sym known.size_and_runs-size.ensures.runs ∙ way.if-runs.is in
         way.write_without_runs.ensures.value
         ∙ ap (λ l. l ++ norun_bytes S) known.reserve_exact.ensures.keeps
         ∙ ap (λ l. old ++ l) (sym (write_no_runs S r) ∙ sym (encode_write S wf))
