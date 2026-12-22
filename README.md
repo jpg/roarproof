@@ -216,6 +216,12 @@ Taking the best rival on every single workload, roarproof is faster on 72 of the
 115 and takes 0.74 times as long on average (0.84 if in-place calls count). We've
 only measured one machine, an Intel CPU with AVX-512.
 
+Each library uses its own default allocator. On `census1881` that costs CRoaring
+about 40% of its time in `or`, `xor` and `andnot`, because glibc keeps handing
+memory back to the system. Without that we'd be about 2 times faster there, not 3
+to 4. [The results](docs/bench/RESULTS.md#1-dense-intersections) explain it, and
+the overall figure barely changes.
+
 [The full results](docs/bench/RESULTS.md) have every table, and
 [the protocol](docs/bench/PROTOCOL.md) says exactly how we measured.
 
