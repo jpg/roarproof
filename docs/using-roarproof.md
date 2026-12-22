@@ -205,10 +205,9 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
-
-local_repository(
-    name = "roarproof",
+bazel_dep(name = "roarproof", version = "0.1.0")
+local_path_override(
+    module_name = "roarproof",
     path = "../roarproof",
 )
 ```
