@@ -164,6 +164,18 @@ which counts without building the result.
   libraries' in-place calls we are faster on no set for `andnot` (1.8× behind
   on average): taking values out of a copy you own is cheaper than building a
   new result.
+- **On census1881, much of CRoaring's time is the allocator's.** In `or`, `xor`
+  and `andnot` there, the harness makes a result and frees it, and the freed
+  memory is at the end of the heap. glibc gives it back to the system, which has
+  to supply it again, page by page, for the next result. With glibc told to keep
+  its memory, CRoaring takes about 0.6 times as long (0.56, 0.56 and 0.64,
+  [measured](../reports/census1881-allocator.md) on another Intel machine
+  with the same harness). So
+  where our figures say that roarproof is 2.9–3.8× faster than CRoaring, about
+  2× is due to the libraries. The table compares us with the fastest library,
+  which is roaring-rs on these three rows and also runs on glibc's allocator.
+  We haven't measured how much it gains. Over all the comparisons,
+  [the change is small](#the-overall-number).
 
 ## 2. Writing an existing bitmap
 
