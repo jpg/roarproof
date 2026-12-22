@@ -47,8 +47,8 @@ That command exits 0 at every commit of this branch. The proof agent ran it
 before each of its commits, and I ran it after each round; my bench-only
 commits did not touch `src/` or `proofs/`. The last warm check, with
 `infra/scripts/measure.sh warm //...`, took 9.0 s. A cold run,
-`infra/scripts/measure.sh cold //...`, also exits 0 at commit `1ad508f`
-(the code is the same as at `02ce3d0`). It checks:
+`infra/scripts/measure.sh cold //...`, also exits 0 at commit `c5c2c82`
+(the code is the same as at `49df169`). It checks:
 
 - everything that was proved before this task;
 - **`RoaringBitmap::and_len`** (`src/bitmap.rt`), with
@@ -169,7 +169,7 @@ bazel-bin/experiments/bench/report final-*.txt > tables-final.md
   - `after-roarproof.txt` and `tables-after.md` (round 1);
   - `final-roarproof.txt` and `tables-final.md` (round 2);
   - `r3-`, `r4-` and `r5-roarproof.txt`, with their `tables-r*.md`;
-  - `end-roarproof.txt` and `tables-end.md` (the final commit, `02ce3d0`);
+  - `end-roarproof.txt` and `tables-end.md` (the final commit, `49df169`);
   - the four `final-*.txt` files of the other libraries;
   - `keepmem-*.txt`, `rss.txt`, `container-stats.txt`, `hashes.txt` and
     `cross-reading.txt`.
@@ -417,7 +417,7 @@ code, not a measurement.
      flips the bits in a copy instead. Round 5 tried exactly that (copy the
      bitset, then `insert`/`remove` per value) and measured 3–16% *slower*,
      because of the per-value cost of `insert`. I took it out again in
-     `02ce3d0`;
+     `49df169`;
    - array × array merges are scalar loops with two bounds checks and two
      reloads per step. CRoaring intersects arrays with SIMD shuffles, and
      both it and roaring-rs gallop;
@@ -463,11 +463,11 @@ rows that the round's changes target.
 
 | Round | What was replaced (commits) | Before → after (rows it targets) | Proof cost |
 |---|---|---|---|
-| 1 (`4822d5e`) | `and_len` (Part 3b). `optimize` counts runs instead of always building them. Binary search for keys, arrays and runs. `to_vec` word by word for bitsets and run by run. `copy` keeps runs and bitsets. `push_last` | build sparse 39,876 → 39.9 ns/ID; build dense1 8,445 → 13.7; build runs 297 → 21.5; `or` census-income 875,855 → 60,440 µs; `and` dimension_033 367,339 → 6,880 µs; cross-reading `run` 165 s → 12 s | about 36 runs, about 1,460 new lines + 60 lines of invariants; 300 lines of old answers deleted; 12:58–13:41 |
-| 2 (`f30420a`…`87ae0a4`) | bitset × other goes word by word. `serialize` reserves once. Last-entry check before search. `and_len` run × run by rank and run × bitset by word. `RunStore::to_bitset` fills words. `Container::dense` routes big non-bitset pairs through bitsets. `run_count` skips empty words | build dense1 13.7 → 6.27 ns/ID, sparse 39.9 → 6.80, runs 21.5 → 8.52; `or` census-income 60,440 → 5,499 µs; `or` weather_sept_85 160,381 → 26,803; write sparse 2.07 → 2.48 GB/s | about 43 runs, about 1,100 lines (`Fill.antt`, `RunCount.antt`); 13:45–14:26 |
-| 3 (`9db0205`, `fa9c1e3`, `22b8c6f`) | array × array merges straight from the stores' slices, with one reserved output; `and_len` on two arrays by a counting merge | `or` weather_sept_85 26,803 → 9,126 µs; `and` count weather_sept_85 17,608 → 6,760; `or` census-income 5,499 → 2,831; `and` count census1881 51.5 → 18.7 | about 17 runs, about 116 lines; 14:40–14:50 |
-| 4 (`b1610c8`…`6751742`, `bf9864f`) | bitset ops reserve 1,024 words. Run × run `and`, `and_len`, `or`, `andnot`, `xor` by walking the runs. Array × run `and_len` by one walk | dense 256-pair `and` 935 → 797 ns; hot `and` 643 → 493 ns; `and` dimension_033 1,635 → 58.3 µs; its count 414 → 32.2; `and` weather_sept_85_srt 4,977 → 1,135; `or` dimension_033 1,686 → 296 | about 35 runs, about 1,430 lines (`RunMerge.antt`); 14:57–15:31 |
-| 5 (`a515da1`, `9714e6e`, `74ff7e8`; `1a863cf` and `1807db7` taken back out of the dispatch in `02ce3d0`) | array × bitset `and` and array `andnot` bitset by bit tests on the slice. A binary search when one array is over 64× smaller. Merge loops read the lengths once | `and` census1881 51.6 → 22.1 µs; `and` weather_sept_85 10,488 → 8,675; `and` census-income 3,721 → 3,589. The in-place bitset `or`/`xor`/`andnot` were slower (weather_sept_85 `or` 8,681 → 10,060) and are no longer called | about 20 runs, about 470 lines (`FastPaths.antt`); 15:32–15:46; my dispatch change: 1 build |
+| 1 (`2759a87`) | `and_len` (Part 3b). `optimize` counts runs instead of always building them. Binary search for keys, arrays and runs. `to_vec` word by word for bitsets and run by run. `copy` keeps runs and bitsets. `push_last` | build sparse 39,876 → 39.9 ns/ID; build dense1 8,445 → 13.7; build runs 297 → 21.5; `or` census-income 875,855 → 60,440 µs; `and` dimension_033 367,339 → 6,880 µs; cross-reading `run` 165 s → 12 s | about 36 runs, about 1,460 new lines + 60 lines of invariants; 300 lines of old answers deleted; 12:58–13:41 |
+| 2 (`3845a4c`…`4d1e57d`) | bitset × other goes word by word. `serialize` reserves once. Last-entry check before search. `and_len` run × run by rank and run × bitset by word. `RunStore::to_bitset` fills words. `Container::dense` routes big non-bitset pairs through bitsets. `run_count` skips empty words | build dense1 13.7 → 6.27 ns/ID, sparse 39.9 → 6.80, runs 21.5 → 8.52; `or` census-income 60,440 → 5,499 µs; `or` weather_sept_85 160,381 → 26,803; write sparse 2.07 → 2.48 GB/s | about 43 runs, about 1,100 lines (`Fill.antt`, `RunCount.antt`); 13:45–14:26 |
+| 3 (`f7ea940`, `4831232`, `0ab83f9`) | array × array merges straight from the stores' slices, with one reserved output; `and_len` on two arrays by a counting merge | `or` weather_sept_85 26,803 → 9,126 µs; `and` count weather_sept_85 17,608 → 6,760; `or` census-income 5,499 → 2,831; `and` count census1881 51.5 → 18.7 | about 17 runs, about 116 lines; 14:40–14:50 |
+| 4 (`1df712b`…`6751742`, `42bf070`) | bitset ops reserve 1,024 words. Run × run `and`, `and_len`, `or`, `andnot`, `xor` by walking the runs. Array × run `and_len` by one walk | dense 256-pair `and` 935 → 797 ns; hot `and` 643 → 493 ns; `and` dimension_033 1,635 → 58.3 µs; its count 414 → 32.2; `and` weather_sept_85_srt 4,977 → 1,135; `or` dimension_033 1,686 → 296 | about 35 runs, about 1,430 lines (`RunMerge.antt`); 14:57–15:31 |
+| 5 (`08dc806`, `e725363`, `81dad9e`; `9f5572c` and `c74e616` taken back out of the dispatch in `49df169`) | array × bitset `and` and array `andnot` bitset by bit tests on the slice. A binary search when one array is over 64× smaller. Merge loops read the lengths once | `and` census1881 51.6 → 22.1 µs; `and` weather_sept_85 10,488 → 8,675; `and` census-income 3,721 → 3,589. The in-place bitset `or`/`xor`/`andnot` were slower (weather_sept_85 `or` 8,681 → 10,060) and are no longer called | about 20 runs, about 470 lines (`FastPaths.antt`); 15:32–15:46; my dispatch change: 1 build |
 
 In total there were about 151 proof runs. A typical run took 5–10 s
 (`.dev`) or 7–19 s (incremental `bazel build //...`). About 4,600 new lines

@@ -2,7 +2,7 @@
 # Task 06h results
 
 Raw harness output (`RESULT` lines) of the final measurement, on `main` with
-tasks 06a–06g merged (`8403a73`), on one `m7i.2xlarge` (Intel Xeon Platinum
+tasks 06a–06g merged (`609282e`), on one `m7i.2xlarge` (Intel Xeon Platinum
 8488C, Linux 6.18.65-135.196.amzn2023.x86_64). See
 `docs/reports/06h-final-measurement.md`.
 

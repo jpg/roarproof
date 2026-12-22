@@ -21,8 +21,8 @@ Run 2: gen scripts 1 20000 (file sha256 835a48accb9ae99d50ba9427abf306bbde6e7c3f
 
 Repeated with later roarproof binaries (roarproof as writer, read by all four;
 and roarproof reading the other three libraries' blobs):
-  run 1: after round 3, and at the final commit 02ce3d0: all cells 84b9e73c...8297a5
-  run 2: after round 3, and at the final commit 02ce3d0: all cells 599cd0d7...665951
+  run 1: after round 3, and at the final commit 49df169: all cells 84b9e73c...8297a5
+  run 2: after round 3, and at the final commit 49df169: all cells 599cd0d7...665951
   final binary blobs vs CRoaring blobs: run 1 25,123 of 40,000 byte for byte
   the same (249,608,369 vs 151,197,244 bytes); run 2 50,278 of 80,000
   (503,105,518 vs 306,792,382 bytes)

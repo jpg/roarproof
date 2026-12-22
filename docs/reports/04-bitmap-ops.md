@@ -10,7 +10,7 @@
 5. `RoaringBitmap::and`, `andnot`, `or`, `xor`;
 6. `RoaringBitmap::run_optimize`.
 
-No file is kept out of the build: `src/lib.rt` declares all of `array`, `bitmap`, `bitset`, `container`, `merge` and `run`. No file has `axioms`, `unproved` or `proved = False`; a `grep` over `src/`, `proofs/` and `specs/` finds none. I didn't change `specs/Model.antt`, `specs/Containers.antt`, `specs/Format.antt` or any lemma file from before this task. `git diff e94040f HEAD -- specs/` shows only new files under `specs/Lemmas/`, plus the new `pub mod` lines in the index `specs/Lemmas.antt`.
+No file is kept out of the build: `src/lib.rt` declares all of `array`, `bitmap`, `bitset`, `container`, `merge` and `run`. No file has `axioms`, `unproved` or `proved = False`; a `grep` over `src/`, `proofs/` and `specs/` finds none. I didn't change `specs/Model.antt`, `specs/Containers.antt`, `specs/Format.antt` or any lemma file from before this task. `git diff adad09a HEAD -- specs/` shows only new files under `specs/Lemmas/`, plus the new `pub mod` lines in the index `specs/Lemmas.antt`.
 
 ## How to check it
 

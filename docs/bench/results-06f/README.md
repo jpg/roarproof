@@ -6,7 +6,7 @@ Raw `RESULT` lines and the tables made from them by
 `bazel-bin/experiments/bench/report`. See
 `docs/reports/06f-run-and-mixed-kernels.md`.
 
-- `baseline/`: this box, before any change (branch start, `82b96df`).
+- `baseline/`: this box, before any change (branch start, `6fab6b6`).
   `suite DIR successive 7` for every harness, run one at a time; roarproof
   twice (`roarproof.txt`, `roarproof-run2.txt`), unpinned, since `taskset` was
   refused in this session. The C, Rust and Go harnesses pin themselves to

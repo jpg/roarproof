@@ -2,7 +2,7 @@
 
 # Task 06c: dense kernels with `Simd`
 
-Branch `agent/06c-dense-kernels-20261221T012420Z`, from `cdd69e5` (main, with
+Branch `agent/06c-dense-kernels-20261221T012420Z`, from `1165309` (main, with
 06a and 06b merged). Box: `m7i.2xlarge`, Intel Xeon Platinum 8488C.
 
 ## Summary
@@ -343,7 +343,7 @@ were added.
 
 ## Review notes (added at review, 2026-12-21)
 
-- **Verdict, independently:** a fresh clone of `0f90bd6` on the dev box, with no
+- **Verdict, independently:** a fresh clone of `30db880` on the dev box, with no
   disk cache, `bazel build --define checked=off //...`: exit 0 in 5 min 3 s.
   Then `//:roarproof.avx512` and its harness, also with `checked=off`: exit 0.
 - **Planted bugs:** all refused.

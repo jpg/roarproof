@@ -78,7 +78,7 @@ deleted from `proofs/Bitmap.antt`, `Array.antt`, `Run.antt`, `Convert.antt` and
 
 ## Commits
 
-- `4822d5e`: all of part 3b and part 4 above, as one commit, checked by
+- `2759a87`: all of part 3b and part 4 above, as one commit, checked by
   `bazel build //...` exiting 0.
   - It is one commit because `bazel build //...` was not allowed before
     14:20 UTC. By the time that restriction was lifted, all the replacements
@@ -127,14 +127,14 @@ moved `to_array` functions and the deleted private `scan`), everything proved,
 
 | Commit | What it was | What it is now |
 |---|---|---|
-| `f30420a` | `Container::and/or/xor/andnot` with a bitset on one side listed and merged the values | the other side becomes a bitset (`to_bitset_store`) and the op goes word by word; array `andnot` anything filters the array (`keep_out`) |
-| `2a7b19c` | `serialize` grew its output by pushes | reserves `serialized_size()` once (`reserve_exact`) |
-| `fa20920` | `RoaringBitmap::search`, `ArrayStore::search`: binary search every time | check the last entry first, so values in order (`from_slice`, in-order `insert`) skip the search |
-| `55c5bd3` | `and_len` on run × run went value by value | when cheap (`runs_cheap`), run by run: `rank` at each run's two ends (`RunStore::and_len_runs`) |
-| `4988a38` | `RunStore::to_bitset` inserted value by value | whole words a run covers are set at once (new `BitsetStore::fill_word`), the rest by `insert` |
-| `98798fd` | `and_len` on run × bitset (either order) went value by value through `Container::contains` | `RunStore::count_in_bits`: words a run covers count by `count_ones` (new `BitsetStore::word_count`), the rest by `contains` |
-| `4c6cfa1` | `and/or/xor/andnot` of two non-bitsets (run × run, run × array, array × array) always listed and merged | if either side holds over 2,048 values (`Container::dense`), go through two bitsets word by word |
-| `87ae0a4` | `BitsetStore::run_count` tried all 65,536 values | an empty word is skipped in one step |
+| `3845a4c` | `Container::and/or/xor/andnot` with a bitset on one side listed and merged the values | the other side becomes a bitset (`to_bitset_store`) and the op goes word by word; array `andnot` anything filters the array (`keep_out`) |
+| `c7b65ac` | `serialize` grew its output by pushes | reserves `serialized_size()` once (`reserve_exact`) |
+| `05d445d` | `RoaringBitmap::search`, `ArrayStore::search`: binary search every time | check the last entry first, so values in order (`from_slice`, in-order `insert`) skip the search |
+| `67d1e86` | `and_len` on run × run went value by value | when cheap (`runs_cheap`), run by run: `rank` at each run's two ends (`RunStore::and_len_runs`) |
+| `1463e2a` | `RunStore::to_bitset` inserted value by value | whole words a run covers are set at once (new `BitsetStore::fill_word`), the rest by `insert` |
+| `3d79900` | `and_len` on run × bitset (either order) went value by value through `Container::contains` | `RunStore::count_in_bits`: words a run covers count by `count_ones` (new `BitsetStore::word_count`), the rest by `contains` |
+| `4164084` | `and/or/xor/andnot` of two non-bitsets (run × run, run × array, array × array) always listed and merged | if either side holds over 2,048 values (`Container::dense`), go through two bitsets word by word |
+| `4d1e57d` | `BitsetStore::run_count` tried all 65,536 values | an empty word is skipped in one step |
 
 Bitset × runs for or/xor/andnot now gets the word fill for free, because
 `to_bitset_store` on a run container is `RunStore::to_bitset`.
@@ -196,9 +196,9 @@ proved, and `bazel build //...` exits 0 before every commit.
 
 | Commit | What it was | What it is now |
 |---|---|---|
-| `9db0205` | `and_len` on two arrays: a binary search in the other array for each value (`ArrayStore::count_in`) | one two-pointer counting walk over both slices, with no allocation (new `merge::and_len`, wrapped by `ArrayStore::and_len`); when one side is more than 64× smaller, the search over the small side is kept |
-| `fa9c1e3` | array × array `and/or/xor/andnot` copied both arrays (`to_vec`) and then merged the copies (and `and` sent big pairs through two bitsets) | merge straight from the two stores' slices (`ArrayStore::and_vec/andnot_vec/or_vec/xor_vec`), then `Container::from_sorted`, which moves the `Vec` into an array store without copying (or builds a bitset over 4,096 values) |
-| `22b8c6f` | the four merges grew their output from `Vec::new()` | one `reserve_exact` up front: the smaller length for `and`, the first length for `andnot`, the sum for `or`/`xor` |
+| `f7ea940` | `and_len` on two arrays: a binary search in the other array for each value (`ArrayStore::count_in`) | one two-pointer counting walk over both slices, with no allocation (new `merge::and_len`, wrapped by `ArrayStore::and_len`); when one side is more than 64× smaller, the search over the small side is kept |
+| `4831232` | array × array `and/or/xor/andnot` copied both arrays (`to_vec`) and then merged the copies (and `and` sent big pairs through two bitsets) | merge straight from the two stores' slices (`ArrayStore::and_vec/andnot_vec/or_vec/xor_vec`), then `Container::from_sorted`, which moves the `Vec` into an array store without copying (or builds a bitset over 4,096 values) |
+| `0ab83f9` | the four merges grew their output from `Vec::new()` | one `reserve_exact` up front: the smaller length for `and`, the first length for `andnot`, the sum for `or`/`xor` |
 
 So an array × array result now costs one allocation (the merge output),
 instead of the two input copies plus the output and its regrowth.
@@ -233,7 +233,7 @@ instead of the two input copies plus the output and its regrowth.
   proof (a sortedness check, `BitmapOk` and `WriterForm` of the growing entry
   list, and `bitmap_values` as the concatenation of `shift key lows`). That is
   more than the remaining time allowed. The per-value path already skips both
-  searches for values that come in order (`fa20920`).
+  searches for values that come in order (`05d445d`).
 - `and_len` for array × run: unchanged. It still searches the runs for each
   array value, which costs O(n log r).
 
@@ -257,12 +257,12 @@ no contract on an existing pub item changed, everything proved, and
 
 | Commit | What it was | What it is now |
 |---|---|---|
-| `b1610c8` | `BitsetStore::and/or/xor/andnot/copy` grew their 1,024-word `Vec` from empty | one `reserve_exact(1024)` up front |
-| `536154c` | `and_len` on run × run: through `runs_cheap`/`and_len_runs` (a search in the other side per run, or the bitset path) | one two-pointer walk over both run lists, summing `hi - lo + 1` for each overlap, with no allocation (`RunStore::and_len_merge`); used for every run × run pair |
-| `94cc0fa` | `and` on run × run: through the generic path (bitsets or value lists) | one two-pointer walk pushing each overlap as a run (`RunStore::and_runs`, using the new `push_run`), then `Container::from_runs`, which picks the smallest kind |
-| `bf9864f` | `and_len` on array × run and run × array: a binary search over the runs for each array value | one walk over the sorted values and the runs, one pointer each (`RunStore::count_sorted`, wrapped by `ArrayStore::count_in_runs`) |
-| `01eb66e` | `or` on run × run: through the generic path (bitsets, or two value lists merged) | one walk over both run lists in order of start (`RunStore::or_runs`). A pending run grows while the next run overlaps or touches it, and is pushed when the next run starts past it. Then `from_runs` |
-| `e589135` | `andnot` on run × run: through the generic path | `RunStore::complement` walks the second store's runs once and pushes its gaps as runs; `RunStore::andnot_runs` is `and_runs` of the first store with that complement. Then `from_runs` |
+| `1df712b` | `BitsetStore::and/or/xor/andnot/copy` grew their 1,024-word `Vec` from empty | one `reserve_exact(1024)` up front |
+| `3279ea2` | `and_len` on run × run: through `runs_cheap`/`and_len_runs` (a search in the other side per run, or the bitset path) | one two-pointer walk over both run lists, summing `hi - lo + 1` for each overlap, with no allocation (`RunStore::and_len_merge`); used for every run × run pair |
+| `22d02d2` | `and` on run × run: through the generic path (bitsets or value lists) | one two-pointer walk pushing each overlap as a run (`RunStore::and_runs`, using the new `push_run`), then `Container::from_runs`, which picks the smallest kind |
+| `42bf070` | `and_len` on array × run and run × array: a binary search over the runs for each array value | one walk over the sorted values and the runs, one pointer each (`RunStore::count_sorted`, wrapped by `ArrayStore::count_in_runs`) |
+| `ba8b5bb` | `or` on run × run: through the generic path (bitsets, or two value lists merged) | one walk over both run lists in order of start (`RunStore::or_runs`). A pending run grows while the next run overlaps or touches it, and is pushed when the next run starts past it. Then `from_runs` |
+| `8b87f7b` | `andnot` on run × run: through the generic path | `RunStore::complement` walks the second store's runs once and pushes its gaps as runs; `RunStore::andnot_runs` is `and_runs` of the first store with that complement. Then `from_runs` |
 | `6751742` | `xor` on run × run: through the generic path | `RunStore::xor_runs` is `or_runs` of the two `andnot_runs`, which is how `specs.xor` is defined. Then `from_runs` |
 
 ### Proof cost
@@ -319,11 +319,11 @@ an existing pub item changed, everything proved, and `bazel build //...` exits
 
 | Commit | What it was | What it is now |
 |---|---|---|
-| `a515da1` | array × bitset `and` (either order) and array `andnot` bitset: `keep_in`/`keep_out` copied the array (`to_vec`), then asked the container about each value (a `match` per value) and grew the output from empty | one test of a bit per array value, read straight from the store's slice, with the output reserved once to the array's length (`ArrayStore::and_bits`, `andnot_bits`; `keep_in`/`keep_out` call them first) |
-| `1a863cf` | bitset × array `or` (either order) and bitset `andnot` array: the array became a second 8 KB bitset, then a 1,024-word pass | one reserved copy of the bitset, then the array's bits set (`insert`) or cleared (`remove`) in place (`ArrayStore::or_into`, `clear_from`) |
-| `1807db7` | bitset × array `xor` (either order): through a second bitset | one reserved copy of the bitset, then each array value's bit flipped in place (`ArrayStore::flip_into`) |
-| `9714e6e` | array × array `and` with one side over 64× smaller: the two-pointer merge | a binary search in the large array for each small value, output reserved once (`ArrayStore::and_search`, called by `and_vec` in either order). `and_len` already did this through `count_in` (round 3) |
-| `74ff7e8` | `merge::and` and `merge::and_len` called `a.len()` and `b.len()` in the loop test at every step | both lengths are read once before the loop |
+| `08dc806` | array × bitset `and` (either order) and array `andnot` bitset: `keep_in`/`keep_out` copied the array (`to_vec`), then asked the container about each value (a `match` per value) and grew the output from empty | one test of a bit per array value, read straight from the store's slice, with the output reserved once to the array's length (`ArrayStore::and_bits`, `andnot_bits`; `keep_in`/`keep_out` call them first) |
+| `9f5572c` | bitset × array `or` (either order) and bitset `andnot` array: the array became a second 8 KB bitset, then a 1,024-word pass | one reserved copy of the bitset, then the array's bits set (`insert`) or cleared (`remove`) in place (`ArrayStore::or_into`, `clear_from`) |
+| `c74e616` | bitset × array `xor` (either order): through a second bitset | one reserved copy of the bitset, then each array value's bit flipped in place (`ArrayStore::flip_into`) |
+| `e725363` | array × array `and` with one side over 64× smaller: the two-pointer merge | a binary search in the large array for each small value, output reserved once (`ArrayStore::and_search`, called by `and_vec` in either order). `and_len` already did this through `count_in` (round 3) |
+| `81dad9e` | `merge::and` and `merge::and_len` called `a.len()` and `b.len()` in the loop test at every step | both lengths are read once before the loop |
 
 Before this round, array × bitset `and` already went through `keep_in`, which
 filters by `contains`, and not through bitsets. Its costs were the copy of the
@@ -374,7 +374,7 @@ The measurements after each round are in
 [the task report](06a-benchmarks.md), together with its list of what the
 next run should do first. That list supersedes the one below.
 
-One round-5 change was taken back out after measuring (`02ce3d0`). The
+One round-5 change was taken back out after measuring (`49df169`). The
 bitset × array `or`/`xor`/`andnot` in place (`or_into`, `flip_into`,
 `clear_from`) were 3–16% slower than the word-by-word path. They are no
 longer called, but stay proved.

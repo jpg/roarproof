@@ -3,7 +3,7 @@
 # Task 06f: runs, and mixed pairs of containers
 
 Branch `agent/06f-run-and-mixed-kernels-20261221T031704Z`, from `main` at
-`82b96df`. Results are in `docs/bench/results-06f/`. Each directory there has
+`6fab6b6`. Results are in `docs/bench/results-06f/`. Each directory there has
 the raw `RESULT` lines and the before/after tables of one step (`compare.md`
 is run 1 against run 1, `compare-run2.md` run 2 against run 2).
 
@@ -342,7 +342,7 @@ Several proofs passed on the first run: RunAndnot (535 lines), the 10a
 
 The review built this branch merged with `main`, so with tasks 06d and 06e.
 
-- **Verdict, independently:** a fresh clone of `77471c5`, with no disk cache,
+- **Verdict, independently:** a fresh clone of `7c671cb`, with no disk cache,
   `bazel build --define checked=off //...`: exit 0 in 5 min 8 s. Then
   `//:roarproof.avx512`, also with `checked=off`: exit 0.
 - **Planted bugs:** all refused.

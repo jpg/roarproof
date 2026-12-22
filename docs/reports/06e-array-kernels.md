@@ -2,7 +2,7 @@
 # 06e: array × array kernels: report
 
 Branch `agent/06e-array-kernels-20261221T025730Z`. Everything below is proved.
-`bazel build //...` exits 0 at every commit. The last verdict was at `df998bd`,
+`bazel build //...` exits 0 at every commit. The last verdict was at `0e41c58`,
 run as `infra/scripts/measure.sh warm //...`: exit status 0, 17.7 s warm.
 
 ## What is proven
@@ -161,10 +161,10 @@ Lines of AnTT, counting lemmas, answers and the step's records in
 
 | Step | Commit | Proof |
 |---|---|---|
-| 1. SIMD block count | `73c3509` | `ArrayKernels.antt` lines 1–520 (lane, block and list lemmas, all of `block_mask`, `and_len`) + ~45 lines of invariants |
-| 2. SIMD block `and`/`andnot` | `606c305` | `ArrayKernels.antt` lines 521–855 (~335) + ~35 lines of invariants |
-| 3. Gallops, 32× threshold | `0889746`, `659c7e1` | `Gallop.antt`, 421 lines + ~45 lines of invariants |
-| 4. `or` without the three-way branch | `a824b55`, `7c51553` | `Unions.antt`, 113 lines + 7 lines of invariants |
+| 1. SIMD block count | `a95f1a2` | `ArrayKernels.antt` lines 1–520 (lane, block and list lemmas, all of `block_mask`, `and_len`) + ~45 lines of invariants |
+| 2. SIMD block `and`/`andnot` | `12aa931` | `ArrayKernels.antt` lines 521–855 (~335) + ~35 lines of invariants |
+| 3. Gallops, 32× threshold | `0889746`, `a4c3ec5` | `Gallop.antt`, 421 lines + ~45 lines of invariants |
+| 4. `or` without the three-way branch | `dd9fa89`, `cfd84ff` | `Unions.antt`, 113 lines + 7 lines of invariants |
 
 **Code:** `src/array_kernels.rt` is 435 lines. In `src/array.rt` the changes
 are in the allowed functions only: `and_vec`, `andnot_vec`, `or_vec` and
@@ -199,7 +199,7 @@ harness's `kernels` mode (`kernels-merges.txt`):
 **`xor` without the three-way branch.** It was proved (75 lines), but in the
 library it measured no faster than `merge::xor`: weather 6330 → 6401,
 census-income 1195 → 1189, census1881 9.9 → 12.8 µs. It was removed in
-`7c51553`. `xor_rest` stays in `Unions.antt` for a later try.
+`cfd84ff`. `xor_rest` stays in `Unions.antt` for a later try.
 
 **Range pre-checks in `block_mask`** (skip a block of `b` wholly below the
 block of `a`, stop at one wholly above, with no compare). Prototyped as
@@ -331,7 +331,7 @@ two fixes: this task's records in `proofs/Invariants.antt` go after 06d's, and
 its harness mode `profile` is now `profile-pairs`, because 06d added a `profile`
 too.
 
-- **Verdict, independently:** a fresh clone of `657d812`, with no disk cache,
+- **Verdict, independently:** a fresh clone of `4a14fe0`, with no disk cache,
   `bazel build --define checked=off //...`: exit 0 in 5 min 10 s. Then
   `//:roarproof.avx512`, also with `checked=off`: exit 0.
 - **Planted bugs:** all refused.
