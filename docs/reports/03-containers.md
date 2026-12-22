@@ -7,7 +7,7 @@
 - the six conversions;
 - `Container`, with `new`, `check`, `contains`, `len`, `insert`, `remove` and `optimize`.
 
-No file is kept out of the build. No file has a hole, `axioms`, `unproved` or `proved = False`; a `grep` over `src/`, `proofs/` and `specs/` finds none. I didn't change `specs/Model.antt`, `specs/Containers.antt` or `specs/Format.antt`, nor the existing lemma files (`git diff 582e6f7 HEAD` on them is empty).
+No file is kept out of the build. No file has a hole, `axioms`, `unproved` or `proved = False`; a `grep` over `src/`, `proofs/` and `specs/` finds none. I didn't change `specs/Model.antt`, `specs/Containers.antt` or `specs/Format.antt`, nor the existing lemma files (`git diff 49d535b HEAD` on them is empty).
 
 ## How to check it
 

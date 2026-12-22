@@ -92,7 +92,7 @@ the format repeats has a fixed width. `many n R` from `p` reads the values at
   container's position as the walk goes (`offset_matches`);
 - `validate`, which joins them.
 
-`serialize` and `serialized_size` were committed in 08c235a.
+`serialize` and `serialized_size` were committed in 7e570c6.
 
 ### Part C: the official test files
 
@@ -370,7 +370,7 @@ None. Every goal in Parts A to D is closed, with no `unproved`, `axioms` or
 
 ## The published verdict
 
-Run once, after the last code commit (f683e21), from a clean tree:
+Run once, after the last code commit (1ef5b7f), from a clean tree:
 
 ```
 bazel build --define checked=off //...

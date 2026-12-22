@@ -344,7 +344,7 @@ the run scan on top.
 
 ## Review notes (added at review, 2026-12-21)
 
-- **Verdict, independently:** a fresh clone of `8e90cf7` on the dev box,
+- **Verdict, independently:** a fresh clone of `a579fd0` on the dev box,
   with no disk cache, `bazel build --define checked=off //...`: exit 0 in
   5 min 0 s.
 - **Planted bugs:** four real ones were refused: `block_end` capped at

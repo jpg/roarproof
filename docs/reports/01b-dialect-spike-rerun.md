@@ -40,7 +40,7 @@ Rattle reports errors one stage at a time, so each group only appeared after the
 | 4 | **A constant that calls `core::mem::size_of`** without `const_eval` | `bitmap_store.rs:45` | 1 | **Yes**, in REFERENCE.md: "A constant … that calls the library, such as … `size_of`, needs `const_eval = True`". Fixed in `BUILD.bazel`, not in the source. |
 | 5 | **`cfg(test)` code that uses a dev-dependency** (`proptest!`, `prop_compose!`: "no macro named `proptest` is in scope") | `proptests.rs`, `arbitrary.rs`, and the test modules of 7 other files | 20 | Not as such. Rattle proves a crate's tests too (`tests/runner/README.md`), so `proptest` would have to be vendored, and it is large. **Not fixed: still a blocker.** |
 
-### The changes that got it to compile (commit `958bf7f`)
+### The changes that got it to compile (commit `c41b782`)
 
 A few small, isolated changes, each marked `// roarproof:` in the source. The diff is 47 lines added and 161 removed in 7 files.
 

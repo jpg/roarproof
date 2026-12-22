@@ -53,7 +53,7 @@ our median against the fastest library build on each input, from
 - **Proof size** is the lines added and removed under `proofs/` and `specs/`
   in that commit.
 
-### Part 1: profile (1a7412f, `profile-write-before.txt`)
+### Part 1: profile (f33ee79, `profile-write-before.txt`)
 
 `bench_roarproof profile DIR 7` times three things on their own: the
 `serialized_size` pass, `serialize`, and each container kind's `write_to`.
@@ -76,14 +76,14 @@ Its stores cost ~1.2 ns per ID, and dense1 is 8.4 M IDs.
 
 | Step (commit) | Change | Write geomean | Notable inputs | Proof size |
 |---|---|---|---|---|
-| baseline (0b4dd1b) | pushes | 3.616 | dense1 13.4×, runs 8.1×, sparse 3.5× | — |
-| 1 (f958947) | bitset words, eight at a time: `Simd<u64,8>::to_le_bytes`, `extend_from_bytes` | 2.69 | dense1 1811 → 218 µs | +155 / −32 |
-| 2 (9d08fcf) | arrays 32 values at a time (`Simd<u16,32>`); runs 16 pairs in 32 lanes | 1.375 | sparse 1.21, runs 2.17 | +228 / −80 |
-| 3 (56e9794) | bitset: grow by 8,192 zeros, store each 64-byte block in place (`copy_to_slice_unchecked`) | 1.329 | dense1 145 µs (1.08×) | +102 / −34 |
-| 4 (799d1e6) | runs: one u32 lane `s + 65536·l` a pair, 16 to a block, the rest one partial block | 1.312 / 1.331 | runs 2.01 / 2.16 | +132 / −83 |
-| 5 (791eb19) | `put_u16`/`put_u32` as one extend of `to_le_bytes`; array tail one partial block | 1.274 / 1.270 | dimension_003 0.85, sparse 1.14 / 1.08, but uscensus2000 1.64 | +80 / −26 |
-| 6 (62da9e6) | array tail under 8 values one by one, longer as a partial block | 1.218 / 1.245 | uscensus2000 1.25 / 1.18 | +46 / −24 |
-| final (3e2a542) | `put_u16` back to two pushes, for the encoder (Part 3) | 1.234 / 1.225 | see below | (in Part 3) |
+| baseline (1de4146) | pushes | 3.616 | dense1 13.4×, runs 8.1×, sparse 3.5× | — |
+| 1 (fdb3111) | bitset words, eight at a time: `Simd<u64,8>::to_le_bytes`, `extend_from_bytes` | 2.69 | dense1 1811 → 218 µs | +155 / −32 |
+| 2 (521c1bc) | arrays 32 values at a time (`Simd<u16,32>`); runs 16 pairs in 32 lanes | 1.375 | sparse 1.21, runs 2.17 | +228 / −80 |
+| 3 (3f3fbd3) | bitset: grow by 8,192 zeros, store each 64-byte block in place (`copy_to_slice_unchecked`) | 1.329 | dense1 145 µs (1.08×) | +102 / −34 |
+| 4 (f87ce0b) | runs: one u32 lane `s + 65536·l` a pair, 16 to a block, the rest one partial block | 1.312 / 1.331 | runs 2.01 / 2.16 | +132 / −83 |
+| 5 (84be274) | `put_u16`/`put_u32` as one extend of `to_le_bytes`; array tail one partial block | 1.274 / 1.270 | dimension_003 0.85, sparse 1.14 / 1.08, but uscensus2000 1.64 | +80 / −26 |
+| 6 (bf250c6) | array tail under 8 values one by one, longer as a partial block | 1.218 / 1.245 | uscensus2000 1.25 / 1.18 | +46 / −24 |
+| final (88ddd2b) | `put_u16` back to two pushes, for the encoder (Part 3) | 1.234 / 1.225 | see below | (in Part 3) |
 
 Choices behind these steps came from the unproved `copybench` harness mode
 (`bench_roarproof copybench 11`):
@@ -207,12 +207,12 @@ Per input against the C port (before → now, run 1 / run 2):
 | wikileaks-noquotes_srt | 0.719 | 0.721 / 0.730 |
 | **geomean** | **1.127** | **0.968 / 0.973** |
 
-Proof size for Part 3 (3e2a542): +169 / −27. That includes the `put_u16`
+Proof size for Part 3 (88ddd2b): +169 / −27. That includes the `put_u16`
 revert in proofs/Serial.antt. The harness's `wordbench` needed one proof of
 its own (`experiments/bench/roarproof/proofs/Words.antt`, 12 lines): the
 `put_words` length.
 
-### Part 4: dropped, both slower (f41188a)
+### Part 4: dropped, both slower (ab8de95)
 
 Neither change was faster, so I dropped both. Their timings are kept in
 `docs/bench/results-06d/part4-*`.
@@ -324,7 +324,7 @@ No error text: nothing is blocked by an error.
 ## Setup, time and proof runs
 
 - **Machine and pinning:** this box, unpinned. `taskset` was refused (as in
-  06d's baseline commit 0b4dd1b), so every timed step ran twice. Nothing else
+  06d's baseline commit 1de4146), so every timed step ran twice. Nothing else
   ran during a timed pass.
 - **Results:** docs/bench/results-06d/, committed after each timed step.
 - **Wall-clock:** about 1 h 05 min by `date`, from 02:57 to about 04:02 UTC on
@@ -352,7 +352,7 @@ No error text: nothing is blocked by an error.
 
 The review built this branch merged with `main`, so with task 06c.
 
-- **Verdict, independently:** a fresh clone of `654a752`, with no disk cache,
+- **Verdict, independently:** a fresh clone of `7f9bc46`, with no disk cache,
   `bazel build --define checked=off //...`: exit 0 in 5 min 8 s. Then
   `//:roarproof.avx512`, also with `checked=off`: exit 0.
 - **Planted bugs:** all refused.

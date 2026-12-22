@@ -1,6 +1,6 @@
 # How much code it takes
 
-Counted on 2026-12-21, at the versions we benchmarked: roarproof `8403a73`,
+Counted on 2026-12-21, at the versions we benchmarked: roarproof `609282e`,
 CRoaring v5.7.1, roaring-rs 0.12.0 and Roaring for Go v2.34.0.
 
 A **line** is a line with code on it: blank lines and comments don't count. A

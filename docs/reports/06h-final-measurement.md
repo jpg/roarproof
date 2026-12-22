@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Task 06h: the final measurement — report
 
-Branch `agent/06h-final-measurement-20261221T064846Z`, on `main` at `8403a73`
+Branch `agent/06h-final-measurement-20261221T064846Z`, on `main` at `609282e`
 (tasks 06a–06g merged). No code in `src/`, `specs/` or `proofs/` changed:
 `git diff main -- src specs proofs` is empty. Raw runs and every table are in
 `docs/bench/results-06h/` (see its README). The README's "How we'll compare
@@ -164,7 +164,7 @@ rows by operation.
 **The one slower row: writing run-heavy bitmaps.** 42.6 µs per pass in task
 06d's and 06f's reviews and at the start of task 06g, 47.4 µs after task 06g,
 47.6/47.9 µs now. It came with task 06g's one-pass `size_and_runs`
-(`865a5cf`), which task 06g kept because it made the array-heavy write 1.4×
+(`fb19a32`), which task 06g kept because it made the array-heavy write 1.4×
 faster, and whose report lists "runs 1.01/1.16" as slower. So no merge caused
 it, and the task's rule (change `src/` only if a merge left something slower
 than its task reported) does not apply. I changed nothing. I did not find the
@@ -326,15 +326,15 @@ There are no open proof goals. Blockers and gaps:
 2. In-place `andnot` (and `or`/`xor`) for roarproof, as new public functions
    with full contracts: the measurements say `andnot` is worth about 2×.
 3. Find the mechanism of the run-heavy write slowdown (06g's `size_and_runs`)
-   by timing `serialize` at `865a5cf^` and `865a5cf` side by side.
+   by timing `serialize` at `fb19a32^` and `fb19a32` side by side.
 4. Report Go's in-place `Xor` upstream, with `bench_go xorcheck` as the
    reproduction.
 
 ## Review notes (added at review, 2026-12-21)
 
-- **Verdict, independently:** a fresh clone of `4581b3f`, with no disk cache,
+- **Verdict, independently:** a fresh clone of `000d849`, with no disk cache,
   `bazel build --define checked=off //...`: exit 0 in 5 min 36 s. Nothing in
-  `src/`, `specs/` or `proofs/` differs from `8403a73`, whose planted bugs and
+  `src/`, `specs/` or `proofs/` differs from `609282e`, whose planted bugs and
   AVX-512 verdict task 06g's review covers.
 - **Everything again, pinned** (`docs/bench/results-06h/review/`): two rounds of
   each suite and three of loading, roarproof on core 2 like the others, the
