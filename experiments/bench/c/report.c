@@ -50,6 +50,9 @@ static void parse(const char *path) {
     // their own.
     if (!strncmp(tok[0], "roarproof", 9) && !strncmp(tok[3], "encode_sorted", 13))
       snprintf(r.impl, sizeof r.impl, "%s-%s", tok[0], tok[3]);
+    // So has Goaring's: sorted IDs straight to a file, and through a bitmap.
+    if (!strncmp(tok[0], "goaring", 7) && !strncmp(tok[3], "FromSorted", 10))
+      snprintf(r.impl, sizeof r.impl, "%s-FromSorted", tok[0]);
     snprintf(r.workload, sizeof r.workload, "%s", tok[1]);
     snprintf(r.input, sizeof r.input, "%s", tok[2]);
     snprintf(r.op, sizeof r.op, "%s", tok[3]);
@@ -90,8 +93,9 @@ static row *find(const char *impl, const char *w, const char *input, const char 
 
 static const char *IMPLS[] = {"roarproof", "roarproof-encode_sorted", "roarproof-encode_sorted_checked",
                               "roarproof-avx512", "roarproof-avx512-encode_sorted",
-                              "c-encoder", "c-encoder-scalar", "croaring-avx2", "croaring-default", "roaring-rs", "go",
-                              "croaring-avx2-v3", "croaring-default-v3", "roaring-rs-v3", "go-v3",
+                              "c-encoder", "c-encoder-scalar", "croaring-avx2", "croaring-default", "roaring-rs", "goaring",
+                              "goaring-FromSorted", "go", "croaring-avx2-v3", "croaring-default-v3",
+                              "roaring-rs-v3", "goaring-v3", "goaring-v3-FromSorted", "go-v3",
                               "memcpy", 0};
 
 // The direct encoder (task 06b), in Rattle or in C: its files are the planned
@@ -100,9 +104,12 @@ static int is_planned(const char *impl) {
   return (!strncmp(impl, "roarproof", 9) && strstr(impl, "encode_sorted")) || !strncmp(impl, "c-encoder", 9);
 }
 
-// Another project's library, as opposed to ours or memcpy.
+// Another project's library, as opposed to ours or memcpy, by the calls that
+// the protocol counts: each library builds in one way, so Goaring's second one
+// is only reported.
 static int is_library(const char *impl) {
-  return strcmp(impl, "memcpy") && strncmp(impl, "roarproof", 9) && strncmp(impl, "c-encoder", 9);
+  return strcmp(impl, "memcpy") && strncmp(impl, "roarproof", 9) && strncmp(impl, "c-encoder", 9) &&
+         !strstr(impl, "-FromSorted");
 }
 static const char *OPS[] = {"and", "and_count", "or", "xor", "andnot", 0};
 static const char *SYNTH[] = {"sparse", "dense1", "runs", 0};
@@ -300,7 +307,7 @@ static void wl_table(const char *w) {
 // operations' with the usual ones (by op); a load's with an open's (the sum
 // of the cardinalities, whatever the op).
 static const char *family(const char *w) {
-  if (!strcmp(w, "inplace")) return "successive";
+  if (!strcmp(w, "inplace") || !strcmp(w, "reuse")) return "successive";
   if (!strcmp(w, "open")) return "load";
   return w;
 }
@@ -595,7 +602,8 @@ static void load_tables(void) {
 
 // Does library build `impl` belong to `against`? NULL: any library build;
 // "=NAME": that build only; else a family prefix ("croaring", "roaring-rs",
-// "go"), which takes in its -v3 build and, for CRoaring, both builds.
+// "goaring", "go" for the legacy Go library), which takes in its -v3 build and,
+// for CRoaring, both builds.
 static const char *op_filter;  // overall(): only rows of this op, if set
 
 static int belongs(const char *impl, const char *against) {
@@ -662,9 +670,9 @@ static int overall_tables(const char *ours) {
               {"successive, with in place", succ, 1}, {"write", wr, 0}, {"build (encode_sorted)", bu, 0},
               {"load", lo, 0}, {"**all 100**", all100, 0}, {"**all 100, with in place**", all100, 1},
               {"**all 115 (with load)**", all115, 0}, {"**all 115, with in place**", all115, 1}};
-  const char *against[] = {0, "croaring", "roaring-rs", "go", "=croaring-avx2", "=croaring-default",
-                           "=croaring-avx2-v3", "=croaring-default-v3", "=roaring-rs", "=roaring-rs-v3",
-                           "=go", "=go-v3"};
+  const char *against[] = {0, "croaring", "roaring-rs", "goaring", "go", "=croaring-avx2",
+                           "=croaring-default", "=croaring-avx2-v3", "=croaring-default-v3", "=roaring-rs",
+                           "=roaring-rs-v3", "=goaring", "=goaring-v3", "=go", "=go-v3"};
   int na = sizeof against / sizeof *against;
   printf("\n#### Overall: geometric mean of %s's median ÷ the library's (below 1: faster)\n\n", ours);
   printf("| Comparisons | n | wins | ÷ fastest |");
@@ -687,15 +695,19 @@ static int overall_tables(const char *ours) {
   }
   // The successive rows by operation, usual calls and with in place.
   printf("\nSuccessive operations on the 12 real sets, by operation:\n\n");
-  printf("| op | ÷ fastest | wins | ÷ fastest, with in place | wins | ÷ croaring | ÷ roaring-rs | ÷ go |\n");
-  printf("|---|---|---|---|---|---|---|---|\n");
+  printf("| op | ÷ fastest | wins | ÷ fastest, with in place | wins | ÷ croaring | ÷ roaring-rs | ÷ goaring | ÷ go |\n");
+  printf("|---|---|---|---|---|---|---|---|---|\n");
   for (int o = 0; OPS[o]; o++) {
     op_filter = OPS[o];
     int n, w, n2, w2, n3, w3;
     double g = overall(ours, succ, 0, 0, &n, &w), h = overall(ours, succ, 0, 1, &n2, &w2);
     printf("| %s | %.3f | %d/%d | %.3f | %d/%d |", OPS[o], g, w, n, h, w2, n2);
-    const char *fam[] = {"croaring", "roaring-rs", "go"};
-    for (int f = 0; f < 3; f++) printf(" %.3f |", overall(ours, succ, fam[f], 0, &n3, &w3));
+    const char *fam[] = {"croaring", "roaring-rs", "goaring", "go"};
+    for (int f = 0; f < 4; f++) {
+      double r = overall(ours, succ, fam[f], 0, &n3, &w3);
+      if (n3) printf(" %.3f |", r);
+      else printf(" — |");
+    }
     printf("\n");
   }
   op_filter = 0;
@@ -779,6 +791,29 @@ static int pair_table(const char *a, const char *b) {
   return 0;
 }
 
+// `report --reuse-gain FILE...`: what writing over an earlier result saves
+// Goaring, the one library that can: per operation, the geometric mean over the 12
+// sets of its time that way ÷ its usual time, and roarproof's ÷ its time that way.
+static double best_of(const char *fam, const char *w, const char *in, const char *op);
+static int reuse_gain(void) {
+  printf("| op | goaring, over an old result ÷ usual | roarproof ÷ goaring, over an old result |\n|---|---|---|\n");
+  for (int o = 0; OPS4[o]; o++) {
+    double s = 0, t = 0;
+    int n = 0;
+    for (int d = 0; REAL[d]; d++) {
+      double re = best_of("goaring", "reuse", REAL[d], OPS4[o]);
+      double us = best_of("goaring", "successive", REAL[d], OPS4[o]);
+      row *ours = find("roarproof", "successive", REAL[d], OPS4[o]);
+      if (isinf(re) || isinf(us) || !ours) continue;
+      s += log(re / us);
+      t += log(ours->med / re);
+      n++;
+    }
+    if (n) printf("| %s | %.3f | %.3f |\n", OPS4[o], exp(s / n), exp(t / n));
+  }
+  return 0;
+}
+
 // `report --inplace-gain FILE...`: per operation, the geometric mean over the
 // 12 sets of the fastest in-place time ÷ the fastest usual time, over every
 // library build, and per library (each at its faster build): what an
@@ -794,11 +829,11 @@ static double best_of(const char *fam, const char *w, const char *in, const char
 }
 
 static int inplace_gain(void) {
-  const char *fams[] = {0, "croaring", "roaring-rs", "go"};
-  printf("| op | all builds | croaring | roaring-rs | go |\n|---|---|---|---|---|\n");
+  const char *fams[] = {0, "croaring", "roaring-rs", "goaring", "go"};
+  printf("| op | all builds | croaring | roaring-rs | goaring | go |\n|---|---|---|---|---|---|\n");
   for (int o = 0; OPS4[o]; o++) {
     printf("| %s |", OPS4[o]);
-    for (int f = 0; f < 4; f++) {
+    for (int f = 0; f < 5; f++) {
       double s = 0;
       int n = 0;
       for (int d = 0; REAL[d]; d++) {
@@ -825,6 +860,10 @@ int main(int argc, char **argv) {
   if (argc >= 3 && !strcmp(argv[1], "--inplace-gain")) {
     for (int i = 2; i < argc; i++) parse(argv[i]);
     return inplace_gain();
+  }
+  if (argc >= 3 && !strcmp(argv[1], "--reuse-gain")) {
+    for (int i = 2; i < argc; i++) parse(argv[i]);
+    return reuse_gain();
   }
   if (argc >= 4 && !strcmp(argv[1], "--overall")) {
     for (int i = 3; i < argc; i++) parse(argv[i]);

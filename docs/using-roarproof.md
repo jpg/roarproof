@@ -101,8 +101,8 @@ Here `b` holds every ID from 0 to 49,999.
 | `serialized_size()` | Exactly how many bytes `serialize` returns. |
 
 `run_optimize` changes each container to the kind that takes the least space, so
-call it before you save. CRoaring, roaring-rs and Roaring for Go read these files,
-and roarproof reads theirs.
+call it before you save. CRoaring, roaring-rs, [Goaring](https://github.com/jpg/goaring)
+and the legacy Go library read these files, and roarproof reads theirs.
 
 ## From sorted IDs to a file
 

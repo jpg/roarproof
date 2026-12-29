@@ -28,6 +28,8 @@ filegroup(
         ":scripts",
         "//experiments/bench/go:bench_go",
         "//experiments/bench/go:bench_go_v3",
+        "//experiments/bench/goaring:bench_goaring",
+        "//experiments/bench/goaring:bench_goaring_v3",
         "//experiments/bench/roarproof:bench_roarproof",
         "//experiments/bench/rust:bench_roaring_rs",
         "//experiments/bench/rust:bench_roaring_rs_v3",
@@ -58,7 +60,7 @@ genrule(
 #
 #   default: on this CPU it picks AVX-512 kernels at run time.
 #   avx2: AVX-512 turned off by its own switch,
-#     CROARING_COMPILER_SUPPORTS_AVX512 (roaring.h, line 818), so it picks AVX2
+#     CROARING_COMPILER_SUPPORTS_AVX512 (roaring.h, line 880), so it picks AVX2
 #     kernels at run time.
 CROARING_BUILDS = {
     "default": [],

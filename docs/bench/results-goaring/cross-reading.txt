@@ -1,0 +1,64 @@
+Cross-reading, 29 December 2026: every library reads what every other wrote.
+Versions: roarproof (this repository), CRoaring v5.8.3 (default build),
+roaring-rs 0.12.0, Goaring v1.0.0, legacy Go v2.37.0.
+Scripts: `gen scripts 20261220 10000` and `gen scripts 1 20000`.
+Writers: `H run SCRIPTS W.blobs`. Readers: `H read W.blobs W.by-R`, each with
+its checked reader. A line gives the SHA-256 of the reader's output, and
+`report --values` of it. All 25 outputs of a seed have the same hash, so there
+are 0 mismatches.
+
+Seed 20261220, 10,000 sequences
+
+croaring read by croaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+croaring read by go: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+croaring read by goaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+croaring read by roaring-rs: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+croaring read by roarproof: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+go read by croaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+go read by go: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+go read by goaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+go read by roaring-rs: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+go read by roarproof: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+goaring read by croaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+goaring read by go: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+goaring read by goaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+goaring read by roaring-rs: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+goaring read by roarproof: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roaring-rs read by croaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roaring-rs read by go: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roaring-rs read by goaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roaring-rs read by roaring-rs: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roaring-rs read by roarproof: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roarproof read by croaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roarproof read by go: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roarproof read by goaring: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roarproof read by roaring-rs: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+roarproof read by roarproof: 84b9e73cad50e32725b660756e764707b9fc1adcdb8e557dd4ab0050ae8297a5  40000 results, 0 refused, 10126 empty, 216695598 values
+
+Seed 1, 20,000 sequences
+
+croaring read by croaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+croaring read by go: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+croaring read by goaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+croaring read by roaring-rs: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+croaring read by roarproof: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+go read by croaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+go read by go: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+go read by goaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+go read by roaring-rs: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+go read by roarproof: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+goaring read by croaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+goaring read by go: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+goaring read by goaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+goaring read by roaring-rs: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+goaring read by roarproof: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roaring-rs read by croaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roaring-rs read by go: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roaring-rs read by goaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roaring-rs read by roaring-rs: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roaring-rs read by roarproof: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roarproof read by croaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roarproof read by go: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roarproof read by goaring: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roarproof read by roaring-rs: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values
+roarproof read by roarproof: 599cd0d7b3faf369068409a65878557f3f266c27d54709112778d895f0665951  80000 results, 0 refused, 20328 empty, 435799384 values

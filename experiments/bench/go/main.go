@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The Roaring for Go harness (docs/bench/PROTOCOL.md). Same commands and
+// The harness of the legacy Go library, RoaringBitmap/roaring, which its rows
+// call `go` (docs/bench/PROTOCOL.md). Same commands and
 // output as ../c/croaring_harness.c. Allocations are the change in
 // runtime.MemStats.Mallocs with the collector off; it collects between timed
 // passes, outside the timed region. It pins all its threads to CPU 2.
@@ -191,7 +192,7 @@ func inplace(path string, reps int) {
 	c := make([]*roaring.Bitmap, n)
 	// The argument is a clone too: in v2.34.0 the in-place Xor can change its
 	// argument (task 06h report; `xorcheck` shows it), which would change B
-	// for the pairs and passes after it.
+	// for the pairs and passes after it. v2.36.0 and later don't.
 	d := make([]*roaring.Bitmap, n)
 	for o, name := range []string{"and", "or", "xor", "andnot"} {
 		var t []int64
@@ -712,7 +713,12 @@ func main() {
 	if len(args) > 1 && args[1] != "run" && args[1] != "read" && args[1] != "roundtrip" {
 		pin(2)
 	}
-	debug.SetGCPercent(-1)
+	// The collector stays off in a timed pass, unless BENCH_GC is set.
+	if os.Getenv("BENCH_GC") == "" {
+		debug.SetGCPercent(-1)
+	} else {
+		impl += "-gc"
+	}
 	reps := 7
 	if len(args) >= 3 && args[1] != "run" && args[1] != "read" {
 		if r, err := strconv.Atoi(args[len(args)-1]); err == nil {

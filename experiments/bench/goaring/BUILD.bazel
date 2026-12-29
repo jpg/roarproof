@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_binary")
+load("//experiments/bench:levels.bzl", "go_v3_binary")
+
+# The Goaring harness: rules_go's default build. Goaring picks its AVX2 and
+# AVX-512 kernels at run time in either build.
+go_binary(
+    name = "bench_goaring",
+    srcs = ["main.go"],
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
+    deps = ["@com_github_jpg_goaring//:goaring"],
+)
+
+# The same harness built for GOAMD64=v3, named goaring-v3 by x_defs.
+go_binary(
+    name = "bench_goaring_v3_main",
+    srcs = ["main.go"],
+    tags = ["manual"],
+    x_defs = {"main.level": "-v3"},
+    deps = ["@com_github_jpg_goaring//:goaring"],
+)
+
+go_v3_binary(
+    name = "bench_goaring_v3",
+    binary = ":bench_goaring_v3_main",
+    tags = ["manual"],
+    visibility = ["//experiments/bench:__pkg__"],
+)
