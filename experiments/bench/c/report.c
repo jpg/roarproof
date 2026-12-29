@@ -304,7 +304,7 @@ static void wl_table(const char *w) {
 // operations' with the usual ones (by op); a load's with an open's (the sum
 // of the cardinalities, whatever the op).
 static const char *family(const char *w) {
-  if (!strcmp(w, "inplace")) return "successive";
+  if (!strcmp(w, "inplace") || !strcmp(w, "reuse")) return "successive";
   if (!strcmp(w, "open")) return "load";
   return w;
 }
@@ -788,6 +788,29 @@ static int pair_table(const char *a, const char *b) {
   return 0;
 }
 
+// `report --reuse-gain FILE...`: what writing over an earlier result saves
+// Goaring, the one library that can: per operation, the geometric mean over the 12
+// sets of its time that way ÷ its usual time, and roarproof's ÷ its time that way.
+static double best_of(const char *fam, const char *w, const char *in, const char *op);
+static int reuse_gain(void) {
+  printf("| op | goaring, over an old result ÷ usual | roarproof ÷ goaring, over an old result |\n|---|---|---|\n");
+  for (int o = 0; OPS4[o]; o++) {
+    double s = 0, t = 0;
+    int n = 0;
+    for (int d = 0; REAL[d]; d++) {
+      double re = best_of("goaring", "reuse", REAL[d], OPS4[o]);
+      double us = best_of("goaring", "successive", REAL[d], OPS4[o]);
+      row *ours = find("roarproof", "successive", REAL[d], OPS4[o]);
+      if (isinf(re) || isinf(us) || !ours) continue;
+      s += log(re / us);
+      t += log(ours->med / re);
+      n++;
+    }
+    if (n) printf("| %s | %.3f | %.3f |\n", OPS4[o], exp(s / n), exp(t / n));
+  }
+  return 0;
+}
+
 // `report --inplace-gain FILE...`: per operation, the geometric mean over the
 // 12 sets of the fastest in-place time ÷ the fastest usual time, over every
 // library build, and per library (each at its faster build): what an
@@ -834,6 +857,10 @@ int main(int argc, char **argv) {
   if (argc >= 3 && !strcmp(argv[1], "--inplace-gain")) {
     for (int i = 2; i < argc; i++) parse(argv[i]);
     return inplace_gain();
+  }
+  if (argc >= 3 && !strcmp(argv[1], "--reuse-gain")) {
+    for (int i = 2; i < argc; i++) parse(argv[i]);
+    return reuse_gain();
   }
   if (argc >= 4 && !strcmp(argv[1], "--overall")) {
     for (int i = 3; i < argc; i++) parse(argv[i]);

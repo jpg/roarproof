@@ -19,7 +19,7 @@
 set -euo pipefail
 
 out="${1:?usage: round.sh OUT [ROUNDS]}"
-rounds="${2:-3}"
+rounds="${2:-5}"
 bin="${BENCH_BIN:-bazel-bin/experiments/bench}"
 data="$bin/data"
 blobs="$out/blobs"

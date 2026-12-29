@@ -16,12 +16,13 @@ The results and the decisions that the protocol leaves open are in
 | `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
 | `tools/round.sh` | Times every build for the tables, in rounds (below) |
 | `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
-| `c/report.c` | Makes the tables from the harnesses' output; task 06h added `--best` (each row's lowest median over several runs), `--overall OURS`, `--rows OURS`, `--pair A B` and `--inplace-gain` |
+| `c/report.c` | Makes the tables from the harnesses' output; task 06h added `--best` (each row's lowest median over several runs), `--overall OURS`, `--rows OURS`, `--pair A B` and `--inplace-gain`; `--reuse-gain` came with Goaring |
 | `c/damage.c` | Task 06h: `damage gen OUT.blobs` writes 28 hand-made portable files (3 valid, 25 damaged); `damage table NAME=FILE... < names` shows what each reader's `read` or `readopen` accepted |
 
 Task 06h's modes: `suite DIR inplace R` (C, Rust and the Go
 libraries: the successive operations through each library's in-place call),
-`load4 WHAT BLOBS...` (all five; workload 4: `load`, `open`, `load_use`, `open_use`, on the blobs that
+`suite DIR reuse R` (Goaring only: the same operations, each written over the
+result before), `load4 WHAT BLOBS...` (all five; workload 4: `load`, `open`, `load_use`, `open_use`, on the blobs that
 `bench_roarproof dump DIR SET...` writes), `readopen IN OUT` (C, the Go
 libraries, roarproof: `read` through the in-place open), and `bench_go xorcheck
 SET...` (the legacy Go library's in-place `Xor` changed its argument in v2.34.0;
@@ -37,7 +38,7 @@ Bazel. Their targets are `manual`, so `bazel build //...` needs no network.
 bazel build //experiments/bench:bench        # every harness, the inputs and the scripts
 bazel run //experiments/bench:hash_inputs    # SHA-256 of every input
 
-experiments/bench/tools/round.sh scratch/round     # every build, three rounds, about 40 minutes
+experiments/bench/tools/round.sh scratch/round     # every build, five rounds, about 20 minutes
 bazel-bin/experiments/bench/report --best scratch/round/*.txt
 ```
 

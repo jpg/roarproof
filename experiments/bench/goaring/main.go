@@ -94,16 +94,17 @@ func buildOne(v []uint32) *goaring.Bitmap {
 
 var opNames = []string{"and", "and_count", "or", "xor", "andnot"}
 
-func apply(o int, a, b *goaring.Bitmap) *goaring.Bitmap {
+// apply runs operation o into dst, or into a new bitmap if dst is nil.
+func apply(o int, dst, a, b *goaring.Bitmap) *goaring.Bitmap {
 	switch o {
 	case 0:
-		return goaring.And(nil, a, b)
+		return goaring.And(dst, a, b)
 	case 2:
-		return goaring.Or(nil, a, b)
+		return goaring.Or(dst, a, b)
 	case 3:
-		return goaring.Xor(nil, a, b)
+		return goaring.Xor(dst, a, b)
 	default:
-		return goaring.AndNot(nil, a, b)
+		return goaring.AndNot(dst, a, b)
 	}
 }
 
@@ -135,7 +136,7 @@ func dense(pa, pb string, reps int) {
 				if o == 1 {
 					c += goaring.AndCount(a[0], b[0])
 				} else {
-					c += apply(o, a[0], b[0]).Count()
+					c += apply(o, nil, a[0], b[0]).Count()
 				}
 			}
 			dt := time.Since(t0).Nanoseconds()
@@ -152,7 +153,22 @@ func dense(pa, pb string, reps int) {
 
 func successive(path string, reps int) {
 	b := buildAll(loadSets(path))
+	successiveInto("successive", path, b, nil, reps)
+}
+
+// reuse is successive with every result written over the one before, which is how
+// Goaring avoids new memory. Neither operand changes. The other libraries have no
+// such call, so the overall number doesn't count these rows.
+func reuse(path string, reps int) {
+	b := buildAll(loadSets(path))
+	successiveInto("reuse", path, b, new(goaring.Bitmap), reps)
+}
+
+func successiveInto(workload, path string, b []*goaring.Bitmap, dst *goaring.Bitmap, reps int) {
 	for o := 0; o < 5; o++ {
+		if o == 1 && dst != nil {
+			continue // a count makes no bitmap
+		}
 		var t []int64
 		var check, total uint64
 		for r := 0; r <= reps; r++ {
@@ -164,7 +180,7 @@ func successive(path string, reps int) {
 				if o == 1 {
 					c += goaring.AndCount(b[i], b[i+1])
 				} else {
-					c += apply(o, b[i], b[i+1]).Count()
+					c += apply(o, dst, b[i], b[i+1]).Count()
 				}
 			}
 			dt := time.Since(t0).Nanoseconds()
@@ -174,7 +190,7 @@ func successive(path string, reps int) {
 			}
 			check = c
 		}
-		report("successive", baseName(path), opNames[o], 1000, 0, float64(total)/float64(reps), check, t)
+		report(workload, baseName(path), opNames[o], 1000, 0, float64(total)/float64(reps), check, t)
 	}
 }
 
@@ -335,6 +351,11 @@ func suite(dir, what string, reps int) {
 	if all || what == "inplace" {
 		for _, n := range real {
 			inplace(dir+"/"+n+".bin", reps)
+		}
+	}
+	if all || what == "reuse" {
+		for _, n := range real {
+			reuse(dir+"/"+n+".bin", reps)
 		}
 	}
 	for _, w := range []string{"write", "build"} {

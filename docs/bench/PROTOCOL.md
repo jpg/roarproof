@@ -41,7 +41,7 @@ each library's faster build as the one to beat.
 - **Run the binaries directly** from `bazel-bin/`, never through `bazel run`,
   pinned to one core with `taskset -c 2`.
 - **Rounds:** `experiments/bench/tools/round.sh` runs every build once a round,
-  each in its own process, for three rounds that start with different builds. Each
+  each in its own process, for five rounds that start with different builds. Each
   row takes each build's lowest median over the rounds (`report --best`), because
   CRoaring's loading moves by up to 1.5× from one process to the next.
 - **Inputs are loaded first,** into memory, outside the timed region.
@@ -101,6 +101,8 @@ SHA-256 in the report.
   and Goaring's functions with the first operand as the destination. Each pass
   works on copies of the inputs, made before it and outside the timed region.
   roarproof has no in-place calls, so its usual time stands beside these.
+  Goaring can also write a result over an earlier one, and keep both operands. No
+  other library here can, so those rows are reported and **not** counted.
 
 **2. Writing an existing bitmap**
 - Bitmaps are built (and run-optimized) before timing. The timed part:
