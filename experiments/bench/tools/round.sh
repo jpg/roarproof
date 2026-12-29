@@ -70,7 +70,7 @@ time_one() { # BUILD OUTPUT LOAD-OUTPUT
     return
   fi
   taskset -c 2 "$h" suite "$data" all 7 > "$2"
-  taskset -c 2 "$h" load4 all "${files[@]/#/$blobs/}" 7 > "$3"
+  taskset -c 2 "$h" load4 all "${files[@]/#/$blobs/}" > "$3" # 7 passes, the default
 }
 
 for ((r = 1; r <= rounds; r++)); do
