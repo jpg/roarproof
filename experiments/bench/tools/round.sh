@@ -56,7 +56,7 @@ files=("${synthetic[@]/%/.blobs}" "${real[@]/%/.blobs}")
   date -u
   uname -sr
   grep -m1 'model name' /proc/cpuinfo
-  ldd --version | head -1
+  ldd --version | sed -n 1p # head would close the pipe early, and pipefail stop us
   sha256sum "$data"/*.bin
 } > "$out/machine.txt"
 
