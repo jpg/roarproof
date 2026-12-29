@@ -54,7 +54,7 @@ crate.from_cargo(
 )
 use_repo(crate, "bench_crates")
 
-# Goaring and the legacy Go library, through rules_go and gazelle's go_deps, each
+# Goaring and RoaringBitmap/roaring, through rules_go and gazelle's go_deps, each
 # module pinned by its go.sum hash.
 # Older releases than the latest, so that no module that Rattle uses (such as
 # rules_cc) is upgraded beyond Rattle's own pins.

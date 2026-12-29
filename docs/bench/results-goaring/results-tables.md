@@ -1,6 +1,6 @@
 ## How many times as fast is roarproof?
 
-| Workload | CRoaring | roaring-rs | Goaring | legacy Go | roarproof ÷ the fastest | roarproof wins |
+| Workload | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring | roarproof ÷ the fastest | roarproof wins |
 |---|---|---|---|---|---|---|
 | build (15) | 6.27× | 6.31× | 1.02× | 6.51× | 0.98 | 9 of 15 |
 | load (15) | 1.25× | 1.58× | 0.74× | 2.74× | 1.39 | 0 of 15 |
@@ -17,7 +17,7 @@
 | CRoaring | 1.73 | 23 | 1.40 |
 | roaring-rs | 2.42 | 2 | 1.91 |
 | Goaring | 1.12 | 46 | 0.98 |
-| legacy Go | 3.69 | 0 | 2.91 |
+| RoaringBitmap/roaring | 3.69 | 0 | 2.91 |
 
 ## 1. Dense, ns per pair of containers: 256 pairs, then one pair in the cache
 
@@ -55,7 +55,7 @@
 
 ## 1. Real data, successive operations: roarproof ÷ the fastest library
 
-| Operation | ÷ fastest library | faster on | ÷ fastest, in-place calls allowed | faster on | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Operation | ÷ fastest library | faster on | ÷ fastest, in-place calls allowed | faster on | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|---|---|---|---|
 | and | 0.97 | 7 of 12 | 1.00 | 7 of 12 | 0.81 | 0.69 | 0.92 | 0.51 |
 | and_count | 1.26 | 4 of 12 | 1.26 | 4 of 12 | 1.13 | 0.66 | 1.08 | 0.51 |
@@ -66,7 +66,7 @@
 
 ### By set: roarproof ÷ each library, over the five operations, and the fastest library
 
-| Set | CRoaring | roaring-rs | Goaring | legacy Go | roarproof ÷ the fastest, by operation |
+| Set | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring | roarproof ÷ the fastest, by operation |
 |---|---|---|---|---|---|
 | census-income | 1.84 | 1.15 | 2.07 | 0.64 | and Goaring 2.16, and_count Goaring 1.98, or CRoaring 2.53, xor Goaring 2.16, andnot Goaring 1.82 |
 | census-income_srt | 1.25 | 0.40 | 1.34 | 0.59 | and Goaring 1.34, and_count Goaring 1.26, or Goaring 1.43, xor CRoaring 1.32, andnot Goaring 1.40 |
@@ -75,7 +75,7 @@
 | dimension_003 | 0.49 | 0.67 | 0.51 | 0.32 | and roaring-rs 0.59, and_count CRoaring 0.96, or roaring-rs 0.74, xor roaring-rs 0.70, andnot roaring-rs 0.67 |
 | dimension_008 | 0.53 | 0.69 | 0.53 | 0.21 | and roaring-rs 0.57, and_count CRoaring 0.88, or roaring-rs 0.79, xor roaring-rs 0.63, andnot roaring-rs 0.72 |
 | dimension_033 | 0.69 | 0.56 | 0.89 | 0.30 | and Goaring 0.70, and_count CRoaring 0.75, or Goaring 1.04, xor Goaring 1.06, andnot Goaring 0.96 |
-| uscensus2000 | 0.50 | 0.40 | 1.05 | 0.44 | and legacy Go 0.96, and_count CRoaring 1.01, or Goaring 1.32, xor Goaring 1.37, andnot Goaring 1.17 |
+| uscensus2000 | 0.50 | 0.40 | 1.05 | 0.44 | and RoaringBitmap/roaring 0.96, and_count CRoaring 1.01, or Goaring 1.32, xor Goaring 1.37, andnot Goaring 1.17 |
 | weather_sept_85 | 1.96 | 1.31 | 2.65 | 0.61 | and Goaring 2.92, and_count Goaring 2.89, or CRoaring 3.02, xor Goaring 2.85, andnot Goaring 1.85 |
 | weather_sept_85_srt | 1.02 | 0.49 | 1.23 | 0.47 | and Goaring 1.16, and_count Goaring 1.09, or Goaring 1.34, xor Goaring 1.28, andnot Goaring 1.30 |
 | wikileaks-noquotes | 0.90 | 0.58 | 1.06 | 0.36 | and Goaring 0.84, and_count Goaring 0.84, or Goaring 1.27, xor Goaring 1.24, andnot Goaring 1.19 |
@@ -122,7 +122,7 @@ memcpy: 17.4, 16.6, 51.4, 14.6
 
 ## 4. Loading, copying, µs per input
 
-| Input | roarproof | CRoaring | roaring-rs | Goaring | legacy Go |
+| Input | roarproof | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | sparse | 5,110 | 7,095 | 10,266 | **3,601** | 7,877 |
 | dense1 | 192 | 210 | **180** | 194 | 240 |
@@ -143,12 +143,12 @@ memcpy: 17.4, 16.6, 51.4, 14.6
 roarproof ÷ CRoaring: 0.799, faster on 11 of 15
 roarproof ÷ roaring-rs: 0.632, faster on 13 of 15
 roarproof ÷ Goaring: 1.358, faster on 1 of 15
-roarproof ÷ legacy Go: 0.365, faster on 15 of 15
+roarproof ÷ RoaringBitmap/roaring: 0.365, faster on 15 of 15
 roarproof ÷ the fastest: 1.388, faster on 0 of 15
 
 ## 4. Opening in place, µs per input
 
-| Input | roarproof | CRoaring | Goaring | legacy Go |
+| Input | roarproof | CRoaring | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|
 | sparse | 3,266 | 1,915 | **1,409** | 4,960 |
 | dense1 | 54.1 | **37.2** | 46.1 | 55.0 |
@@ -168,12 +168,12 @@ roarproof ÷ the fastest: 1.388, faster on 0 of 15
 
 roarproof ÷ CRoaring: 1.007, faster on 9 of 15
 roarproof ÷ Goaring: 1.075, faster on 7 of 15
-roarproof ÷ legacy Go: 0.283, faster on 15 of 15
+roarproof ÷ RoaringBitmap/roaring: 0.283, faster on 15 of 15
 roarproof ÷ the fastest: 1.242, faster on 7 of 15
 
 ## 4. Open many, use one, µs: load / open
 
-| Set | roarproof | CRoaring | roaring-rs | Goaring | legacy Go |
+| Set | roarproof | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | census-income | 306 / 176 | 285 / 86.8 | 500 / — | 201 / **78.6** | 475 / 266 |
 | census-income_srt | 94.6 / 78.1 | 151 / 68.9 | 172 / — | 54.9 / **30.6** | 500 / 361 |
@@ -190,7 +190,7 @@ roarproof ÷ the fastest: 1.242, faster on 7 of 15
 
 ## Memory managers: roarproof ÷ each library, all 115, each build's middle round
 
-| Setting | ÷ the fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Setting | ÷ the fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | the usual settings | 1.15 | 0.72 | 0.53 | 1.02 | 0.35 |
 | glibc keeps the memory it frees | 1.15 | 0.73 | 0.55 | 1.02 | 0.35 |

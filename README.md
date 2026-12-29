@@ -20,10 +20,10 @@ file format. If a proof fails, the library doesn't build.
 You might expect to pay for that in speed. We measured 115 workloads against
 [CRoaring](https://github.com/RoaringBitmap/CRoaring) (C),
 [roaring-rs](https://github.com/RoaringBitmap/roaring-rs) (Rust),
-[Goaring](https://github.com/jpg/goaring) (Go) and the
-[legacy Go library](https://github.com/RoaringBitmap/roaring):
+[Goaring](https://github.com/jpg/goaring) (Go) and
+[RoaringBitmap/roaring](https://github.com/RoaringBitmap/roaring) (Go):
 
-| How many times as fast is roarproof? | CRoaring | roaring-rs | Goaring | Legacy Go |
+| How many times as fast is roarproof? | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|
 | Build an index from sorted IDs | **6.3×** | **6.3×** | 1.0× | **6.5×** |
 | Load a file and check it | **1.3×** | **1.6×** | 0.7× | **2.7×** |
@@ -43,7 +43,7 @@ off while we time, stays on.
 
 To build an index at that speed, the calling code has to prove that its IDs are in
 order. If we check them instead, we're still 4.3 times faster than the best of
-CRoaring, roaring-rs and legacy Go. Goaring checks them too, and is 1.4 times as
+CRoaring, roaring-rs and RoaringBitmap/roaring. Goaring checks them too, and is 1.4 times as
 fast as our version that does.
 
 > **Status:** research software. Rattle is an unmaintained research preview for
@@ -184,7 +184,7 @@ reader that takes one bitmap after another from a stream.
 compress it, then write it out. `encode_sorted` skips the bitmap. It goes over
 the IDs once to plan the file and once to write each container into its final
 place. On our 15 inputs that's 3 to 24 times faster than the best of CRoaring,
-roaring-rs and legacy Go. Goaring's `AppendSorted` skips the bitmap too, and it's a
+roaring-rs and RoaringBitmap/roaring. Goaring's `AppendSorted` skips the bitmap too, and it's a
 draw between them: ours is faster on 9 of the 15.
 
 The proofs help here. `encode_sorted` requires its caller to prove that the IDs
@@ -253,11 +253,11 @@ operations that roarproof has, and then the whole of each 32-bit library.
 | | Same operations: lines | Tokens | Whole library: lines | Tokens |
 |---|---|---|---|---|
 | **roarproof** | 4,095 | 30,500 | 4,289 | 31,500 |
-| Legacy Go | 4,579 | 28,000 | 12,173 | 76,700 |
+| RoaringBitmap/roaring | 4,579 | 28,000 | 12,173 | 76,700 |
 | CRoaring | 6,700 | 48,200 | 20,155 | 157,100 |
 | roaring-rs | not counted | not counted | 6,610 | 53,400 |
 
-The code that runs is about the size of legacy Go's and less than two thirds of
+The code that runs is about the size of RoaringBitmap/roaring's and less than two thirds of
 CRoaring's. We haven't counted Goaring. The proof is where the work went:
 **24,869 lines** of contracts, specifications and proofs, or nearly six for every
 line of code. None of it is in the compiled program. [How we counted](docs/code-size.md) has the details.
