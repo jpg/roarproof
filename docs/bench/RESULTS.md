@@ -1,45 +1,54 @@
 # Benchmark results
 
-Every table behind the figures in the [README](../../README.md), from task 06h's
-final measurement on the finished code. We wrote the targets down before
-measuring anything, and each section says which ones we met and which we missed.
+Every table behind the figures in the [README](../../README.md), timed on
+29 December 2026, when [Goaring](https://github.com/jpg/goaring) joined the
+benchmark. Every library was timed again with it, at its newest release, on one
+machine and in the same five rounds. The figures from before that are in
+[task 06h's results](results-06h/README.md), and
+[the end of this page](#the-overall-number) compares the two.
 
-The tables here are task 06h's own runs, in which roarproof wasn't pinned to a
-core. The review then repeated everything with every implementation pinned, and
-the README quotes that repeat. The two agree to within 0.01 on the overall
-figure, and [the end of this page](#the-overall-number) has both.
+**Goaring is ours too.** The person who made roarproof also wrote Goaring, a Go
+library, and tuned it on the same real data sets. It gets no special treatment
+here: the workloads and the rules are the ones that the other libraries were
+timed by before it existed, and what it loses is listed with what it wins.
 
 ## The setup
 
-- **Machine:** one core of an AWS `m7i.2xlarge` (Intel Xeon Platinum 8488C), Amazon
-  Linux 2023, kernel 6.18. It has AVX-512, which Rattle doesn't target by
+- **Machine:** one core of an AWS `m7i.2xlarge` (@@CPU@@), Amazon
+  Linux 2023, kernel @@KERNEL@@. It has AVX-512, which Rattle doesn't target by
   default, so CRoaring is measured twice: built for AVX2 only, and with its
-  defaults (AVX-512 picked at run time). Rattle compiles roarproof for
-  x86-64-v3, so every library is also built for x86-64-v3, and each library's
-  faster build is the one to beat.
-- **Implementations,** each pinned by version and hash:
+  defaults (AVX-512 picked at run time). roaring-rs and Goaring pick their
+  kernels at run time too. Rattle compiles roarproof for x86-64-v3, so every
+  library is also built for x86-64-v3, and each library's faster build is the
+  one to beat.
+- **Implementations,** each pinned by version and hash, and each the newest
+  release on the day:
 
   | Implementation | Version | Checked by |
   |---|---|---|
-  | roarproof (Rattle, `o3`) | this repository, `main` with tasks 06a–06g (Rattle `3237c1496`), measured in task 06h | machine-checked proofs |
-  | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build, each also for x86-64-v3 | v5.7.1 | its tests |
+  | roarproof (Rattle, `o3`) | this repository, the same library code as in task 06h (Rattle `3237c1496`) | machine-checked proofs |
+  | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build, each also for x86-64-v3 | v5.8.3 | its tests |
   | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs), default and x86-64-v3 | 0.12.0 | its tests |
-  | [Roaring for Go](https://github.com/RoaringBitmap/roaring), default and `GOAMD64=v3` | v2.34.0 | its tests |
+  | [Goaring](https://github.com/jpg/goaring), default and `GOAMD64=v3` | v1.0.0 | its tests |
+  | Legacy Go, the library at [RoaringBitmap/roaring](https://github.com/RoaringBitmap/roaring), default and `GOAMD64=v3` | v2.37.0 | its tests |
   | our two-pass encoder, ported to C | this repository | none: it isolates the design |
 
+  Both Go libraries are compiled with Go 1.27.5.
 - **Data:** synthetic sparse, dense and run-heavy sets from a seeded
   generator, and the twelve standard [real-data sets](https://github.com/RoaringBitmap/real-roaring-datasets)
   of the Roaring papers and of CRoaring's own benchmark: `census-income`,
   `census1881`, `dimension_003`, `dimension_008`, `dimension_033`,
   `uscensus2000`, `weather_sept_85`, `wikileaks-noquotes`, and the sorted
   (`_srt`), run-heavy versions of four of them.
-- **Method:** each workload timed on its own, single-threaded, the median of at
-  least five runs. Input checks and compression settings are matched across
+- **Method:** each workload timed on its own, single-threaded and pinned to one
+  core, seven passes at a time. Every build ran five times, each time in a
+  process of its own and in a changing order, and each figure is the lowest of a
+  build's five medians. Input checks and compression settings are matched across
   libraries: the same `run_optimize` setting everywhere, and trusted input
-  compared only with trusted input.
-- **What we report:** time, allocations, output bytes and peak memory. The
-  exact procedure, with every pin and hash, is in [the benchmark
-  protocol](PROTOCOL.md).
+  compared only with trusted input. Go's garbage collector is off in the timed
+  passes, [for both Go libraries](#memory-managers).
+- **What we report:** time, allocations and output bytes. The exact procedure,
+  with every pin and hash, is in [the benchmark protocol](PROTOCOL.md).
 
 ## Do the libraries agree?
 
@@ -47,33 +56,34 @@ Each library reads every other library's output, for the same random sequences
 of operations. A mismatch would mean that our specification disagrees with a
 mainstream implementation. There were none.
 
-| Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Go |
-|---|---|---|---|---|
-| roarproof | proved (milestone 5); 0 | 0 | 0 | 0 |
-| CRoaring | 0 | — | 0 | 0 |
-| roaring-rs | 0 | 0 | — | 0 |
-| Go | 0 | 0 | 0 | — |
+| Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Goaring | Legacy Go |
+|---|---|---|---|---|---|
+| roarproof | proved (milestone 5); 0 | 0 | 0 | 0 | 0 |
+| CRoaring | 0 | — | 0 | 0 | 0 |
+| roaring-rs | 0 | 0 | — | 0 | 0 |
+| Goaring | 0 | 0 | 0 | — | 0 |
+| Legacy Go | 0 | 0 | 0 | 0 | — |
 
 Each cell: mismatches out of 30,000 sequences (10,000 with seed 20261220 and
-20,000 with seed 1), or 120,000 result bitmaps. We also read the two
+20,000 with seed 1), or 120,000 result bitmaps, at the versions above
+([the output](results-goaring/cross-reading.txt)). We also read the two
 [official test files](https://github.com/RoaringBitmap/RoaringFormatSpec/tree/master/testdata)
-and write them back byte for byte: all four do. Details are in
+and write them back byte for byte: all five do. How the check works is in
 [the task 06a report](../reports/06a-benchmarks.md#cross-reading-part-3).
-Task 06h ran the 10,000 sequences of seed 20261220 again on the final code,
-before timing anything: 0 mismatches in all 16 cells.
 
 ## Damaged files
 
 Every library's checked reader was fed the same 28 files,
-25 of them damaged ([the list](results-06h/damaged.md)). All of
+25 of them damaged ([the list](results-goaring/damaged.md)). All of
 them refuse truncated files, unsorted or repeated values and keys, and runs
 that overlap, touch or run past 65,535. roarproof's `deserialize` and
-`View::new` refuse all 25. Each of the other readers accepts 7 of them (5 for
-CRoaring's in-place open): trailing bytes after a valid bitmap (three cases),
-a run container whose count disagrees with its runs (they recount), an array
-whose count is one less than the values that follow (the last value is read
-as trailing bytes), and a wrong offset header (two cases; only CRoaring's
-in-place open refuses them).
+`View::new` refuse all 25, and so do Goaring's `UnmarshalBinary` and `Open`.
+Each of the readers of CRoaring, roaring-rs and the legacy Go library accepts 7
+of them (5 for CRoaring's in-place open): trailing bytes after a valid bitmap
+(three cases), a run container whose count disagrees with its runs (they
+recount), an array whose count is one less than the values that follow (the last
+value is read as trailing bytes), and a wrong offset header (two cases; of these
+readers, only CRoaring's in-place open refuses them).
 
 ## 1. Dense intersections
 

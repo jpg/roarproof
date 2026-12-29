@@ -37,7 +37,9 @@ it's still 4.3 times faster than the best of the three. Below 1× we're slower,
 and [we say where](#where-its-slower).
 
 > **Status:** research software. Rattle is an unmaintained research preview for
-> x86-64 Linux. Do not use this library in production.
+> x86-64 Linux. Do not use this library in production. If you write Go,
+> [Goaring](https://goaring.com) reads and writes the same files, and runs in
+> production.
 
 ## What is a Roaring bitmap?
 
@@ -102,7 +104,7 @@ match View::new(&bytes) {
 
 `View::new` checks the bytes and then answers from them in place, without
 copying them into a bitmap first. The bytes are the
-[standard Roaring format][format], so CRoaring, roaring-rs and Go can read them.
+[standard Roaring format][format], so the C, Rust and Go libraries can read them.
 The whole program is in [`experiments/readme`](experiments/readme/src/main.rt).
 
 **[Using roarproof](docs/using-roarproof.md)** covers every function, which one to
@@ -234,12 +236,12 @@ operations that roarproof has, and then the whole of each 32-bit library.
 | | Same operations: lines | Tokens | Whole library: lines | Tokens |
 |---|---|---|---|---|
 | **roarproof** | 4,095 | 30,500 | 4,289 | 31,500 |
-| Roaring for Go | 4,579 | 28,000 | 12,173 | 76,700 |
+| Legacy Go | 4,579 | 28,000 | 12,173 | 76,700 |
 | CRoaring | 6,700 | 48,200 | 20,155 | 157,100 |
 | roaring-rs | not counted | not counted | 6,610 | 53,400 |
 
-The code that runs is about the size of Go's and less than two thirds of
-CRoaring's. The proof is where the work went: **24,869 lines** of contracts,
+The code that runs is about the size of legacy Go's and less than two thirds of
+CRoaring's. We haven't counted Goaring. The proof is where the work went: **24,869 lines** of contracts,
 specifications and proofs, or nearly six for every line of code. None of it is in
 the compiled program. [How we counted](docs/code-size.md) has the details.
 
@@ -292,8 +294,10 @@ can bootstrap it yourself and compare.
 I run [Cerulean](https://ceruleanjobs.com), a job search site for the luxury
 industry, and Roaring bitmaps are the foundation of its search. The index keeps a
 set of matching jobs for each word, brand, city and department, and a search
-combines those sets to find the jobs you asked for. Today that's Roaring for Go,
-inside the search library that Cerulean uses.
+combines those sets to find the jobs you asked for. Today that's
+[Goaring](https://github.com/jpg/goaring), the Go library that I wrote after this
+one, inside [Goardex](https://github.com/jpg/goardex), the search library that
+Cerulean uses.
 
 So both halves of this project matter to me. Faster bitmaps mean faster searches,
 and a wrong bit means that somebody sees a job that isn't there, or misses one
