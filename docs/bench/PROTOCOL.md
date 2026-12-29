@@ -121,7 +121,8 @@ SHA-256 in the report.
     `portable_serialize`.
   - roaring-rs: `from_sorted_iter`, `optimize`, `serialize_into`.
   - Goaring: `AppendSorted`, which checks the order and writes the file without
-    making a bitmap. `FromSorted` then `MarshalBinary` gets a row of its own.
+    making a bitmap. `FromSorted` then `MarshalBinary` is reported in a row of
+    its own, and **not** counted: every library is counted by one way to build.
   - Legacy Go: `AddMany`, `RunOptimize`, `ToBytes`.
   - roarproof: `encode_sorted`, `encode_sorted_checked`, and `from_slice`
     then `run_optimize` then `serialize`.

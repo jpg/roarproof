@@ -104,9 +104,12 @@ static int is_planned(const char *impl) {
   return (!strncmp(impl, "roarproof", 9) && strstr(impl, "encode_sorted")) || !strncmp(impl, "c-encoder", 9);
 }
 
-// Another project's library, as opposed to ours or memcpy.
+// Another project's library, as opposed to ours or memcpy, by the calls that
+// the protocol counts: each library builds in one way, so Goaring's second one
+// is only reported.
 static int is_library(const char *impl) {
-  return strcmp(impl, "memcpy") && strncmp(impl, "roarproof", 9) && strncmp(impl, "c-encoder", 9);
+  return strcmp(impl, "memcpy") && strncmp(impl, "roarproof", 9) && strncmp(impl, "c-encoder", 9) &&
+         !strstr(impl, "-FromSorted");
 }
 static const char *OPS[] = {"and", "and_count", "or", "xor", "andnot", 0};
 static const char *SYNTH[] = {"sparse", "dense1", "runs", 0};
