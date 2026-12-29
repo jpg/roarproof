@@ -30,7 +30,7 @@ timed by before it existed, and what it loses is listed with what it wins.
   | [CRoaring](https://github.com/RoaringBitmap/CRoaring), AVX2 build and default build, each also for x86-64-v3 | v5.8.3 | its tests |
   | [roaring-rs](https://github.com/RoaringBitmap/roaring-rs), default and x86-64-v3 | 0.12.0 | its tests |
   | [Goaring](https://github.com/jpg/goaring), default and `GOAMD64=v3` | v1.0.0 | its tests |
-  | Legacy Go, the library at [RoaringBitmap/roaring](https://github.com/RoaringBitmap/roaring), default and `GOAMD64=v3` | v2.37.0 | its tests |
+  | [RoaringBitmap/roaring](https://github.com/RoaringBitmap/roaring), default and `GOAMD64=v3` | v2.37.0 | its tests |
   | our two-pass encoder, ported to C | this repository | none: it isolates the design |
 
   Both Go libraries are compiled with Go 1.27.5.
@@ -56,13 +56,13 @@ Each library reads every other library's output, for the same random sequences
 of operations. A mismatch would mean that our specification disagrees with a
 mainstream implementation. There were none.
 
-| Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Goaring | Legacy Go |
+| Writer ↓ / reader → | roarproof | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | roarproof | proved (milestone 5); 0 | 0 | 0 | 0 | 0 |
 | CRoaring | 0 | — | 0 | 0 | 0 |
 | roaring-rs | 0 | 0 | — | 0 | 0 |
 | Goaring | 0 | 0 | 0 | — | 0 |
-| Legacy Go | 0 | 0 | 0 | 0 | — |
+| RoaringBitmap/roaring | 0 | 0 | 0 | 0 | — |
 
 Each cell: mismatches out of 30,000 sequences (10,000 with seed 20261220 and
 20,000 with seed 1), or 120,000 result bitmaps, at the versions above
@@ -78,7 +78,7 @@ Every library's checked reader was fed the same 28 files,
 them refuse truncated files, unsorted or repeated values and keys, and runs
 that overlap, touch or run past 65,535. roarproof's `deserialize` and
 `View::new` refuse all 25, and so do Goaring's `UnmarshalBinary` and `Open`.
-Each of the readers of CRoaring, roaring-rs and the legacy Go library accepts 7
+Each of the readers of CRoaring, roaring-rs and RoaringBitmap/roaring accepts 7
 of them (5 for CRoaring's in-place open): trailing bytes after a valid bitmap
 (three cases), a run container whose count disagrees with its runs (they
 recount), an array whose count is one less than the values that follow (the last
@@ -99,7 +99,7 @@ Nanoseconds per pair of containers:
 | roaring-rs | 2,645 (773) | 687 (682) | 2,657 (771) | 2,641 (771) | 2,646 (770) |
 | roaring-rs, x86-64-v3 | 2,267 (339) | 484 (216) | 2,265 (339) | 2,272 (339) | 2,272 (338) |
 | Goaring | 995 (800) | 478 (65.4) | 996 (829) | 998 (838) | 989 (808) |
-| Legacy Go | 1,535 (1,090) | 488 (65.1) | 1,318 (1,021) | 1,537 (1,069) | 1,575 (1,075) |
+| RoaringBitmap/roaring | 1,535 (1,090) | 488 (65.1) | 1,318 (1,021) | 1,537 (1,069) | 1,575 (1,075) |
 
 Each cell gives two figures:
 
@@ -128,7 +128,7 @@ geometric mean over the 12 sets, and the sets where we are faster:
 | all 60 | **1.11** | 27 of 60 | 1.27 | 21 of 60 |
 
 The in-place calls are CRoaring's `*_inplace`, roaring-rs's `&=`, `|=`, `^=`
-and `-=`, legacy Go's `And`, `Or`, `Xor` and `AndNot` methods, and Goaring's
+and `-=`, RoaringBitmap/roaring's `And`, `Or`, `Xor` and `AndNot` methods, and Goaring's
 functions with the first operand as the destination, each on a copy
 made outside the timed region. roarproof has no in-place calls, so its usual
 time stands beside them. Every set and operation is in
@@ -139,7 +139,7 @@ which counts without building the result.
 
 Our time over each library's, at its fastest build and with its usual calls:
 
-| Operation | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Operation | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|
 | `and` | 0.81 | 0.69 | 0.92 | 0.51 |
 | `and` count | 1.13 | 0.66 | 1.08 | 0.51 |
@@ -150,7 +150,7 @@ Our time over each library's, at its fastest build and with its usual calls:
 
 The same by set, over the five operations:
 
-| Set | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Set | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|
 | census-income | 1.84 | 1.15 | 2.07 | 0.64 |
 | census-income_srt | 1.25 | 0.40 | 1.34 | 0.59 |
@@ -235,7 +235,7 @@ To the portable format. Output gigabytes per second:
 | CRoaring, x86-64-v3 (AVX2 build / default build) | **16.3** / 16.0 | 8.17 / 8.26 | **12.2** / 10.4 | **7.88** / 7.75 |
 | roaring-rs (default / x86-64-v3) | 15.2 / 15.2 | 9.13 / 9.06 | 2.47 / 2.75 | 6.16 / 6.13 |
 | Goaring (default / `GOAMD64=v3`) | 11.9 / 11.6 | **12.2** / 12.2 | 9.49 / 9.46 | 7.66 / 7.63 |
-| Legacy Go (default / `GOAMD64=v3`) | 3.50 / 3.55 | 2.07 / 2.16 | 1.40 / 1.38 | 2.80 / 2.80 |
+| RoaringBitmap/roaring (default / `GOAMD64=v3`) | 3.50 / 3.55 | 2.07 / 2.16 | 1.40 / 1.38 | 2.80 / 2.80 |
 | `memcpy` of the same bytes | 17.4 | 16.6 | 51.4 | 14.6 |
 
 **Target, set before measuring:** within 10% of `memcpy` on bitset-heavy bitmaps, and within 10% of
@@ -256,7 +256,7 @@ the fastest library on the others.
   format's bytes and copies them. Ours converts each pair, and walks the runs
   once more for the count that the header needs.
 - **Goaring is 1.1 times as fast as we are** over the 15, and is behind us on 5.
-  It writes bitsets the slowest after legacy Go, at 11.9 GB/s.
+  It writes bitsets the slowest after RoaringBitmap/roaring, at 11.9 GB/s.
 - **The output is the same:** every library writes the same number of bytes
   for every input, and task 06d found the bytes identical.
 
@@ -275,7 +275,7 @@ per ID, allocations per bitmap, and output size relative to the smallest:
 | roaring-rs `from_sorted_iter`, `optimize`, `serialize_into` | checked | 5.63 | 3.16 | 3.20 | 3.67 | 457,203 / 3,336 / 19,103 | +0 synthetic, up to +9.3% real |
 | Goaring `AppendSorted` | checked | **0.692** | 1.00 | **0.599** | 0.628 | 3 | +0 synthetic, up to +9.3% real |
 | Goaring `FromSorted`, `MarshalBinary` (not counted) | checked | 1.27 | 1.07 | 0.459 | 0.656 | 6 | +0 synthetic, up to +9.3% real |
-| Legacy Go `AddMany`, `RunOptimize`, `ToBytes` | any order | 6.15 | 3.32 | 3.32 | 3.72 | 522,804 / 4,131 / 19,496 | +0 synthetic, up to +9.3% real |
+| RoaringBitmap/roaring `AddMany`, `RunOptimize`, `ToBytes` | any order | 6.15 | 3.32 | 3.32 | 3.72 | 522,804 / 4,131 / 19,496 | +0 synthetic, up to +9.3% real |
 
 In this table:
 
@@ -287,7 +287,7 @@ In this table:
   every library writes the same number of bytes as our `from_slice` path, and the
   encoder's files are smaller: by 7 bytes on weather_sept_85, up to 23,359
   bytes (8.7%) on dimension_003 and 9.3% on dimension_008.
-- Legacy Go writes with `ToBytes`, as the protocol says.
+- RoaringBitmap/roaring writes with `ToBytes`, as the protocol says.
 - Goaring's second way is slower on sparse and faster on run-heavy IDs. Every
   library is counted by one way of building, so it's here only for the record.
 
@@ -317,7 +317,7 @@ many tiny bitmaps.
 - **Two encoders are in a class of their own:** ours and Goaring's
   `AppendSorted`. Both write the file straight from the IDs, without a bitmap in
   between. `encode_sorted` is 3.0× (wikileaks-noquotes) to 24× (dimension_008)
-  faster than the best of CRoaring, roaring-rs and legacy Go, and 6.1× over the 15
+  faster than the best of CRoaring, roaring-rs and RoaringBitmap/roaring, and 6.1× over the 15
   inputs (geometric mean). Goaring is 6.0× faster than the same three.
 - **Between those two it's a draw.** We take 0.98 times Goaring's time, and are
   faster on 9 of the 15: on dense IDs (1.3×) and on most of the sets of small
@@ -344,10 +344,10 @@ with each library at its fastest build.
 
 **Load** checks the bytes and copies them into bitmaps that own their data
 (CRoaring `portable_deserialize_safe` then `internal_validate`; roaring-rs
-`deserialize_from`; Goaring `UnmarshalBinary`; legacy Go `ReadFrom` then
+`deserialize_from`; Goaring `UnmarshalBinary`; RoaringBitmap/roaring `ReadFrom` then
 `Validate`; roarproof `deserialize`), and frees each one before the next:
 
-| Input | roarproof | CRoaring | roaring-rs | Goaring | Legacy Go | roarproof ÷ the fastest |
+| Input | roarproof | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring | roarproof ÷ the fastest |
 |---|---|---|---|---|---|---|
 | sparse | 5,110 | 7,095 | 10,266 | **3,601** | 7,877 | 1.42 |
 | dense1 | 192 | 210 | **180** | 194 | 240 | 1.07 |
@@ -367,10 +367,10 @@ with each library at its fastest build.
 
 **Open in place** checks the bytes and copies no container (CRoaring
 `portable_deserialize_size`, `portable_deserialize_frozen` and
-`internal_validate`; Goaring `Open`; legacy Go `FromBuffer` then `Validate`;
+`internal_validate`; Goaring `Open`; RoaringBitmap/roaring `FromBuffer` then `Validate`;
 roarproof `View::new`). roaring-rs has no such call:
 
-| Input | roarproof | CRoaring | Goaring | Legacy Go | roarproof ÷ the fastest |
+| Input | roarproof | CRoaring | Goaring | RoaringBitmap/roaring | roarproof ÷ the fastest |
 |---|---|---|---|---|---|
 | sparse | 3,266 | 1,915 | **1,409** | 4,960 | 2.32 |
 | dense1 | 54.1 | **37.2** | 46.1 | 55.0 | 1.46 |
@@ -391,7 +391,7 @@ roarproof `View::new`). roaring-rs has no such call:
 **Open many, use one:** read every bitmap of a real set, then intersect the
 middle two, as an index answering one query does. Microseconds, loading / opening:
 
-| Set | roarproof | CRoaring | roaring-rs | Goaring | Legacy Go |
+| Set | roarproof | CRoaring | roaring-rs | Goaring | RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | census-income | 306 / 176 | 285 / 86.8 | 500 / — | 201 / **78.6** | 475 / 266 |
 | census-income_srt | 94.6 / 78.1 | 151 / 68.9 | 172 / — | 54.9 / **30.6** | 500 / 361 |
@@ -451,12 +451,12 @@ Each implementation in the same way, against the best of the other four, over th
 | roarproof | 44 | 1.15 | 1 |
 | CRoaring | 23 | 1.73 | 1.40 |
 | roaring-rs | 2 | 2.42 | 1.91 |
-| Legacy Go | 0 | 3.69 | 2.91 |
+| RoaringBitmap/roaring | 0 | 3.69 | 2.91 |
 
 Per workload (our time ÷ the fastest library build's; then ÷ each library's at its
 fastest build):
 
-| Workload | n | wins | ÷ fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Workload | n | wins | ÷ fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|---|---|---|
 | dense, synthetic and in the cache | 10 | 5 | 1.14 | 1.14 | 0.61 | 0.67 | 0.52 |
 | successive, real data | 60 | 27 | 1.11 | 0.82 | 0.60 | 1.02 | 0.39 |
@@ -468,7 +468,7 @@ fastest build):
 | **all 115** | 115 | 44 | **1.15** | 0.71 | 0.52 | 1.02 | 0.34 |
 
 And over time, as the code and the libraries changed. The columns up to 06h are
-against CRoaring, roaring-rs and legacy Go at that time's releases. The last two
+against CRoaring, roaring-rs and RoaringBitmap/roaring at that time's releases. The last two
 are this round, against those three and then with Goaring:
 
 | | 06a | 06b | 06c | 06d | 06e | 06f | 06g | 06h | now, the same three | **now, with Goaring** |
@@ -491,7 +491,7 @@ the libraries with those settings changed. One round has no best of five, so thi
 table takes a middle round for everything else, and its first row differs a little
 from the figures above:
 
-| Our time over all 115 | ÷ fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ legacy Go |
+| Our time over all 115 | ÷ fastest | ÷ CRoaring | ÷ roaring-rs | ÷ Goaring | ÷ RoaringBitmap/roaring |
 |---|---|---|---|---|---|
 | the usual settings | 1.15 | 0.72 | 0.53 | 1.02 | 0.35 |
 | glibc keeps the memory it frees | 1.15 | 0.73 | 0.55 | 1.02 | 0.35 |
@@ -499,7 +499,7 @@ from the figures above:
 
 - **glibc's setting** saves CRoaring 1–4% and roaring-rs 1–3% over all, though
   half of CRoaring's time on three rows of census1881 (above).
-- **Go's collector** costs Goaring 6–7% and legacy Go 14%. Most Go programs run
+- **Go's collector** costs Goaring 6–7% and RoaringBitmap/roaring 14%. Most Go programs run
   with it on, and then roarproof and Goaring change places, by 2% again. Writing
   over an earlier result, which we don't count, is Goaring's way to give the
   collector less to do.
@@ -511,7 +511,7 @@ from the figures above:
   five rounds. Without the loading, which it does 1.4 times as fast, we are ahead
   by 2%. With Go's collector on, we are ahead by 2% over all 115.
 - **Both are well ahead of the rest.** We are 1.4 times as fast as CRoaring, 1.9
-  times as fast as roaring-rs and 2.9 times as fast as legacy Go. Goaring's
+  times as fast as roaring-rs and 2.9 times as fast as RoaringBitmap/roaring. Goaring's
   figures are 1.4, 1.9 and 3.0.
 - **"Fastest overall" no longer holds.** Until Goaring joined, we took 0.74 times
   the time of the fastest library on each comparison. Now it's 1.15 times, mostly

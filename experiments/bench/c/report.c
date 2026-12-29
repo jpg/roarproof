@@ -602,7 +602,7 @@ static void load_tables(void) {
 
 // Does library build `impl` belong to `against`? NULL: any library build;
 // "=NAME": that build only; else a family prefix ("croaring", "roaring-rs",
-// "goaring", "go" for the legacy Go library), which takes in its -v3 build and,
+// "goaring", "go" for RoaringBitmap/roaring), which takes in its -v3 build and,
 // for CRoaring, both builds.
 static const char *op_filter;  // overall(): only rows of this op, if set
 

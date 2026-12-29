@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The harness of the legacy Go library, RoaringBitmap/roaring, which its rows
+// The harness of RoaringBitmap/roaring, which its rows
 // call `go` (docs/bench/PROTOCOL.md). Same commands and
 // output as ../c/croaring_harness.c. Allocations are the change in
 // runtime.MemStats.Mallocs with the collector off; it collects between timed

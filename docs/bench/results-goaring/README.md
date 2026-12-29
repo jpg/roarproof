@@ -10,7 +10,7 @@ running, on commit `37e634e`. How it went is in
 
 | Files | What |
 |---|---|
-| `raw/<build>-r<n>.txt` | Round `n` of five: `suite DIR all 7`, which is every workload but loading. `goaring` and `goaring-v3` are Goaring, and `go` and `go-v3` are the legacy Go library |
+| `raw/<build>-r<n>.txt` | Round `n` of five: `suite DIR all 7`, which is every workload but loading. `goaring` and `goaring-v3` are Goaring, and `go` and `go-v3` are RoaringBitmap/roaring |
 | `raw/load-<build>-r<n>.txt` | The same rounds of loading: `load4 all BLOBS...` |
 | `extra/keep-*.txt` | One round of the C and Rust libraries, with glibc told to keep the memory they free |
 | `extra/gc-*.txt` | One round of the two Go libraries, with Go's collector on. Their rows end in `-gc` |

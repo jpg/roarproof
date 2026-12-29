@@ -28,7 +28,7 @@ LIBRARIES = {
     "CRoaring": ["croaring-avx2", "croaring-default", "croaring-avx2-v3", "croaring-default-v3"],
     "roaring-rs": ["roaring-rs", "roaring-rs-v3"],
     "Goaring": ["goaring", "goaring-v3"],
-    "legacy Go": ["go", "go-v3"],
+    "RoaringBitmap/roaring": ["go", "go-v3"],
 }
 BUILDS = ["roarproof"] + [b for builds in LIBRARIES.values() for b in builds]
 # The build that counts for each library, and roarproof's.
@@ -264,7 +264,7 @@ def memory_managers(directory, extra):
     census = {"CRoaring": [fastest("CRoaring", "successive", "census1881", op).median for op in ("or", "xor", "andnot")]}
     typical = {(b, c): get(b, *c).median for b in BUILDS[1:] for c in cases}
     for name, suffix, builds in (("glibc keeps the memory it frees", "", LIBRARIES["CRoaring"] + LIBRARIES["roaring-rs"]),
-                                 ("Go's collector is on", "-gc", LIBRARIES["Goaring"] + LIBRARIES["legacy Go"])):
+                                 ("Go's collector is on", "-gc", LIBRARIES["Goaring"] + LIBRARIES["RoaringBitmap/roaring"])):
         rows.clear()
         read(extra)
         changed = {(b, *key[1:]): rows[key] for b in builds for key in rows if key[0] == b + suffix}

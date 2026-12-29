@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Goaring harness (docs/bench/PROTOCOL.md): ../go/main.go with Goaring's
-// calls in the legacy library's place, and the same commands, output and
+// calls in RoaringBitmap/roaring's place, and the same commands, output and
 // timing. The collector is off in a timed pass and runs between passes.
 package main
 
@@ -203,8 +203,8 @@ func inplace(path string, reps int) {
 		n = 0
 	}
 	c := make([]*goaring.Bitmap, n)
-	// Goaring never writes to the argument. It is a clone because the legacy
-	// library's harness needs one, so that both work on memory laid out alike.
+	// Goaring never writes to the argument. It is a clone because RoaringBitmap/roaring's
+	// harness needs one, so that both work on memory laid out alike.
 	d := make([]*goaring.Bitmap, n)
 	for o, name := range []string{"and", "or", "xor", "andnot"} {
 		var t []int64

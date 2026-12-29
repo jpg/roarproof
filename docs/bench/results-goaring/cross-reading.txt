@@ -1,6 +1,6 @@
 Cross-reading, 29 December 2026: every library reads what every other wrote.
 Versions: roarproof (this repository), CRoaring v5.8.3 (default build),
-roaring-rs 0.12.0, Goaring v1.0.0, legacy Go v2.37.0.
+roaring-rs 0.12.0, Goaring v1.0.0, RoaringBitmap/roaring v2.37.0.
 Scripts: `gen scripts 20261220 10000` and `gen scripts 1 20000`.
 Writers: `H run SCRIPTS W.blobs`. Readers: `H read W.blobs W.by-R`, each with
 its checked reader. A line gives the SHA-256 of the reader's output, and

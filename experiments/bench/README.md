@@ -9,7 +9,7 @@ The results and the decisions that the protocol leaves open are in
 | `c/croaring_harness.c` | CRoaring v5.8.3, built twice: `bench_croaring_default` (its defaults; AVX-512 is picked at run time on this CPU) and `bench_croaring_avx2` (`CROARING_COMPILER_SUPPORTS_AVX512=0`, its own switch) |
 | `rust/` | roaring-rs 0.12.0 (`bench_roaring_rs`), through rules_rust and crate_universe, `-Copt-level=3`, default features |
 | `goaring/` | [Goaring](https://github.com/jpg/goaring) v1.0.0 (`bench_goaring`), through rules_go, default build |
-| `go/` | The legacy Go library, RoaringBitmap/roaring v2.37.0 (`bench_go`; its rows are named `go`), through rules_go, default build |
+| `go/` | RoaringBitmap/roaring v2.37.0 (`bench_go`; its rows are named `go`), through rules_go, default build |
 | `roarproof/` | roarproof (`bench_roarproof`), a `rattle_binary` with `o3 = True`, in the Rust dialect: only its own bookkeeping is unproved code; every call it times is roarproof's verified code |
 | `c/encoder.c` | Task 06b's direct encoder ported to C (`bench_c_encoder`: workload 3 only, as `c-encoder`, plus `dump SET OUT`; `bench_c_encoder scalar suite DIR build` counts runs without AVX2, as `c-encoder-scalar`); `encoder_test` checks it against CRoaring's reader, and `encoder_test sizes DIR` compares its bytes with CRoaring's |
 | `roarproof/src/sorted.rt` | Task 06b: the timed passes of `encode_sorted`, whose `requires` (strictly increasing IDs) is proved from one check of every set before timing (`roarproof/proofs/`). `bench_roarproof`'s build workload reports `from_slice+run_optimize+serialize`, `encode_sorted` and `encode_sorted_checked`; `bench_roarproof examples` and `bench_croaring_avx2 examples` print the bytes of the design notes' cases |
@@ -26,7 +26,7 @@ libraries: the successive operations through each library's in-place call),
 result before), `load4 WHAT BLOBS...` (all five; workload 4: `load`, `open`, `load_use`, `open_use`, on the blobs that
 `bench_roarproof dump DIR SET...` writes), `readopen IN OUT` (C, the Go
 libraries, roarproof: `read` through the in-place open), and `bench_go xorcheck
-SET...` (the legacy Go library's in-place `Xor` changed its argument in v2.34.0;
+SET...` (RoaringBitmap/roaring's in-place `Xor` changed its argument in v2.34.0;
 v2.37.0 doesn't). With `BENCH_GC=1` the Go harnesses leave the collector on. See
 `docs/bench/results-06h/README.md`.
 
