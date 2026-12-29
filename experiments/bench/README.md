@@ -15,6 +15,7 @@ The results and the decisions that the protocol leaves open are in
 | `roarproof/src/sorted.rt` | Task 06b: the timed passes of `encode_sorted`, whose `requires` (strictly increasing IDs) is proved from one check of every set before timing (`roarproof/proofs/`). `bench_roarproof`'s build workload reports `from_slice+run_optimize+serialize`, `encode_sorted` and `encode_sorted_checked`; `bench_roarproof examples` and `bench_croaring_avx2 examples` print the bytes of the design notes' cases |
 | `c/gen.c` | The seeded generator: the synthetic inputs and the cross-reading scripts |
 | `tools/round.sh` | Times every build for the tables, in rounds (below) |
+| `tools/results_tables.py` | Makes the tables of `docs/bench/RESULTS.md` from `round.sh`'s output |
 | `tools/zip_to_set.py` | Turns each zip of `real-roaring-datasets` into a set file (run by a genrule) |
 | `c/report.c` | Makes the tables from the harnesses' output; task 06h added `--best` (each row's lowest median over several runs), `--overall OURS`, `--rows OURS`, `--pair A B` and `--inplace-gain`; `--reuse-gain` came with Goaring |
 | `c/damage.c` | Task 06h: `damage gen OUT.blobs` writes 28 hand-made portable files (3 valid, 25 damaged); `damage table NAME=FILE... < names` shows what each reader's `read` or `readopen` accepted |
@@ -40,6 +41,7 @@ bazel run //experiments/bench:hash_inputs    # SHA-256 of every input
 
 experiments/bench/tools/round.sh scratch/round     # every build, five rounds, about 20 minutes
 bazel-bin/experiments/bench/report --best scratch/round/*.txt
+python3 -I experiments/bench/tools/results_tables.py scratch/round scratch/round/extra
 ```
 
 `suite DIR WHAT R` runs one untimed warm-up pass and `R` timed passes of

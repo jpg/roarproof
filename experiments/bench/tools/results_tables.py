@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The tables of docs/bench/RESULTS.md and README.md, from round.sh's output.
 
-    python3 -I experiments/bench/tools/results_tables.py ROUND_DIR
+    python3 -I experiments/bench/tools/results_tables.py ROUND_DIR [EXTRA_DIR]
 
 Each figure is a build's lowest median over the rounds, as in `report --best`,
-which computes the overall numbers from the same files.
+which computes the overall numbers from the same files. EXTRA_DIR has round.sh's
+one round with other memory settings. One round has no lowest, so the last table
+sets it beside each build's middle round.
 """
 
 import collections
@@ -36,16 +38,21 @@ Row = collections.namedtuple("Row", "median per bytes allocs check")
 rows = {}  # (build, workload, input, op) -> Row
 
 
-def read(directory):
-    for path in glob.glob(directory + "/*.txt"):
+def read(directory, keep=min):
+    """Keeps, for each row, the round that has the lowest median, or the one that keep picks."""
+    found = collections.defaultdict(list)
+    for path in sorted(glob.glob(directory + "/*.txt")):
         for line in open(path, encoding="utf-8"):
             f = line.split()
             if not f or f[0] != "RESULT":
                 continue
             key = (f[1], f[2], f[3], f[4])
-            row = Row(statistics.median(map(float, f[10:])), float(f[5]), float(f[6]), f[7], f[8])
-            if key not in rows or row.median < rows[key].median:
-                rows[key] = row
+            found[key].append(Row(statistics.median(map(float, f[10:])), float(f[5]), float(f[6]), f[7], f[8]))
+    rows.update((key, keep(rounds, key=lambda r: r.median)) for key, rounds in found.items())
+
+
+def middle(rounds, key):
+    return sorted(rounds, key=key)[len(rounds) // 2]
 
 
 def get(build, workload, name, op=None):
@@ -240,10 +247,49 @@ def load():
     table(["Set", "roarproof"] + libs, body)
 
 
+def memory_managers(directory, extra):
+    print("## Memory managers: roarproof ÷ each library, all 115, each build's middle round\n")
+    read(directory, middle)
+    usual = dict(rows)
+    cases = [c for x in COUNTED for c in comparisons(x)]
+    ours = {c: get("roarproof", *c).median for c in cases}
+    body, costs = [], []
+
+    def line(name):
+        best = [min(fastest(lib, *c).median for lib in LIBRARIES) for c in cases]
+        body.append([name, f"{geomean(ours[c] / b for c, b in zip(cases, best)):.2f}"]
+                    + [f"{geomean(ours[c] / fastest(lib, *c).median for c in cases):.2f}" for lib in LIBRARIES])
+
+    line("the usual settings")
+    census = {"CRoaring": [fastest("CRoaring", "successive", "census1881", op).median for op in ("or", "xor", "andnot")]}
+    typical = {(b, c): get(b, *c).median for b in BUILDS[1:] for c in cases}
+    for name, suffix, builds in (("glibc keeps the memory it frees", "", LIBRARIES["CRoaring"] + LIBRARIES["roaring-rs"]),
+                                 ("Go's collector is on", "-gc", LIBRARIES["Goaring"] + LIBRARIES["legacy Go"])):
+        rows.clear()
+        read(extra)
+        changed = {(b, *key[1:]): rows[key] for b in builds for key in rows if key[0] == b + suffix}
+        rows.clear()
+        rows.update(usual)
+        rows.update(changed)
+        line(name)
+        for b in builds:
+            costs.append([b, name, f"{geomean(get(b, *c).median / typical[b, c] for c in cases):.2f}"])
+        if not suffix:
+            census["CRoaring, glibc keeps its memory"] = [fastest("CRoaring", "successive", "census1881", op).median for op in ("or", "xor", "andnot")]
+    table(["Setting", "÷ the fastest"] + [f"÷ {lib}" for lib in LIBRARIES], body)
+    table(["Build", "Setting", "its time ÷ its usual time"], costs)
+    census["roarproof"] = [ours["successive", "census1881", op] for op in ("or", "xor", "andnot")]
+    table(["census1881, µs per pass", "or", "xor", "andnot"],
+          [[k] + [f"{t / 1000:.0f}" for t in v] for k, v in census.items()])
+
+
 def main():
     read(sys.argv[1])
     for part in (speeds, dense, successive, write, build, load):
         part()
+    if len(sys.argv) > 2:
+        rows.clear()
+        memory_managers(sys.argv[1], sys.argv[2])
 
 
 main()

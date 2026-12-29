@@ -19,8 +19,9 @@ and record the decision in the run's report.
 **The versions move.** Each round of measurements uses the latest release of every
 library on that day, for all of them at once, and never mixes rounds. Until task
 06h they were CRoaring v5.7.1 and the legacy Go library v2.34.0, built with Go
-1.24.4. Goaring joined on 2026-12-29. Its author also wrote roarproof, so the
-rules here were fixed before it was timed, and it gets no special treatment.
+1.24.4. Goaring joined on 2026-12-29. Its author also wrote roarproof, so it gets
+no special treatment: the workloads and what counts are the ones that task 06h
+used, and what only Goaring can do is reported without being counted.
 
 If a toolchain can't be fetched through Bazel in reasonable time, leave that
 implementation out and say why.

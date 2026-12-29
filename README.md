@@ -1,8 +1,9 @@
 # roarproof
 
 **A Roaring bitmap library with a machine-checked proof that its answers are
-right. It also builds indexes 6 times faster than the C, Rust and Go libraries,
-and is the fastest of the four overall.**
+right. It also builds indexes 6 times faster than the C and Rust libraries. Over
+all our benchmarks it's 1.4 times as fast as the C library, and level with the
+fastest one we know: [Goaring](https://github.com/jpg/goaring), our own in Go.**
 
 Search engines and databases use Roaring bitmaps to answer questions like
 "[which boutique manager jobs in Paris are still open?][boutique]" without
@@ -18,23 +19,32 @@ file format. If a proof fails, the library doesn't build.
 
 You might expect to pay for that in speed. We measured 115 workloads against
 [CRoaring](https://github.com/RoaringBitmap/CRoaring) (C),
-[roaring-rs](https://github.com/RoaringBitmap/roaring-rs) (Rust) and
-[Roaring for Go](https://github.com/RoaringBitmap/roaring):
+[roaring-rs](https://github.com/RoaringBitmap/roaring-rs) (Rust),
+[Goaring](https://github.com/jpg/goaring) (Go) and the
+[legacy Go library](https://github.com/RoaringBitmap/roaring):
 
-| How many times as fast is roarproof? | CRoaring | roaring-rs | Go |
-|---|---|---|---|
-| Build an index from sorted IDs | **6.2×** | **6.5×** | **6.6×** |
-| Load a file and check it | **1.5×** | **1.6×** | **3.0×** |
-| Combine real data sets (`and`, `or`, `xor`, `andnot`, count) | **1.2×** | **1.7×** | **2.7×** |
-| Combine dense bitsets | 0.9× | **1.7×** | **2.0×** |
-| Write a bitmap to a file | 0.8× | **1.3×** | **3.3×** |
-| **All 115 workloads** | **1.4×** | **1.9×** | **3.0×** |
+| How many times as fast is roarproof? | CRoaring | roaring-rs | Goaring | Legacy Go |
+|---|---|---|---|---|
+| Build an index from sorted IDs | **6.3×** | **6.3×** | 1.0× | **6.5×** |
+| Load a file and check it | **1.3×** | **1.6×** | 0.7× | **2.7×** |
+| Combine real data sets (`and`, `or`, `xor`, `andnot`, count) | **1.2×** | **1.7×** | 1.0× | **2.5×** |
+| Combine dense bitsets | 0.9× | **1.7×** | **1.5×** | **1.9×** |
+| Write a bitmap to a file | 0.8× | **1.3×** | 0.9× | **3.1×** |
+| **All 115 workloads** | **1.4×** | **1.9×** | 1.0× | **2.9×** |
 
 These are geometric means on one core of an Intel Xeon 8488C, with each library
-at its fastest build for each workload. To build an index at that speed, the
-calling code has to prove that its IDs are in order. If we check them instead,
-it's still 4.3 times faster than the best of the three. Below 1× we're slower,
-and [we say where](#where-its-slower).
+at its newest release and its fastest build for each workload. Below 1× we're
+slower, and [we say where](#where-its-slower).
+
+[Goaring](https://goaring.com) is ours too: a Go library, without proofs, that we
+wrote after this one. The two are too close to separate. Goaring is 2% faster over
+all 115 workloads, and roarproof is 2% faster if Go's garbage collector, which is
+off while we time, stays on.
+
+To build an index at that speed, the calling code has to prove that its IDs are in
+order. If we check them instead, we're still 4.3 times faster than the best of
+CRoaring, roaring-rs and legacy Go. Goaring checks them too, and is 1.4 times as
+fast as our version that does.
 
 > **Status:** research software. Rattle is an unmaintained research preview for
 > x86-64 Linux. Do not use this library in production. If you write Go,
@@ -156,39 +166,41 @@ as missing the last value of a run and reading a run's start as its length. The
 build refused all eight.
 
 **We compared answers.** A proof is only as good as its specification, so we
-checked ours against the other libraries. Each one read the others' output for
+checked ours against the other four libraries. Each one read the others' output for
 30,000 random sequences of operations. That's 120,000 bitmaps for each pair of
 libraries, with [no mismatches](docs/bench/RESULTS.md#do-the-libraries-agree).
 We also read both of the format's official test files and write them back byte
 for byte.
 
 **We damaged files.** We fed 25 damaged files to every library's checked reader.
-roarproof refuses all 25. The other libraries' usual loaders each accept
-[the same 7](docs/bench/RESULTS.md#damaged-files), with trailing bytes, a wrong
-count or a wrong offset. Accepting trailing bytes can be deliberate, for a reader
-that takes one bitmap after another from a stream.
+roarproof refuses all 25, and so does Goaring. The usual loaders of the other three
+each accept [the same 7](docs/bench/RESULTS.md#damaged-files), with trailing bytes,
+a wrong count or a wrong offset. Accepting trailing bytes can be deliberate, for a
+reader that takes one bitmap after another from a stream.
 
 ## Where the speed comes from
 
 **Building.** The usual way to build an index is to add IDs to a bitmap,
 compress it, then write it out. `encode_sorted` skips the bitmap. It goes over
 the IDs once to plan the file and once to write each container into its final
-place. On our 15 inputs that's 3 to 23 times faster than the best of the other
-libraries.
+place. On our 15 inputs that's 3 to 24 times faster than the best of CRoaring,
+roaring-rs and legacy Go. Goaring's `AppendSorted` skips the bitmap too, and it's a
+draw between them: ours is faster on 9 of the 15.
 
 The proofs help here. `encode_sorted` requires its caller to prove that the IDs
 are in order, so it never has to check. Given the 65,536 IDs of a full block, it
 reads about 20 of them: if the IDs are increasing and the first and last are
 65,535 apart, nothing can be missing. For IDs that nobody has vouched for,
-`encode_sorted_checked` checks the order first, and is still 4.3 times faster.
+`encode_sorted_checked` checks the order first, which takes 1.4 times as long.
 
 Planning the whole file also makes it smaller. A single ID takes 15 bytes, where
-the other three write 18. On real data our files are up to 9.3% smaller, and
+the others write 18. On real data our files are up to 9.3% smaller, and
 never larger.
 
 **Loading.** `View` checks a file and reads it where it is. That's the fastest
-way to open 12 of our 15 inputs. To open every bitmap in a real data set and
-intersect two of them, it's the fastest on 10 of 12 sets, by up to 2.8 times.
+way to open 7 of our 15 inputs. To open every bitmap in a real data set and
+intersect two of them, it's the fastest on 6 of 12 sets, by up to 2.9 times.
+Goaring's `Open` is the fastest on the other 6.
 
 **Combining.** The SIMD loops count bits while they write the result, and
 sparse sets skip ahead instead of stepping through every value. Many of these
@@ -197,32 +209,37 @@ asks for a proof that every index is [in bounds][bounds], so the compiled code
 doesn't have to check.
 
 **What did the proofs cost?** We ported the encoder to C, without proofs, to find
-out. Ours takes 1.05 times as long as the C version, on average. The speed comes
-from the design, and having it proved costs about 5%.
+out. Ours takes 1.04 times as long as the C version, on average. The speed comes
+from the design, and having it proved costs about 4%.
 
 ## Where it's slower
 
-- **Counting an intersection in the cache.** CRoaring's AVX-512 loop is 2.9 times
-  faster than our default build.
+- **Loading.** Goaring is 1.4 times as fast on average, and ahead on 14 of our 15
+  inputs. Loading a file into a bitmap of our own is the fastest way on none.
+- **Counting an intersection in the cache.** CRoaring's AVX-512 loop is 3.2 times
+  faster than our default build, and Goaring's is 2.9 times faster.
 - **Large, mixed data sets.** On `census-income` and `weather_sept_85` the best
-  library is 1.4 to 3.1 times faster at set operations. On `census1881` it
-  counts intersections 3 times faster.
-- **Writing.** The best library is 1.25 times faster on average, and up to 2.1
+  library, usually Goaring, is 1.8 to 3 times faster at set operations. On
+  `census1881` CRoaring counts intersections 2.9 times faster.
+- **Writing.** The best library is 1.3 times faster on average, and up to 2.3
   times on bitmaps made of runs.
 - **Changing a bitmap in place.** The other libraries can, and we always build a
   new one. If their in-place calls count, `andnot` is 1.9 times slower here than
   the best of them. Our lead over CRoaring across all 115 workloads drops from
-  1.4 to 1.3 times.
+  1.4 to 1.2 times. Goaring can also write a result over an earlier one, which
+  saves it 20 to 37% of its time. We don't count that.
 
-Taking the best rival on every single workload, roarproof is faster on 72 of the
-115 and takes 0.74 times as long on average (0.84 if in-place calls count). We've
-only measured one machine, an Intel CPU with AVX-512.
+Taking the best rival on every single workload, roarproof is faster on 44 of the
+115 and takes 1.15 times as long on average (1.23 if in-place calls count). Goaring
+is the fastest on 46 and CRoaring on 23. Before Goaring joined, we took 0.74 times
+as long as the best rival. We've only measured one machine, an Intel CPU with
+AVX-512.
 
 Each library uses its own default allocator. On `census1881` that costs CRoaring
-about 40% of its time in `or`, `xor` and `andnot`, because glibc keeps handing
-memory back to the system. Without that we'd be about 2 times faster there, not 3
-to 4. [The results](docs/bench/RESULTS.md#1-dense-intersections) explain it, and
-the overall figure barely changes.
+half of its time in `or`, `xor` and `andnot`, because glibc keeps handing
+memory back to the system. Without that we'd be 1.4 to 1.9 times faster there, not
+2.8 to 3.8. [The results](docs/bench/RESULTS.md#1-dense-intersections) explain it, and
+[the overall figure](docs/bench/RESULTS.md#memory-managers) barely changes.
 
 [The full results](docs/bench/RESULTS.md) have every table, and
 [the protocol](docs/bench/PROTOCOL.md) says exactly how we measured.
@@ -241,9 +258,9 @@ operations that roarproof has, and then the whole of each 32-bit library.
 | roaring-rs | not counted | not counted | 6,610 | 53,400 |
 
 The code that runs is about the size of legacy Go's and less than two thirds of
-CRoaring's. We haven't counted Goaring. The proof is where the work went: **24,869 lines** of contracts,
-specifications and proofs, or nearly six for every line of code. None of it is in
-the compiled program. [How we counted](docs/code-size.md) has the details.
+CRoaring's. We haven't counted Goaring. The proof is where the work went:
+**24,869 lines** of contracts, specifications and proofs, or nearly six for every
+line of code. None of it is in the compiled program. [How we counted](docs/code-size.md) has the details.
 
 ## What you have to trust
 
